@@ -12,7 +12,18 @@
 ```
 
 스킬 파일은 `.claude/skills/graphify/`에 이미 포함되어 있어 CLI만 설치하면 됩니다.
-클라우드 세션은 컨테이너가 매번 새로 만들어질 수 있으므로 새 세션마다 위 명령이 필요합니다.
+
+### 클라우드 새 세션 자동 적용
+
+`.claude/settings.json`의 SessionStart 훅이 세션 시작·재개 때 `.claude/hooks/session-start.sh`를
+실행해 고정 버전 CLI를 설치합니다. 로컬 PC에서는(`CLAUDE_CODE_REMOTE`가 `true`가 아니면) 아무것도 하지 않습니다.
+
+- 이 파일들이 있는 브랜치에서 시작한 세션에만 적용됩니다.
+- 여러 저장소를 함께 연 세션과 프로젝트의 클라우드 스레드에서는 저장소 훅이 실행되지 않습니다
+  ([공식 문서](https://code.claude.com/docs/en/cloud-environments)). 이때는 위 설치 명령을 직접 실행합니다.
+- PyPI 접속이 필요합니다.
+- `/graphify` 스킬은 `uv tool run --from graphifyy`를 버전 지정 없이 호출할 수 있어,
+  새 버전이 나오면 고정 버전과 다른 버전을 쓸 수 있습니다.
 
 ## 사용
 
@@ -30,5 +41,5 @@ Claude Code에서는 `/graphify .`로 실행합니다. README 같은 문서의 �
 
 `scripts/install-graphify.sh`의 `VERSION`과 `EXCLUDE_NEWER`를 바꿔 설치한 뒤
 `graphify install --project`를 실행합니다. 이 명령은 `CLAUDE.md`, `.claude/CLAUDE.md`,
-`.claude/settings.json`(도구 호출 훅)도 만듭니다. CLI가 없는 세션에서 훅 오류가 날 수 있어
-이 저장소에는 `.claude/skills/graphify/`만 포함했습니다.
+`.claude/settings.json`의 도구 호출 훅도 추가합니다. CLI가 없는 세션에서 훅 오류가 날 수 있어
+이 저장소에는 `.claude/skills/graphify/`만 반영하고, `settings.json`에는 SessionStart 훅만 둡니다.
