@@ -43,7 +43,7 @@ GPT가 이슈 등록 → Routine이 새 Claude 세션 시작 → 세션이 claim
 
 ## 한계
 
-- 실패한 작업의 새 세션은 자동으로 시작되지 않는다. [Routines](https://claude.ai/code/routines)에서 실행 기록을 확인하고 이슈를 새로 등록한다. 자동 재시작에는 API 트리거 토큰이 필요하다.
+- 실패한 작업의 새 세션은 자동으로 시작되지 않는다. [Routines](https://claude.ai/code/routines)에서 실행 기록을 확인하고 이슈를 새로 등록한다. Routine에 `issues.reopened` 이벤트를 추가하면 이슈를 다시 여는 것만으로 재시작할 수 있을 것으로 보이지만 검증하지 않았다.
 - `issues.opened`만 확인했다. 기존 이슈에 단 댓글로는 세션이 시작되지 않으므로 후속 지시는 새 이슈로 등록한다.
 - GitHub 이벤트에는 시간당 한도가 있고 초과분은 버려진다. 감시 워크플로가 미시작으로 잡아낸다.
 - GPT와 Claude가 같은 GitHub 계정으로 글을 쓰므로 댓글 작성자로는 둘을 구분할 수 없다.
