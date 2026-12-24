@@ -23,15 +23,44 @@ GPT가 이슈 등록 → Routine이 새 Claude 세션 시작 → 세션이 claim
 |---|---|---|
 | queued | GitHub Actions | 소유자가 이슈를 등록함 |
 | accepted | Claude | 세션이 작업을 선점함 |
-| running | Claude | 명령을 실행함. 명령 실행 중 60초마다 heartbeat |
+| running | Claude | 명령을 실행함 |
 | blocked | Claude | 사용자 조작이 필요함 |
-| succeeded | Claude | PR 최신 커밋의 Actions 실행이 성공해야만 기록됨 |
+| succeeded | Claude | 아래 '완료 증거'를 갖춰야만 기록됨 |
 | failed | Claude 또는 Actions | 오류, 시간 초과, 세션 미시작 |
 
+- **heartbeat:** 선점하면 별도 프로세스가 2분마다 갱신한다. 파일 편집처럼 명령을 실행하지 않는 동안에도 계속되고, 작업이 끝나거나 승인 대기가 되면 멈춘다. 세션 컨테이너가 살아 있다는 뜻이며 작업이 진척된다는 뜻은 아니다. 멈춰 있는 세션은 시도 전체 시간 제한으로 잡는다.
+- **선점 대상:** 자동 세션은 자신을 시작한 저장소의 이슈만 선점할 수 있다. 소유자가 등록한 열린 이슈가 아니면 거부한다.
 - **중복 방지:** 진행 중이거나 완료된 작업은 다시 선점할 수 없다. 동시에 선점하면 먼저 생성된 댓글이 이긴다.
 - **재시도:** 명령은 기본 1회, 최대 2회 재시도한다. 작업은 최대 3회 시도한다.
-- **시간 제한:** 명령 기본 10분, 미시작 15분, heartbeat 중단 60분, 시도 전체 3시간.
+- **시간 제한:** 명령 기본 10분, 미시작 15분, heartbeat 중단 60분, 시도 전체 3시간. 승인 대기 시간은 전체 제한에 포함하지 않는다.
 - **실패 알림:** Actions가 이슈에 소유자를 멘션한 댓글을 남긴다.
+
+### 완료 증거
+
+| 작업 | `finish succeeded` 조건 | 표시되는 검증 방식 |
+|---|---|---|
+| PR이 있음 | PR 최신 커밋에서 `agent-run verify`가 성공 | GitHub Actions |
+| PR이 없음 (조사, 수신 확인) | 선점 후 이 이슈에 남긴 결과 댓글. 이 이슈 번호를 언급한 새 PR이 있으면 거부 | 결과 댓글 (자동 테스트 없음) |
+
+두 번째 방식은 Claude의 보고가 있다는 뜻일 뿐이므로, GPT가 댓글의 내용과 출처를 직접 검토해야 한다.
+
+## 후속 지시와 재시도
+
+1. 후속 지시는 본문 첫 줄에 `후속: #이전번호`를 적은 신규 이슈로 등록한다. 실행 기록에 '이전 작업'으로 남는다.
+2. 승인 대기를 풀 때도 같다. 승인한 내용을 신규 이슈에 적는다.
+3. 실패 알림에 재시도용 첫 줄이 들어 있다. 재시도 여부는 사용자나 GPT가 정하며 자동으로 이슈를 만들지 않는다. 시도 3회 제한은 이슈 하나 안에서만 적용된다.
+
+서로 다른 이슈에 같은 업무가 등록된 경우의 판정과 업무 ID는 이슈 #23에서 다룬다.
+
+## GPT 쪽에 필요한 설정
+
+Claude는 아래를 확인하거나 보장할 수 없다. 기능은 요금제, 워크스페이스, 대화 모드에 따라 다를 수 있다.
+
+- 이슈를 등록할 대화에서 GitHub 앱이 연결되어 있고, 이슈 생성(쓰기)이 허용되어야 한다. 이 저장소에 대한 접근 권한도 필요하다.
+- OpenAI 안내에 따르면 음성 대화의 앱 지원은 앱마다 다르고, 승인이 필요한 동작은 화면에서 눌러야 한다. 음성에서 되지 않으면 텍스트 대화를 쓴다. ([앱 안내](https://help.openai.com/en/articles/11487775-connected-apps-in-chatgpt), [음성 FAQ](https://help.openai.com/en/articles/8400625-voice-mode), 검색 결과로만 확인)
+- GPT가 "등록했다"고 말해도 이슈 번호와 URL이 없으면 등록되지 않은 것으로 본다. 등록 후 이슈에 `accepted` 기록이 생겨야 Claude가 받은 것이다.
+
+이 저장소는 **공개** 상태이다. 이슈, 댓글, PR에 병원 자료나 개인정보를 적지 않는다.
 
 ## 독립 확인 방법
 
@@ -44,13 +73,18 @@ GPT가 이슈 등록 → Routine이 새 Claude 세션 시작 → 세션이 claim
 ## 한계
 
 - 실패한 작업의 새 세션은 자동으로 시작되지 않는다. [Routines](https://claude.ai/code/routines)에서 실행 기록을 확인하고 이슈를 새로 등록한다. Routine에 `issues.reopened` 이벤트를 추가하면 이슈를 다시 여는 것만으로 재시작할 수 있을 것으로 보이지만 검증하지 않았다.
-- `issues.opened`만 확인했다. 기존 이슈에 단 댓글로는 세션이 시작되지 않으므로 후속 지시는 새 이슈로 등록한다.
-- GitHub 이벤트에는 시간당 한도가 있고 초과분은 버려진다. 감시 워크플로가 미시작으로 잡아낸다.
+- `issues.opened`만 확인했다. 공식 문서의 지원 이벤트는 Pull request, Release, Issue 세 가지이고 댓글 이벤트는 없다.
+- GitHub 이벤트에는 시간당 한도가 있고 초과분은 버려진다. 감시 워크플로가 미시작으로 잡아낸다(병합 전에는 감시가 없다).
 - GPT와 Claude가 같은 GitHub 계정으로 글을 쓰므로 댓글 작성자로는 둘을 구분할 수 없다.
 - GitHub 예약 실행은 늦어질 수 있고, 공개 저장소에서는 60일간 활동이 없으면 꺼진다.
 
 ## 되돌리기
 
 `.github/workflows/agent-run-*.yml`과 `.claude/rules/agent-run.md`를 삭제한다. Routine 설정은 바뀌지 않는다.
+
+## 설계 참고
+
+- [Routine API](https://platform.claude.com/docs/en/api/claude-code/routines-fire): 중복 방지 키가 없어 재호출할 때마다 새 세션이 생긴다. 그래서 중복은 `claim`에서 막는다.
+- [Amazon SQS visibility timeout](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html): 작업을 맡은 쪽이 기한을 연장하고, 기한이 지나면 다른 쪽이 맡는 방식. heartbeat와 시간 제한이 같은 구조이다.
 
 공식 문서: [Routines](https://code.claude.com/docs/en/routines), [GitHub Actions](https://code.claude.com/docs/en/github-actions)
