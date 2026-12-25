@@ -153,7 +153,8 @@ class AgentRunTest(unittest.TestCase):
         loop.start()  # No step is running: this is a session that only edits files.
         time.sleep(0.3)
         self.assertLess(ar.age(self.led.attempts()[0]["heartbeat_at"]), 5)
-        ar.finish(self.led, "s1", "blocked", reason="승인 필요")
+        ar.finish(self.led, "s1", "blocked", reason="승인 필요",
+                  needs="권한", action="설정을 켠다")
         loop.join(5)
         self.assertFalse(loop.is_alive())
         self.assertEqual(self.led.attempts()[0]["state"], "blocked")
@@ -165,7 +166,8 @@ class AgentRunTest(unittest.TestCase):
 
     def test_resume_after_a_long_block_restarts_the_clock(self):
         self.claim()
-        ar.finish(self.led, "s1", "blocked", reason="승인 필요")
+        ar.finish(self.led, "s1", "blocked", reason="승인 필요",
+                  needs="권한", action="설정을 켠다")
         self.age_record(0, "created_at", ar.TOTAL_LIMIT + 5)
         self.run_step("pass")
         self.assertIsNone(ar.expired(self.led.attempts()[0]))
@@ -234,7 +236,8 @@ class AgentRunTest(unittest.TestCase):
 
     def test_blocked_session_cannot_resume_after_takeover(self):
         self.claim()
-        ar.finish(self.led, "s1", "blocked", reason="승인 필요")
+        ar.finish(self.led, "s1", "blocked", reason="승인 필요",
+                  needs="권한", action="설정을 켠다")
         self.claim("s2")
         with self.assertRaises(ar.RunError):
             self.run_step("pass")
@@ -244,7 +247,7 @@ class AgentRunTest(unittest.TestCase):
         self.assertEqual(ar.sweep(self.gh), [])
         self.age_record(0, "created_at", ar.START_LIMIT + 5)
         self.assertEqual(len(ar.sweep(self.gh)), 1)
-        self.assertIn("@owner", self.gh.comments[-1]["body"])
+        self.assertIn("사용자가 할 일은 없습니다", self.gh.comments[-1]["body"])  # GPT takes it, see ask.py
         self.claim()
         self.age_record(1, "created_at", ar.TOTAL_LIMIT + 5)
         self.assertEqual(ar.sweep(self.gh), [(7, "전체 제한 시간 초과")])

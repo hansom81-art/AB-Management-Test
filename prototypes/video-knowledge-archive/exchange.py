@@ -238,7 +238,7 @@ class Exchange:
         if not row:
             raise Bad("unknown_request")
         # A reviewer asked again words its notes anew; the same verdict is still the same answer.
-        same = {**body, "review": {k: v for k, v in body["review"].items() if k not in ("reviewed_at", "notes")}}
+        same = {**body, "review": {k: v for k, v in body["review"].items() if k not in ("reviewed_at", "notes", "plain", "use")}}
         mark = hashlib.sha256(json.dumps(same, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         if row["answer"] == mark:
             return "duplicate"

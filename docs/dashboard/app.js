@@ -1,12 +1,13 @@
 import { ago, build } from "./model.js";
 import { Feed, UNREACHED } from "./feed.js";
 import { demo } from "./demo.js";
+import { entries, message } from "./help.js";
 
-const TABS = [["active", "진행 중"], ["trouble", "장애"], ["decide", "승인 필요"], ["done", "완료"], ["all", "전체"]];
+const TABS = [["active", "진행 중"], ["trouble", "해결 중"], ["decide", "주인님, 도와주세요"], ["done", "완료"]];
 const EMPTY = {
-  active: "지금 진행 중인 작업이 없습니다.", decide: "승인이 필요한 작업이 없습니다.",
-  trouble: "실패하거나 멈춘 작업이 없습니다.",
-  done: "완료된 작업이 없습니다.", all: "등록된 작업이 없습니다.",
+  active: "지금 진행 중인 작업이 없습니다.", decide: "사용자가 할 일이 없습니다.",
+  trouble: "장애가 있는 작업이 없습니다.", done: "완료된 작업이 없습니다.",
+  past: "정리된 기록이 없습니다.",
 };
 const PULL = { open: "병합 전", merged: "병합됨", closed: "병합 없이 닫힘", unknown: "상태 확인 불가" };
 const STAGE = { done: "확인됨", todo: "아직 기록 없음", none: "해당 없거나 기록 없음" };
@@ -28,10 +29,12 @@ const isDemo = new URLSearchParams(location.search).has("demo");
 const feed = new Feed({ fetch: isDemo ? demoFetch : (...args) => fetch(...args),
   online: () => navigator.onLine });
 const saved = history.state || {}; // survives the reload after an update
-let tab = saved.tab ?? null, shown = PAGE, timer = null, busy = false, nextAt = null;
-const opened = new Set(saved.opened);
+let tab = saved.tab in EMPTY ? saved.tab : null, shown = PAGE, timer = null, busy = false, nextAt = null;
+const opened = new Set(saved.opened), marked = new Set(saved.marked);
+const drafts = new Map(); // messages the user is editing, by issue number
 const update = { at: null, text: "확인 전" };
-const keep = extra => history.replaceState({ ...history.state, tab, opened: [...opened], ...extra }, "");
+const keep = extra => history.replaceState({ ...history.state, tab, opened: [...opened],
+  marked: [...marked], ...extra }, "");
 
 async function demoFetch(url) {
   const data = demo(Date.now());
@@ -59,16 +62,16 @@ const row = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, .
 function actions(c) {
   const links = {
     issue: [c.url, "이슈 열기"],
-    session: c.session && [c.session, "Claude 세션"],
+    question: c.question && [c.question.url, "GPT 질문"],
     pull: c.pull && [c.pull.url, `PR #${c.pull.number}`],
     evidence: c.evidence && [c.evidence.url, c.evidence.tested ? "검증 결과" : "결과 댓글"],
     child: c.child && [c.child.url, `후속 #${c.child.number}`],
   };
   const first = links[c.next.to] ? c.next.to : "issue";
-  const strong = { session: "Claude 세션 열기", evidence: `${links.evidence?.[1]} 보기`,
+  const strong = { question: "질문과 답변 보기", evidence: `${links.evidence?.[1]} 보기`,
     pull: c.pull?.state === "open" ? `PR #${c.pull.number} 검토하기` : `PR #${c.pull?.number} 보기`,
     child: `후속 #${c.child?.number} 열기`,
-    issue: c.status.tab === "decide" ? "이슈에서 사유 확인하기" : "이슈 열기" };
+    issue: c.status.tab === "decide" ? "이슈에서 조치하기" : "이슈 열기" };
   const make = (name, className) => {
     const a = link(links[name][0], className ? strong[name] : links[name][1]);
     a.className = className;
@@ -78,37 +81,125 @@ function actions(c) {
     ...Object.keys(links).filter(n => n !== first && links[n]).map(n => make(n, "")));
 }
 
-function card(c, now) {
+async function copy(c) {
+  const box = $(`words-${c.number}`);
+  try {
+    await navigator.clipboard.writeText(box.value);
+    say(`#${c.number} 메시지를 복사했습니다. GPT나 Claude에 붙여넣으세요.`);
+  } catch {
+    box.focus(); // while it has the focus, the cards are not redrawn and the selection stays
+    box.select();
+    say("자동으로 복사하지 못했습니다. 선택된 글을 길게 눌러 복사하세요. PC에서는 Ctrl+C를 누르세요.");
+  }
+}
+
+let quiet = null;
+function say(words) {
+  $("said").textContent = words;
+  clearTimeout(quiet);
+  quiet = setTimeout(() => { $("said").textContent = ""; }, 6000);
+}
+
+/** The message and both AIs, on every card. These open a page; nothing is sent from here. */
+function helpers(c) {
+  const words = message(c, feed.readAt, marked.has(c.ask?.key)), edited = drafts.has(c.number);
+  const box = el("textarea", { id: `words-${c.number}`, rows: 8, value: drafts.get(c.number) ?? words });
+  const reset = el("button", { type: "button", id: `reset-${c.number}`, hidden: !edited }, "자동 글로 되돌리기");
+  box.addEventListener("input", () => { drafts.set(c.number, box.value); reset.hidden = false; });
+  reset.addEventListener("click", () => { drafts.delete(c.number); render(); });
+  const button = el("button", { type: "button", id: `copy-${c.number}`, className: "copy" }, "메시지 복사");
+  button.addEventListener("click", () => copy(c));
+  const to = entries(c), unknown = to.filter(e => !e.known).map(e => e.ai);
+  const parts = [el("label", { htmlFor: box.id }, "고친 뒤 복사할 수 있습니다."), box,
+    el("p", { className: "actions" }, button, ...to.map(e => link(e.url,
+      e.known ? `${e.ai} ${e.ai === "GPT" ? "대화" : "세션"} 열기` : `${e.ai} 열기`)), reset)];
+  if (unknown.length) {
+    parts.push(el("p", { className: "small" }, `${unknown.join("와 ")}: 관련 대화 주소가 기록되지 않아 첫 화면을 엽니다.`));
+  }
+  if (c.ask?.kind && c.pull?.state !== "open") { // a merge shows up here by itself
+    const on = marked.has(c.ask.key);
+    const mark = el("button", { type: "button", id: `mark-${c.number}`, "aria-pressed": String(on) },
+      on ? "표시 취소" : "조치했다고 표시");
+    mark.addEventListener("click", () => {
+      if (on) marked.delete(c.ask.key); else marked.add(c.ask.key);
+      keep();
+      render();
+    });
+    if (on) parts.push(el("p", { className: "warn" },
+      "조치했다고 표시함 · 확인 전입니다. 메시지를 복사해 GPT나 Claude에 붙여넣으면 확인하고 재개합니다."));
+    parts.push(el("p", { className: "actions" }, mark));
+  }
+  return parts;
+}
+
+function asked(c, now) {
+  const a = c.ask, state = c.status.tab === "trouble" ? "AI 해결 필요"
+    : marked.has(a.key) ? "확인 대기" : "조치 대기";
+  return el("dl", {}, row("원인", a.cause || "미확인 (기록 없음)"),
+    row("할 일", a.action || c.next.text),
+    a.pull ? row("PR", a.pull) : null,
+    a.kind ? row("필요", a.kind) : null,
+    row("요청", `${a.who || "요청한 AI 확인 안 됨"} · `, el("time", { dateTime: new Date(a.at).toISOString() },
+      ago(a.at, now)), ` · ${state}`),
+    a.also.length ? row("같은 조치", a.also.map(n => `#${n}`).join(", ")) : null);
+}
+
+const when = (at, now) => el("time", { dateTime: new Date(at).toISOString() }, now ? ago(at, now) : clock(at));
+const span = ms => ms < 3600e3 ? `${Math.round(ms / 60e3)}분` : `${Math.floor(ms / 3600e3)}시간 ${Math.round(ms % 3600e3 / 60e3)}분`;
+const section = (name, ...children) => el("section", {}, el("h3", {}, name), ...children);
+
+function role(r, now) {
+  return section(r.ai, el("dl", {}, row("지금", r.now),
+    row("근거", ...(r.last ? [link(r.last.url, clock(r.last.at)), ` · ${ago(r.last.at, now)}`] : ["없음"])),
+    row("장애", r.trouble || "기록 없음"), row("시도", r.tries || "기록 없음"),
+    row("다음 행동", r.next || "없음")));
+}
+
+function details(c, now) {
   const done = c.stages.filter(s => s.state === "done").length;
-  const details = el("details", { open: opened.has(c.number) },
-    el("summary", { id: `more-${c.number}` }, `단계와 근거 · 기록 ${done}/${c.stages.length}`),
-    el("ul", { className: "stages" }, ...c.stages.map(s =>
-      el("li", { className: s.state }, `${s.name}: ${STAGE[s.state]}`))),
-    c.steps.length ? el("ol", { className: "steps" }, ...c.steps.slice(-20).map(s =>
-      el("li", { className: s.failed ? "failed" : "" },
-        el("time", { dateTime: new Date(s.at).toISOString() }, clock(s.at)), ` ${s.text}`))) : null,
-    el("dl", {},
-      row("지시", `${c.from}${c.request ? ` · ${c.request}` : ""}`),
-      c.pull ? row("PR", `#${c.pull.number} ${PULL[c.pull.state]}`) : null,
-      c.parent ? row("이전 이슈", `#${c.parent}`) : null,
-      c.attempts > 1 ? row("시도", `${c.attempts}회 (마지막 시도를 표시)`) : null));
-  details.addEventListener("toggle", () => {
-    if (details.open) opened.add(c.number); else opened.delete(c.number);
-    keep();
-  });
-  return el("article", { className: `card ${c.status.tone}` },
-    el("p", { className: "top" }, el("strong", { className: "badge" }, c.status.label),
-      el("span", {}, `${c.work} · #${c.number}`)),
-    el("h2", {}, c.title.replace(/^\[GPT[^\]]*\]\s*/, "")),
-    el("dl", {},
-      c.reason && c.status.tab !== "done" ? row("사유", c.reason) : null,
-      c.lastStep ? row("최근 진척", el("span", { className: c.lastStep.failed ? "failed" : "" },
-        c.lastStep.text), el("time", {}, ` · ${ago(c.lastStep.at, now)}`)) : null,
-      c.next.text ? row("다음", c.next.text) : null),
+  return [
+    c.ask ? section("필요한 조치", asked(c, now)) : null,
+    el("p", {}, `다음 담당: ${c.next.who || "없음"}${c.next.text ? ` · ${c.next.text}` : ""}`),
     ...c.warnings.map(w => el("p", { className: "warn" }, w)),
-    c.status.tab === "active" && c.beat
-      ? el("p", { className: "small" }, `작동 신호 ${ago(c.beat, now)}`) : null,
-    actions(c), details);
+    c.status.tab === "active" && c.beat ? el("p", { className: "small" }, `작동 신호 ${ago(c.beat, now)}`) : null,
+    actions(c),
+    ...c.roles.map(r => role(r, now)),
+    section("오간 요청", el("ul", { className: "requests" }, ...c.requests.map(r => el("li", {},
+      link(r.url, r.id), ` ${r.from} → ${r.to} · `, el("strong", { className: r.state === "stalled" ? "failed" : "" }, r.label),
+      r.parent ? ` · 상위 ${r.parent}` : "", r.text ? el("p", { className: "small" }, r.text) : null)))),
+    section("시간순 기록", el("ol", { className: "steps" }, ...c.timeline.slice(-30).map(e => el("li", {},
+      when(e.at), ` ${e.from} → ${e.to} · `, link(e.url, `${e.kind} ${e.id}`))))),
+    c.stops.length ? section("멈춘 시간", el("ul", { className: "steps" }, ...c.stops.map(s => el("li", {},
+      when(s.at), s.until ? ` 멈춤 → ${span(s.until - s.at)} 뒤 재개` : " 멈춤 → 재개 기록 없음")))) : null,
+    section("보낼 메시지", ...helpers(c)),
+    section(`단계와 근거 · 기록 ${done}/${c.stages.length}`,
+      el("ul", { className: "stages" }, ...c.stages.map(s =>
+        el("li", { className: s.state }, `${s.name}: ${STAGE[s.state]}`))),
+      c.steps.length ? el("ol", { className: "steps" }, ...c.steps.slice(-20).map(s =>
+        el("li", { className: s.failed ? "failed" : "" }, when(s.at), ` ${s.text}`))) : null,
+      el("dl", {},
+        row("지시", `${c.from}${c.request ? ` · ${c.request}` : ""}`),
+        c.pull ? row("PR", `#${c.pull.number} ${PULL[c.pull.state]}`) : null,
+        c.question?.answer ? row("GPT 답변", link(c.question.answer, c.question.name)) : null,
+        c.parent ? row("이전 이슈", `#${c.parent}`) : null)),
+  ].filter(Boolean);
+}
+
+function card(c, now) {
+  const open = opened.has(c.number);
+  const box = el("details", { open }, el("summary", { id: `more-${c.number}` }, el("div", {},
+    el("p", { className: "top" }, el("strong", { className: "badge" }, c.status.label),
+      el("span", {}, `${c.next.who ? `담당 ${c.next.who} · ` : ""}#${c.number}`)),
+    el("h2", {}, c.title.replace(/^\[GPT[^\]]*\]\s*/, "")),
+    ...c.flow.map(f => el("p", { className: f.bad ? "flow failed" : "flow" }, `${f.from} → ${f.to} ${f.text}`)))),
+  ...(open ? details(c, now) : []));
+  box.addEventListener("toggle", () => {
+    if (box.open === opened.has(c.number)) return; // also fires when a card is drawn already open
+    if (box.open) opened.add(c.number); else opened.delete(c.number);
+    keep();
+    render();
+  });
+  return el("article", { className: `card ${c.status.tone}` }, box);
 }
 
 const code = () => feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
@@ -160,16 +251,21 @@ function render() {
   const { cards, broken } = build(feed.issues, feed.comments.values(), now);
   show("missing", [broken ? `읽지 못한 실행 기록이 ${broken}건 있습니다.` : "",
     feed.truncated ? "기록이 많아 오래된 일부는 표시하지 않았습니다." : ""].join(" ").trim());
-  const of = name => name === "all" ? cards : cards.filter(c => c.status.tab === name);
-  tab ??= ["active", "trouble", "decide", "done", "all"].find(name => of(name).length) || "all";
+  const of = name => cards.filter(c => c.status.tab === name);
+  tab ??= TABS.map(([name]) => name).find(name => of(name).length) || "active";
   const focused = document.activeElement?.id;
   $("tabs").replaceChildren(...TABS.map(([name, label]) => {
     const button = el("button", { type: "button", id: `tab-${name}`, "aria-pressed": String(name === tab),
-      className: ["done", "all"].includes(name) ? "lesser" : of(name).length ? name : "" },
+      className: of(name).length ? name : "" },
     el("b", {}, String(of(name).length)), el("span", {}, label));
-    button.addEventListener("click", () => { tab = name; shown = PAGE; keep(); render(); });
+    button.addEventListener("click", () => go(name));
     return button;
   }));
+  // Not one of the four: work that was replaced by a later issue, repeated or closed.
+  $("tab-past").textContent = `정리된 기록 ${of("past").length}건 (중복 · 후속으로 이어짐 · 닫힘)`;
+  $("tab-past").setAttribute("aria-pressed", String(tab === "past"));
+  // Redrawing would move the cursor or drop the selection of someone who is writing.
+  if (document.activeElement?.matches("#cards textarea")) return;
   const list = of(tab), more = list.length - shown;
   $("cards").replaceChildren(...(list.length ? list.slice(0, shown).map(c => card(c, now))
     : [el("p", { className: "empty" }, EMPTY[tab])]));
@@ -181,10 +277,17 @@ function render() {
   if (focused && document.activeElement?.id !== focused) $(focused)?.focus({ preventScroll: true });
 }
 
+function go(name) {
+  document.activeElement?.blur(); // some browsers leave the focus in the text box
+  tab = name; shown = PAGE;
+  keep();
+  render();
+}
+
 function plan() {
   clearTimeout(timer);
   const active = build(feed.issues, feed.comments.values(), Date.now())
-    .cards.some(c => c.status.tab === "active");
+    .cards.some(c => ["go", "wait"].includes(c.status.tone));
   nextAt = document.hidden ? null : Date.now() + feed.wait(active);
   if (nextAt) timer = setTimeout(load, nextAt - Date.now());
 }
@@ -200,6 +303,7 @@ async function load(manual = false) {
   render();
 }
 
+$("tab-past").addEventListener("click", () => go("past"));
 $("refresh").addEventListener("click", () => { checkUpdate(); load(true); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(timer); nextAt = null; return; }

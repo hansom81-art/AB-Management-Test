@@ -1,21 +1,26 @@
 // Turns public issues, PRs and agent-run:v1 comments into what the screen shows.
 // Pure functions: no DOM, no network. State names follow scripts/agent-run/agent_run.py.
+import { flowOf, readNote, requestsOf, rolesOf, stopsOf, timelineOf } from "./flow.js";
+import { mask } from "./help.js";
 
 export const REPO = "hansom81-art/AB-Management-Test";
 export const WEB = `https://github.com/${REPO}`;
 const OWNER = REPO.split("/")[0];
 const BOT = "github-actions[bot]";
 const MARK = "<!-- agent-run:v1 ";
+const ASK = "<!-- gpt-ask:v1 "; // written by scripts/agent-run/ask.py
 const STATES = ["queued", "accepted", "running", "blocked", "succeeded", "failed"];
 const ACTIVE = ["accepted", "running"];
+const ASKED = ["open", "acked", "answered", "declined", "stopped", "expired"];
+const NEEDS = ["로그인", "권한", "비용", "결정"];
 const MIN = 60e3;
 export const LIMIT = {
-  start: 3 * MIN, beat: 10 * MIN, dead: 60 * MIN, total: 180 * MIN, quiet: 15 * MIN,
+  start: 3 * MIN, resume: 45 * MIN, beat: 10 * MIN, dead: 60 * MIN, total: 180 * MIN, quiet: 15 * MIN,
 };
 
 const KOREAN = {
   queued: "접수됨 (세션 대기)", accepted: "Claude 세션이 수신함", running: "실행 시작",
-  blocked: "승인·조치 대기로 멈춤", succeeded: "완료로 기록됨", failed: "실패로 기록됨",
+  blocked: "답변이나 조치를 기다리며 멈춤", succeeded: "완료로 기록됨", failed: "실패로 기록됨",
 };
 const APPS = { "chatgpt-codex-connector": "GPT", claude: "Claude" };
 
@@ -38,11 +43,15 @@ export function evidenceLink(value) {
 export const sessionLink = id =>
   /^session_[A-Za-z0-9]{8,64}$/.test(id || "") ? `https://claude.ai/code/${id}` : null;
 
-/** null: not a record. {broken: true}: a trusted record that cannot be read. */
+/** Written by GPT in the issue as "대화: <address>". Other addresses, shared copies included, are refused. */
+export const talkLink = value =>
+  /^https:\/\/chatgpt\.com\/(?:g\/[\w-]+\/)?c\/[0-9a-f-]{36}$/.test(value || "") ? value : null;
+
+/** null: nothing to show. {broken: true}: a trusted record that cannot be read. */
 export function readComment(raw) {
   if (![OWNER, BOT].includes(raw?.user?.login)) return null;
   const body = raw.body || "", from = body.indexOf(MARK);
-  if (from < 0) return null;
+  if (from < 0) return readQuestion(raw, body);
   const issue = Number(/\/issues\/(\d+)$/.exec(raw.issue_url || "")?.[1]);
   const broken = { id: raw.id, issue, broken: true };
   const end = body.indexOf(" -->", from);
@@ -55,6 +64,7 @@ export function readComment(raw) {
     id: raw.id, issue, url: `${WEB}/issues/${issue}#issuecomment-${Number(raw.id)}`,
     state: rec.state, created: time(rec.created_at), beat: time(rec.heartbeat_at),
     resumed: time(rec.resumed_at), attempt: count(rec.attempt), retry: rec.retry === true,
+    needs: NEEDS.includes(rec.needs) ? rec.needs : null, action: text(rec.action),
     runId: text(rec.run_id, 100), reason: text(rec.reason, 500), pr: count(rec.pr),
     verified: rec.evidence_kind === "GitHub Actions", evidence: evidenceLink(rec.evidence_url),
     history: rec.history.filter(h => time(h?.at) && typeof h.event === "string")
@@ -62,18 +72,37 @@ export function readComment(raw) {
   };
 }
 
+/** A question from Claude (or the watcher) to GPT. */
+function readQuestion(raw, body) {
+  const from = body.indexOf(ASK), end = body.indexOf(" -->", from);
+  if (from < 0) return readNote(raw);
+  const issue = Number(/\/issues\/(\d+)$/.exec(raw.issue_url || "")?.[1]);
+  const broken = { id: raw.id, issue, broken: true };
+  let q;
+  try { q = JSON.parse(body.slice(from + ASK.length, end)); } catch { return broken; }
+  if (!ASKED.includes(q?.state) || !time(q.created_at) || !time(q.due_at)) return broken;
+  return {
+    id: raw.id, issue, question: text(q.question) || "", name: text(q.id, 30), state: q.state,
+    created: time(q.created_at), due: time(q.due_at), answered: time(q.answered_at),
+    watch: q.by === "watch", fallback: text(q.fallback), taken: text(q.taken, 100), answer: evidenceLink(q.answer_url),
+    url: `${WEB}/issues/${issue}#issuecomment-${Number(raw.id)}`,
+  };
+}
+
 /** Same fields as read_issue() in scripts/agent-run/work.py. */
 export function readIssue(raw) {
   const body = (raw.body || "").replaceAll("\r\n", "\n"), fields = {};
-  const line = /^[ \t]*(업무|후속|별칭|요청|구분|등록)[ \t]*[:：][ \t]*(.*?)[ \t]*$/gm;
+  const line = /^[ \t]*(업무|후속|별칭|요청|구분|등록|대화)[ \t]*[:：][ \t]*(.*?)[ \t]*$/gm;
   for (const [, key, value] of body.matchAll(line)) fields[key] ??= value;
   const parent = "후속" in fields ? /^#(\d+)/.exec(fields["후속"])
     : "업무" in fields ? /^W-(\d+)/i.exec(fields["업무"]) : /^\s*#(\d+)의 후속/.exec(body);
   return {
     number: raw.number, title: text(raw.title, 200) || "(제목 없음)", open: raw.state === "open",
     created: time(raw.created_at), parent: parent && +parent[1] < raw.number ? +parent[1] : null,
+    // Before "후속:" existed, only the title named the earlier issue. Work IDs do not use this.
+    after: Number(/^#(\d+) 후속/.exec(raw.title || "")?.[1]) || null,
     request: text(fields["요청"], 100), scope: fields["구분"] || "시험",
-    from: APPS[raw.performed_via_github_app?.slug] || "직접 등록",
+    talk: talkLink(fields["대화"]), from: APPS[raw.performed_via_github_app?.slug] || "직접 등록",
   };
 }
 
@@ -89,61 +118,126 @@ function currentRecord(records) {
   return last;
 }
 
+/** Where the newest question of this attempt stands, or null when it no longer matters. */
+function mailOf(q, rec, now) {
+  if (!q || !rec || q.created < rec.created) return null;
+  const open = ["open", "acked"].includes(q.state);
+  if (open && now <= q.due) return "waiting";
+  if (q.state === "stopped" || (q.taken && q.taken !== "새 세션 대기")) return null;
+  if ((open || q.state === "expired") && !q.fallback) return "silent";
+  // The watcher restarts the work. If that does not happen, waiting must not look like progress.
+  return now - (q.answered || q.due) > LIMIT.resume ? "stuck" : "resuming";
+}
+
+const quiet = (rec, now) => rec.history.length > 0 && now - rec.history.at(-1).at > LIMIT.quiet;
+
 /** Which tab, and the words for it. `child` is a later issue that took the work over. */
-function judge(issue, rec, pull, child, now) {
+function judge(issue, rec, pull, child, mail, now) {
   const as = (tab, tone, label) => ({ tab, tone, label });
   if (!rec) {
-    if (pull?.state === "open") return as("decide", "ask", "열린 PR 확인 필요 (실행 기록 없음)");
+    if (pull?.state === "open") return as("decide", "ask", "내 조치 필요 · 병합 결정 (실행 기록 없음)");
     return issue.open && now - issue.created < 30 * MIN
-      ? as("active", "wait", "접수 기록 없음") : as("past", "off", "실행 기록 없음");
+      ? as("active", "wait", "접수 기록 없음")
+      : issue.open ? as("trouble", "bad", "실행 미확인 · 기록 없음") : as("past", "off", "실행 기록 없음");
   }
   if (rec.state === "queued") {
     if (!issue.open) return as("past", "off", "시작 전에 닫힘");
     return now - rec.created > LIMIT.start
-      ? as("trouble", "bad", "세션이 시작되지 않음") : as("active", "wait", "수신 대기");
+      ? as("trouble", "bad", "미착수 · 세션이 시작되지 않음") : as("active", "wait", "수신 대기");
   }
   if (ACTIVE.includes(rec.state)) {
-    if (now - rec.beat > LIMIT.dead) return as("trouble", "bad", "중단된 것으로 보임");
-    if (now - (rec.resumed || rec.created) > LIMIT.total) return as("trouble", "bad", "제한 시간 초과");
+    if (now - rec.beat > LIMIT.dead) return as("trouble", "bad", "실행 미확인 · 작동 신호 끊김");
+    if (now - (rec.resumed || rec.created) > LIMIT.total) return as("trouble", "bad", "정체 · 제한 시간 초과");
+    if (mail === "waiting") return as("trouble", "wait", "GPT 답변 대기");
+    if (quiet(rec, now)) return as("active", "wait", "실행 미확인 · 작동 신호만 있음");
     return as("active", "go", rec.state === "running" ? "실행 중" : "수신함");
   }
   // A record is never rewritten after a merge, so the PR decides from here on.
   if (rec.pr && rec.state !== "failed") {
     if (!pull) return as("trouble", "wait", "PR 상태 확인 불가");
-    if (pull.state === "open") return as("decide", "ask", "병합 승인 필요");
+    if (pull.state === "open") return as("decide", "ask", "내 조치 필요 · 병합 결정");
     if (pull.state === "merged") return as("done", "ok", rec.state === "succeeded"
       ? "완료 · 병합됨" : "PR 병합됨 (완료 기록은 없음)");
-    if (rec.state === "succeeded") return as("done", "off", "PR이 병합 없이 닫힘");
+    if (rec.state === "succeeded") return as("past", "off", "PR이 병합 없이 닫힘");
   }
   if (rec.state === "succeeded") return as("done", "ok", "완료 · 결과 댓글");
   if (rec.state === "failed" && /^중복/.test(rec.reason || "")) return as("past", "off", "중복 지시");
   if (!issue.open) return as("past", "off", rec.state === "failed" ? "실패 후 닫힘" : "멈춘 뒤 닫힘");
   if (child) return as("past", "off", `후속 #${child}에서 계속`);
-  return rec.state === "failed" ? as("trouble", "bad", "실패")
-    : as("decide", "ask", "승인·조치 필요");
+  if (rec.needs && rec.action) return as("decide", "ask", `내 조치 필요 · ${rec.needs}`);
+  if (mail === "waiting") return as("trouble", "wait", "GPT 답변 대기");
+  if (mail === "resuming") return as("trouble", "wait", "작업 재개 대기");
+  if (mail === "silent") return as("trouble", "bad", "정체 · GPT 답변 없음");
+  if (mail === "stuck") return as("trouble", "bad", "정체 · 작업이 재개되지 않음");
+  return rec.state === "failed" ? as("trouble", "bad", "멈춤 · 실패")
+    : as("trouble", "bad", "멈춤 · 이유 확인 필요");
 }
 
-/** What the reader can do now, and which link (`to`) helps with it. */
-function nextOf(status, rec, pull, child, warned) {
-  const as = (text, to) => ({ text, to });
+const HAND_OVER = "GPT 대화창에서 아래 요청을 붙여넣으면 GPT가 이어서 처리합니다.";
+
+/** What happens next, which link (`to`) helps and whose turn it is. Never sends the reader to a Claude session. */
+function nextOf(status, rec, pull, child, mail, warned) {
+  const as = (text, to, who = null) => ({ text, to, who });
   const running = ACTIVE.includes(rec?.state);
+  if (["active", "trouble"].includes(status.tab) && status.tone !== "bad") {
+    if (mail === "waiting") return as("GPT가 답하면 Claude가 이어서 작업합니다. 할 일은 없습니다.", "question", "GPT");
+    if (mail === "resuming") return as("새 세션이 이어받기를 기다립니다. 할 일은 없습니다.", "question", "Claude");
+  }
   if (status.tab === "active") {
-    if (!running) return as("세션이 시작되기를 기다립니다.", "issue");
-    return warned ? as("세션을 열어 실제 진행을 확인하세요.", "session")
-      : as("Claude가 작업 중입니다. 지금 할 일은 없습니다.", "session");
+    if (!running) return as("세션이 시작되기를 기다립니다. 할 일은 없습니다.", "issue", "Claude");
+    return warned ? as("신호가 끊기면 자동 감시가 GPT에게 넘깁니다. 할 일은 없습니다.", "issue", "Claude")
+      : as("Claude가 작업 중입니다. 할 일은 없습니다.", "issue", "Claude");
   }
   if (status.tab === "decide") {
-    return pull?.state === "open" ? as("PR을 검토하고 병합 여부를 정하세요.", "pull")
-      : as("사유를 읽고 이슈에서 결정하세요.", "issue");
+    return pull?.state === "open" ? as("PR을 검토하고 병합 여부를 정하세요.", "pull", "사용자")
+      : as(rec.action, "issue", "사용자");
   }
   if (status.tab === "trouble") {
-    if (running) return as("세션이 살아 있는지 확인하세요.", "session");
-    if (rec.state === "queued") return as("이슈에서 지시와 시작 기록을 확인하세요.", "issue");
-    return rec.state === "failed" ? as("사유를 확인하고 다시 시도할지 정하세요.", "issue")
-      : as("PR을 열어 상태를 확인하세요.", "pull");
+    if (running || rec?.state === "queued") {
+      return as("자동 감시가 실패로 정리하고 GPT에게 넘깁니다. 할 일은 없습니다.", "issue", "자동 감시");
+    }
+    return rec?.pr && rec.state !== "failed" ? as("PR을 열어 상태를 확인하세요.", "pull", "사용자")
+      : as(HAND_OVER, mail ? "question" : "issue", "GPT");
   }
   if (status.tab === "done") return as(null, rec.evidence ? "evidence" : "pull");
   return child ? as(`후속 #${child}에서 이어집니다.`, "child") : as(null, "issue");
+}
+
+/** What the card asks of the user, or null. Unknown facts stay null and are shown as unknown. */
+function askOf(issue, status, rec, pull, next, asked, hidden) {
+  const decide = status.tab === "decide", merge = decide && pull?.state === "open";
+  if (!decide && next.text !== HAND_OVER) return null;
+  const last = rec?.history.at(-1);
+  return {
+    who: rec?.attempt ? "Claude" : null,
+    cause: merge ? "병합 결정 대기. 충돌 여부는 이 화면에서 확인하지 않음"
+      : hidden ? "이 화면에 표시하지 않는 구분의 업무" : mask(rec?.reason) || null,
+    action: merge ? `PR #${pull.number}을 검토하고 병합 여부 정하기` : !decide ? null
+      : hidden ? "이슈에서 할 일 확인하기" : mask(rec.action),
+    kind: merge ? "결정 (병합)" : decide ? rec.needs : null,
+    pull: merge && !hidden ? mask(pull.title) : null,
+    at: last?.at ?? pull?.created ?? issue.created,
+    link: merge ? `${WEB}/pull/${pull.number}` : rec?.url ?? `${WEB}/issues/${issue.number}`,
+    waiting: ["open", "acked", "expired"].includes(asked?.state),
+    // A new attempt, step or PR state makes a new key, so an old "done" mark stops counting.
+    key: [issue.number, rec?.id, rec?.history.length, pull?.number].join(":"),
+    same: merge ? `pr:${pull.number}` : decide && !hidden ? `${rec.needs}:${rec.action}` : null,
+    also: [],
+  };
+}
+
+/** One action is asked once: the newest card keeps it and names the others. */
+function mergeAsks(cards) {
+  const first = new Map();
+  for (const c of cards) {
+    if (!c.ask?.same) continue;
+    const kept = first.get(c.ask.same);
+    if (!kept) { first.set(c.ask.same, c); continue; }
+    kept.ask.also.push(c.number);
+    Object.assign(c, { ask: null, status: { tab: "past", tone: "off", label: `같은 조치 · #${kept.number}에 표시` },
+      next: { text: `#${kept.number} 카드의 조치를 하면 됩니다.`, to: "issue", who: "사용자" } });
+  }
+  return cards;
 }
 
 /** Six stages. "done" needs evidence; "none" means the work ended without recording it. */
@@ -164,9 +258,9 @@ function stagesOf(rec, pull) {
 
 function warningsOf(rec, status, now) {
   if (status.tab !== "active" || !ACTIVE.includes(rec?.state)) return [];
-  const out = [], last = rec.history.at(-1);
+  const out = [];
   if (now - rec.beat > LIMIT.beat) out.push("작동 신호가 늦어지고 있습니다.");
-  if (last && now - last.at > LIMIT.quiet) {
+  if (quiet(rec, now)) {
     out.push("새로 기록된 단계가 없습니다. 지금 무엇을 하는지 이 화면으로는 알 수 없습니다.");
   }
   return out;
@@ -179,8 +273,11 @@ export function build(rawIssues, comments, now) {
     if (raw.pull_request) pulls.set(raw.number, readPull(raw));
     else issues.set(raw.number, readIssue(raw));
   }
+  const questions = new Map(), notes = new Map();
+  const add = (map, item) => map.set(item.issue, [...(map.get(item.issue) || []), item]);
   for (const rec of [...comments].sort((a, b) => a.id - b.id)) {
-    if (!rec.broken) records.set(rec.issue, [...(records.get(rec.issue) || []), rec]);
+    if (rec.broken) continue;
+    add(rec.note ? notes : rec.question !== undefined ? questions : records, rec);
   }
   const root = number => {
     let at = number;
@@ -191,22 +288,33 @@ export function build(rawIssues, comments, now) {
     const all = records.get(issue.number) || [], rec = currentRecord(all);
     const pull = rec?.pr ? pulls.get(rec.pr) : [...pulls.values()].find(p => (!rec
       || (rec.attempt && p.created >= rec.created)) && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
-    const child = [...issues.values()].filter(i => i.parent === issue.number && currentRecord(
+    const child = [...issues.values()].filter(i => (i.parent ?? i.after) === issue.number && currentRecord(
       records.get(i.number) || [])?.attempt).at(-1)?.number;
-    const status = judge(issue, rec, pull, child, now);
+    const asked = questions.get(issue.number)?.at(-1), mail = mailOf(asked, rec, now);
+    const status = judge(issue, rec, pull, child, mail, now);
     const hidden = !["시험", "개발"].includes(issue.scope);
     const last = rec?.history.at(-1), warnings = warningsOf(rec, status, now);
+    const next = nextOf(status, rec, pull, child, mail, warnings.length > 0);
+    const lastStep = last ? { at: last.at, ...describe(last.event, hidden) } : null;
+    const facts = { issue, rec, all, status, warnings, next, hidden, now,
+      questions: questions.get(issue.number) || [], notes: notes.get(issue.number) || [] };
+    const requests = requestsOf(facts);
     return {
+      requests, flow: flowOf(requests), timeline: timelineOf(facts, requests), stops: stopsOf(all),
+      roles: rolesOf(facts, requests, lastStep),
       number: issue.number, url: `${WEB}/issues/${issue.number}`, work: `W-${root(issue.number)}`,
       parent: issue.parent, from: issue.from, status,
       title: hidden ? "(이 화면에 표시하지 않는 구분의 업무)" : issue.title,
-      request: hidden ? null : issue.request, reason: hidden ? null : rec?.reason ?? null,
+      request: hidden ? null : issue.request, reason: hidden ? null : rec?.reason
+        ?? (status.tab === "decide" && pull ? "이 PR을 main에 반영할지는 사용자가 정합니다." : null),
       session: sessionLink(rec?.runId), attempts: all.filter(r => r.attempt).length,
       record: rec?.url ?? null, beat: rec?.attempt ? rec.beat : null,
-      lastStep: last ? { at: last.at, ...describe(last.event, hidden) } : null,
+      lastStep,
       steps: (rec?.history || []).map(h => ({ at: h.at, ...describe(h.event, hidden) })),
       stages: stagesOf(rec, pull), warnings,
-      next: nextOf(status, rec, pull, child, warnings.length > 0),
+      next, ask: askOf(issue, status, rec, pull, next, asked, hidden), talk: hidden ? null : issue.talk,
+      question: asked && !hidden ? { name: asked.name, text: asked.question, url: asked.url,
+        answer: asked.answer } : null,
       child: child ? { number: child, url: `${WEB}/issues/${child}` } : null,
       pull: pull ? { number: pull.number, state: pull.state, url: `${WEB}/pull/${pull.number}` }
         : rec?.pr ? { number: rec.pr, state: "unknown", url: `${WEB}/pull/${rec.pr}` } : null,
@@ -215,7 +323,7 @@ export function build(rawIssues, comments, now) {
     };
   });
   return {
-    cards: cards.sort((a, b) => b.changed - a.changed || b.number - a.number),
+    cards: mergeAsks(cards.sort((a, b) => b.changed - a.changed || b.number - a.number)),
     broken: [...comments].filter(c => c.broken).length,
   };
 }

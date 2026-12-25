@@ -1,0 +1,35 @@
+{
+ "schema": "research_request/1",
+ "id": "RQ-0123456789ab",
+ "goal": "합성: 대기실 습도 안내판 디자인 레퍼런스 심층 조사",
+ "intent": "design",
+ "route": "deep",
+ "high_risk": false,
+ "questions": [
+  "안내판의 글자 대비 기준은?",
+  "참고할 만한 배치는?"
+ ],
+ "scope": "",
+ "language": "ko",
+ "sources": {
+  "prefer_primary": true,
+  "allow": [],
+  "block": [
+   "blocked.example"
+  ]
+ },
+ "period": {
+  "from": null,
+  "to": null
+ },
+ "criteria": [
+  "질문마다 원문 주소가 있는 근거"
+ ],
+ "output": "요약, 주장별 근거",
+ "cost": {
+  "max_usd": 0,
+  "approved_by": null
+ },
+ "parent": null,
+ "created_at": "2026-12-25T15:00:00+09:00"
+}

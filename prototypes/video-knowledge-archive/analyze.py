@@ -131,7 +131,7 @@ def run(store, provider, key, fill=False, limit=20):
         provider.ready(url)
         duration = video["duration"] or provider.duration(url)
         made = {"schema": "video-analysis/1", "synthetic": provider.synthetic, "url": url, "provider": provider.name,
-                "model": provider.model, "prompt": PROMPT_VERSION, "analyzed_at": archive.now(), "duration": duration, "parts": []}
+                "model": provider.model, "prompt": getattr(provider, "prompt", PROMPT_VERSION), "analyzed_at": archive.now(), "duration": duration, "parts": []}
         same = old and all(old[k] == made[k] for k in ("provider", "model", "prompt", "duration"))
         if fill and same:
             made["parts"] = old["parts"]

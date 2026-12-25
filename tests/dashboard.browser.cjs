@@ -41,9 +41,9 @@ async function main() {
   const { server, url } = await serve(site);
   const browser = await chromium.launch();
   try {
-    // Every tab at each size, also on a phone in dark mode.
+    // Every tab at each size, also on a phone in light mode.
     for (const [name, width, height, extra] of [["folded", 344, 882], ["unfolded", 690, 829], ["pc", 1280, 800],
-      ["dark-phone", 344, 882, { colorScheme: "dark" }]]) {
+      ["light-phone", 344, 882, { colorScheme: "light" }]]) {
       const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
         deviceScaleFactor: shots ? 2 : 1, ...extra });
       const page = await context.newPage(), problems = [];
@@ -51,10 +51,10 @@ async function main() {
       page.on("console", m => problems.push(m.text()));
       await page.goto(`${url}?demo=1`);
       await page.waitForSelector(".card");
-      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(247, 245, 241)");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(13, 17, 23)");
       const first = await page.locator(".card h2").first().boundingBox();
       assert.ok(first.y + first.height < height * .6, `${name}: the first title is at ${first.y}`);
-      for (const tab of ["active", "trouble", "decide", "done", "all"]) {
+      for (const tab of ["active", "trouble", "decide", "done", "past"]) {
         await page.click(`#tab-${tab}`);
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.ok(wide <= 0, `${name} ${tab}: ${wide}px too wide`);
@@ -62,11 +62,82 @@ async function main() {
           && (b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44)).map(b => b.textContent));
         assert.deepEqual(small, [], `${name} ${tab}`);
         if (shots) await page.screenshot({ path: `${shots}/${name}-${tab}.png` });
+        // Every card opens, finished ones too, and offers the message and both AIs.
+        await page.locator(".card summary").first().click();
+        const card = page.locator(".card").first();
+        await card.locator("textarea").waitFor();
+        assert.deepEqual(await card.locator("h3").allTextContents().then(all => all.filter(t => /^(GPT|Claude)$/.test(t))), ["GPT", "Claude"]);
+        assert.match(await card.textContent(), /메시지 복사GPT 열기Claude (세션 )?열기/);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${tab} opened`);
+        const low = await card.locator("button, a").evaluateAll(all => all.filter(b => b.offsetParent
+          && b.getBoundingClientRect().height < 43.5).map(b => b.textContent));
+        assert.deepEqual(low, [], `${name} ${tab} opened`);
       }
-      assert.equal(await page.locator(".card").count(), 10);
-      await page.click("#more");
-      assert.equal(await page.locator(".card").count(), 14);
+      assert.deepEqual(await page.locator("nav span").allTextContents(), ["진행 중", "해결 중", "주인님, 도와주세요", "완료"]);
+      const shown = [];
+      for (const tab of ["active", "trouble", "decide", "done", "past"]) {
+        await page.click(`#tab-${tab}`);
+        shown.push(await page.locator(".card").count());
+      }
+      assert.deepEqual(shown, [3, 8, 2, 3, 2], "every card is in exactly one place");
+      await page.click("#tab-trouble");
+      const parallel = page.locator(".card:has(#more-923)");
+      assert.match(await parallel.textContent(), /GPT → Claude 실행 중 · 수신 확인 · 수신 대기Claude → GPT 수신 확인/);
+      if (!await parallel.locator("textarea").count()) await page.click("#more-923");
+      if (shots) await parallel.screenshot({ path: `${shots}/${name}-detail.png` });
       assert.deepEqual(problems, [], name);
+      await context.close();
+    }
+
+    // Copying, the fallback without a clipboard, both entries and the unverified "done" mark.
+    for (const [name, width, height] of [["folded", 344, 882], ["pc", 1280, 800]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
+        deviceScaleFactor: shots ? 2 : 1, permissions: ["clipboard-read", "clipboard-write"] });
+      const page = await context.newPage();
+      page.setDefaultTimeout(10000);
+      // The real services are not contacted: this checks which address a tap opens.
+      await context.route(/chatgpt\.com|claude\.ai/, route => route.fulfill({ body: "opened" }));
+      await page.goto(`${url}?demo=1`);
+      await page.click("#tab-decide");
+      const card = page.locator(".card:has(#more-907)");
+      await page.click("#more-907");
+      await page.click("#copy-907");
+      await page.waitForSelector("#said:has-text('복사했습니다')");
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      assert.match(copied, /#907[^]*합성 스위치[^]*후속: #907/);
+      for (const [label, address] of [["GPT 열기", "https://chatgpt.com/"],
+        ["Claude 세션 열기", "https://claude.ai/code/session_demo00000907"]]) {
+        const [popup] = await Promise.all([context.waitForEvent("page"), card.getByText(label, { exact: true }).click()]);
+        await popup.waitForURL(address);
+        await popup.close();
+      }
+      assert.match(await card.textContent(), /GPT: 관련 대화 주소가 기록되지 않아/);
+      const count = await page.textContent("#tab-decide b");
+      await page.click("#mark-907");
+      assert.match(await card.textContent(), /확인 대기.*확인 전입니다/);
+      await page.waitForTimeout(1100); // demo times move with the clock; the mark must not depend on them
+      await page.reload();
+      await page.waitForSelector("#mark-907[aria-pressed=true]");
+      assert.equal(await page.textContent("#tab-decide b"), count); // a mark never resolves anything
+      if (shots) await card.screenshot({ path: `${shots}/${name}-marked.png` });
+      await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("denied")); });
+      await page.click("#copy-907");
+      await page.waitForSelector("#said:has-text('길게 눌러')");
+      const selected = () => page.$eval("#words-907", t => [t.value, t.selectionEnd - t.selectionStart, document.activeElement === t]);
+      const [value, length, focused] = await selected();
+      assert.match(value, /#907[^]*조치했다고 표시함/);
+      assert.deepEqual([length, focused], [value.length, true]);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-manual.png` });
+      await page.click("#refresh"); // a redraw keeps what the user wrote
+      await page.fill("#words-907", "내가 고친 글");
+      await page.locator("#words-907").press("End");
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      assert.equal(await page.inputValue("#words-907"), "내가 고친 글");
+      await page.click("#refresh");
+      await page.waitForFunction(() => document.activeElement?.id !== "words-907");
+      assert.equal(await page.inputValue("#words-907"), "내가 고친 글");
+      await page.click("#reset-907");
+      assert.match(await page.inputValue("#words-907"), /^\[NEXUS 조치 요청\] #907/);
       await context.close();
     }
 
@@ -95,7 +166,7 @@ async function main() {
     await resume();
     await page.waitForSelector(`meta[content="${NEXT}"]`, { state: "attached" });
     await page.waitForSelector("#tab-trouble[aria-pressed=true]");
-    assert.ok(await page.locator("details:has(#more-906)").evaluate(d => d.open));
+    assert.ok(await page.locator("details:has(#more-906)").evaluate(d => d.open && Boolean(d.querySelector("textarea"))));
     assert.deepEqual(await page.evaluate(() => caches.keys()), [`ab-dashboard-${NEXT}`]);
     assert.match(await page.textContent("#facts"), new RegExp(NEXT));
     await context.close();
@@ -131,7 +202,10 @@ async function main() {
       if (shots) await live.screenshot({ path: `${shots}/error-${name}.png` });
       assert.equal(await live.isDisabled("#refresh"), name === "limit");
       mode = "ok";
-      await live.clock.runFor(name === "limit" ? 1900e3 : 310e3);
+      // Nothing is asked before a limit ends. After that, small steps with real pauses:
+      // one long jump would pass the app's own 20-second limit in the middle of a reply.
+      if (name === "limit") await live.clock.runFor(1790e3);
+      for (let n = 0; n < 31; n++) { await live.clock.runFor(10e3); await live.waitForTimeout(50); }
       await live.waitForSelector("#problem", { state: "hidden" });
     }
 

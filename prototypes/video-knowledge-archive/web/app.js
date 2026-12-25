@@ -1,3 +1,5 @@
+import { ask, readOnly } from "./api.js";
+
 const $ = id => document.getElementById(id);
 const STATE = { approved: "승인됨", pending: "검수 대기", rejected: "검수에서 반려", waiting: "분석 전", held: "원본 링크 없음" };
 // What an approval is worth. Nothing here can prove that someone watched the video.
@@ -18,10 +20,13 @@ const WHY = {
   forbidden: "Gemini가 요청을 거절했습니다(403). 키의 권한이나 영상의 공개 여부를 확인해 주세요.", not_available: "영상이나 분석 모델을 찾을 수 없습니다.",
   bad_request: "Gemini가 요청을 처리하지 못했습니다. 비공개 영상이거나 너무 길 수 있습니다.", unreachable: "여러 번 시도했지만 응답이 없습니다.",
   incomplete: "분석이 중간에 끊겨 저장하지 않았습니다.", bad_answer: "분석 결과의 형식이 맞지 않아 저장하지 않았습니다.",
+  offline: "프로그램에 연결하지 못했습니다. 실행 중인지, 인터넷이 되는지 확인해 주세요.",
+  not_public_test: "공개 시험 연결은 정해진 시험 영상만 분석합니다. 이 영상의 주소는 보내지 않았습니다.", relay: "공개 시험 연결이 응답하지 않습니다.",
   provider: "분석 중 오류가 났습니다.", internal: "프로그램 오류로 분석하지 못했습니다.", interrupted: "프로그램이 꺼져 분석이 중단됐습니다. 다시 분석해 주세요.",
 };
 const asked = { q: "", category: "", tag: "", state: "" };
-let timer = null, turn = 0, search = 0;
+const INTEREST = ["정하지 않음", "조금", "보통", "높음"];
+let timer = null, turn = 0, search = 0, shared = "", installer = null;
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -46,16 +51,10 @@ function notice(text) {
   if (text) notice.timer = setTimeout(() => notice(""), 7000);
 }
 
-async function api(path, method = "GET", body) {
-  let reply;
-  try {
-    reply = await fetch(`api/${path}`, { method, headers: { "X-Archive": "1" }, body: body && JSON.stringify(body) });
-  } catch {
-    throw new Error("프로그램에 연결하지 못했습니다. 컴퓨터에서 실행 중인지 확인해 주세요.");
+async function api(...request) {
+  try { return await ask(...request); } catch (error) {
+    throw new Error((WHY[error.code] || "처리하지 못했습니다.") + (error.where ? ` (${error.where})` : ""));
   }
-  const got = await reply.json();
-  if (!reply.ok) throw new Error((WHY[got.error] || "처리하지 못했습니다.") + (got.where ? ` (${got.where})` : ""));
-  return got;
 }
 
 // Every action reports its own failure and never runs twice from a double tap.
@@ -99,7 +98,8 @@ function labels(v) {
   return el("div", { className: "row" },
     v.job === "running" ? badge("분석 중", "pending") : null, badge(v.state === "approved" ? approval(v.analysis) : STATE[v.state], v.state),
     v.newer ? badge(`새 분석: ${STATE[v.newer]}`, v.newer) : null, v.job === "failed" ? badge("분석 오류", "bad") : null,
-    v.analysis?.synthetic ? badge("합성 예시") : null, badge(v.category));
+    v.analysis?.synthetic ? badge("합성 예시") : null, badge(v.category),
+    v.interest ? badge(`관심 ${INTEREST[v.interest]}`) : null);
 }
 
 const card = v => el("a", { className: "item", href: `#${v.id}` }, labels(v), el("strong", {}, v.title),
@@ -114,14 +114,51 @@ function pick(name, key, options) {
   return field(name, box);
 }
 
-const showMode = provider => {
-  $("mode").textContent = provider === "gemini" ? "Gemini 연결: 영상 주소가 Google로 전송됩니다."
-    : "시험판: 합성 예시만 분석하며 외부로 보내지 않습니다.";
+const MODE = {
+  gemini: "Gemini 연결: 영상 주소가 Google로 전송됩니다.",
+  "gemini-relay": "공개 시험: 정해진 시험 영상만 분석하며 주소와 결과가 공개 기록에 남습니다.",
+  demo: "둘러보기 전용입니다. 등록, 수정, 검수는 할 수 없습니다.",
+  mock: "시험판: 합성 예시만 분석하며 외부로 보내지 않습니다.",
 };
+const showMode = provider => { $("mode").textContent = MODE[provider] || ""; };
 
-async function listPage() {
+const TABS = [["", "홈"], ["library", "보관함"], ["add", "등록"]].filter(([id]) => !(readOnly && id === "add"));
+
+function tabs(id) {
+  const here = id === "" || id === "add" ? id : "library";
+  $("tabs").replaceChildren(...TABS.map(([key, name]) => {
+    const tab = el("a", { href: `#${key}` }, name);
+    if (key === here) tab.setAttribute("aria-current", id.includes("-") ? "true" : "page");
+    return tab;
+  }));
+}
+
+const group = (title, videos) => videos.length ? el("section", { className: "pane" }, el("h2", {}, title), el("div", { className: "items" }, videos.map(card))) : null;
+
+async function homePage() {
+  const got = await api("videos");
+  showMode(got.provider);
+  const words = el("input", { type: "search", placeholder: "제목, 내용, 사람, 메모" });
+  const open = change => { Object.assign(asked, { q: "", category: "", tag: "", state: "" }, change); location.hash = "library"; };
+  const check = got.videos.filter(v => v.job === "failed" || ["pending", "held"].includes(v.state) || v.newer === "pending");
+  const liked = got.videos.filter(v => v.interest).sort((a, b) => b.interest - a.interest);
+  return [
+    el("form", { className: "find", role: "search", onsubmit: e => { e.preventDefault(); open({ q: words.value }); } },
+      field("보관함에서 찾기", words), el("button", { className: "main" }, "찾기")),
+    got.total ? null : el("div", { className: "panel" }, el("p", {}, "아직 영상이 없습니다."), el("a", { href: "#add", className: "jump" }, "첫 영상 등록하기")),
+    got.interests.length ? el("section", { className: "pane" }, el("h2", {}, "내 관심 주제"),
+      el("p", { className: "soft" }, "영상에 직접 표시한 관심도로 계산합니다. 표시를 바꾸거나 지우면 바로 달라집니다."),
+      el("div", { className: "row" }, got.interests.map(i => button(`#${i.tag}`, () => open({ tag: i.tag }))))) : null,
+    group(`확인이 필요한 영상 ${check.length}개`, check.slice(0, 4)),
+    group("관심 있는 영상", liked.slice(0, 4)),
+    group("최근 등록", got.videos.slice(0, 4)),
+  ];
+}
+
+async function addPage() {
   const first = await api("videos");
-  const url = el("input", { type: "url", required: true, placeholder: "https://www.youtube.com/watch?v=...", autocomplete: "off" });
+  const url = el("input", { type: "url", required: true, placeholder: "https://www.youtube.com/watch?v=...", autocomplete: "off", value: shared });
+  shared = "";
   const minutes = el("input", { type: "number", min: 1, max: 1440, step: 1, inputMode: "numeric", placeholder: "선택" });
   const add = async (address, length) => {
     const got = await api("videos", "POST", { url: address, duration: length ? Number(length) * 60 : null });
@@ -129,22 +166,29 @@ async function listPage() {
     location.hash = got.id;
   };
   showMode(first.provider);
+  return [
+    el("form", { className: "panel", onsubmit: act(() => add(url.value, minutes.value)) }, el("h2", {}, "영상 등록"),
+      el("div", { className: "add" }, field("영상 주소", url), field("길이(분)", minutes), el("button", { className: "main" }, "분석하기")),
+      first.examples.length ? el("div", { className: "row" }, el("span", { className: "soft" }, "예시로 해 보기:"),
+        first.examples.map((x, i) => button(`예시 ${i + 1}`, act(() => add(x))))) : null),
+    importer("분석 결과·검수 결과·백업 파일 넣기", "Gemini 분석 결과, GPT 검수 결과, 이 프로그램에서 내보낸 파일을 구분해서 넣습니다."),
+    el("div", { className: "row" }, button("전체 내보내기 (JSON)", act(async () =>
+      save(`video-archive-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await api("export"), null, 1))))),
+  ];
+}
+
+async function libraryPage() {
+  const first = await api("videos");
+  showMode(first.provider);
   const words = el("input", { type: "search", value: asked.q, placeholder: "제목, 내용, 사람, 메모", oninput: e => {
     asked.q = e.target.value;
     clearTimeout(words.timer);
     words.timer = setTimeout(list, 200);
   } });
   return [
-    el("form", { className: "panel", onsubmit: act(() => add(url.value, minutes.value)) },
-      el("div", { className: "add" }, field("영상 주소", url), field("길이(분)", minutes), el("button", { className: "main" }, "분석하기")),
-      first.examples.length ? el("div", { className: "row" }, el("span", { className: "soft" }, "예시로 해 보기:"),
-        first.examples.map((x, i) => button(`예시 ${i + 1}`, act(() => add(x))))) : null),
     el("section", { className: "fields" }, field("찾기", words), pick("분류", "category", first.categories.map(c => [c, c])),
       pick("태그", "tag", first.tags.map(t => [t, t])), pick("상태", "state", Object.entries(STATE))),
     el("p", { id: "count", className: "soft", role: "status" }), el("div", { id: "items", className: "items" }),
-    importer("분석 결과·검수 결과·백업 파일 넣기", "Gemini 분석 결과, GPT 검수 결과, 이 프로그램에서 내보낸 파일을 구분해서 넣습니다."),
-    el("div", { className: "row" }, button("전체 내보내기 (JSON)", act(async () =>
-      save(`video-archive-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await api("export"), null, 1))))),
   ];
 }
 
@@ -153,8 +197,8 @@ async function list() {
   try {
     const got = await api(`videos?${new URLSearchParams(asked)}`);
     // A later search has been sent, or another page is opening.
-    if (mine !== search || location.hash.length > 1 || !$("items")) return;
-    $("count").textContent = got.total ? `${got.total}개 중 ${got.videos.length}개` : "아직 영상이 없습니다.";
+    if (mine !== search || location.hash !== "#library" || !$("items")) return;
+    $("count").textContent = got.total ? `${got.total}개 중 ${got.videos.length}개` : "아직 영상이 없습니다. 등록에서 추가하세요.";
     $("items").replaceChildren(...got.videos.map(card));
     again(got.videos.some(v => v.job === "running"), list);
   } catch (error) { notice(error.message); }
@@ -187,10 +231,13 @@ function findings(v, a) {
 
 function facts(v, a) {
   return [
+    a.review?.plain ? part("쉬운 설명", el("p", { className: "soft" }, `${a.review.reviewer}의 설명`), el("p", { className: "long" }, a.review.plain)) : null,
+    a.review?.use ? part("활용", el("p", { className: "soft" }, `${a.review.reviewer}의 제안`), el("p", { className: "long" }, a.review.use)) : null,
     a.people.length ? part("출연자", el("ul", {}, a.people.map(p => el("li", {}, el("strong", {}, p.name), ` · ${p.role} `,
       badge(CERTAINTY[p.certainty], p.certainty === "stated" ? "approved" : "pending"), p.basis ? el("div", { className: "soft" }, p.basis) : null)))) : null,
     a.unverified.length ? part("확인하지 못한 것", el("ul", {}, a.unverified.map(u => el("li", {}, u)))) : null,
-    part("출처", el("ul", { className: "soft" }, el("li", {}, `분석: ${a.provider} · ${a.model}`), el("li", {}, `분석 시각: ${when(a.analyzed_at)}`),
+    part("출처", el("ul", { className: "soft" }, v.channel ? el("li", {}, `채널: ${v.channel}`) : null, v.language ? el("li", {}, `언어: ${v.language}`) : null,
+      el("li", {}, `등록: ${when(v.added)}`), el("li", {}, `분석: ${a.provider} · ${a.model}`), el("li", {}, `분석 시각: ${when(a.analyzed_at)}`),
       el("li", {}, `지시문 버전: ${a.prompt}`), el("li", {}, `저장된 분석: ${v.versions}개`),
       el("li", {}, a.review ? `검수: ${a.review.reviewer} · ${when(a.review.reviewed_at)} · ${a.review.decision === "approved" ? approval(a) : STATE.rejected}` : "검수: 아직 없음")),
       a.review?.notes ? el("p", {}, a.review.notes) : null),
@@ -198,7 +245,7 @@ function facts(v, a) {
 }
 
 function review(v) {
-  if (!v.analysis) return null;
+  if (!v.analysis || readOnly) return null;
   const decide = (text, decision, kind) => button(text, act(async () => {
     await api(`videos/${v.id}/decision`, "POST", { decision });
     await draw();
@@ -217,9 +264,10 @@ function editor(v) {
   const note = el("textarea", { value: v.note, maxLength: 5000 });
   const category = el("select", {}, v.categories.map(c => el("option", { value: c }, c)));
   category.value = v.category;
-  return el("details", {}, el("summary", {}, "제목·분류·태그·메모 고치기"), el("div", {},
+  const channel = el("input", { value: v.channel, maxLength: 200 }), language = el("input", { value: v.language, maxLength: 40, placeholder: "예: 한국어" });
+  return el("details", {}, el("summary", {}, "제목·분류·태그·채널·메모 고치기"), el("div", {},
     el("form", { className: "pane", onsubmit: act(async () => {
-      const change = { note: note.value };
+      const change = { note: note.value, channel: channel.value.trim() || null, language: language.value.trim() || null };
       // Only what was changed is kept, so the rest still follows a newer analysis.
       if (title.value.trim() !== v.title) change.title = title.value.trim() || null;
       if (category.value !== v.category) change.category = category.value;
@@ -228,7 +276,16 @@ function editor(v) {
       await api(`videos/${v.id}`, "PATCH", change);
       await draw();
       notice("저장했습니다.");
-    }) }, field("제목", title), field("분류", category), field("태그 (쉼표로 구분)", tags), field("내 메모", note), el("button", { className: "main" }, "저장"))));
+    }) }, field("제목", title), field("분류", category), field("태그 (쉼표로 구분)", tags), field("채널", channel), field("영상 언어", language), field("내 메모", note), el("button", { className: "main" }, "저장"))));
+}
+
+function liking(v) {
+  const box = el("select", { onchange: act(async () => {
+    await api(`videos/${v.id}`, "PATCH", { interest: Number(box.value) || null });
+    notice("관심도를 저장했습니다.");
+  }) }, INTEREST.map((name, n) => el("option", { value: n }, name)));
+  box.value = v.interest || 0;
+  return el("div", { className: "liking" }, field("내 관심도", box));
 }
 
 async function videoPage(id) {
@@ -248,22 +305,24 @@ async function videoPage(id) {
   };
   again(busy, wait);
   return [
-    el("a", { href: "#", className: "jump" }, "← 목록"),
+    el("a", { href: "#library", className: "jump" }, "← 목록"),
     el("div", { className: "pane" }, labels(v), el("h2", {}, v.title),
-      v.url ? link(v.url, "원본 영상 열기", "jump") : el("form", { className: "panel", onsubmit: act(async () => {
+      v.url ? link(v.url, "원본 영상 열기", "jump") : readOnly ? null : el("form", { className: "panel", onsubmit: act(async () => {
         location.hash = (await api(`videos/${v.id}/url`, "POST", { url: url.value })).id;
       }) }, el("p", {}, "원본 영상 주소가 없어 검수 대기로 보관합니다. 주소를 넣으면 등록할 수 있습니다."), field("원본 영상 주소", url), el("button", { className: "main" }, "주소 넣기")),
       busy ? el("p", { role: "status" }, "분석하고 있습니다. 긴 영상은 몇 분 걸립니다.") : null,
-      v.error ? el("p", { className: "warn" }, WHY[v.error] || WHY.internal) : null,
+      v.error ? el("p", { className: "warn" }, WHY[v.error] || WHY.internal,
+        v.tries ? el("span", { className: "soft" }, ` 연속 ${v.tries}번 실패, 마지막 시도 ${when(v.tried_at)}`) : null) : null,
+      readOnly ? null : liking(v),
       v.note ? el("p", { className: "panel" }, `내 메모: ${v.note}`) : null),
     a ? el("div", { className: "split" }, el("div", { className: "pane" }, findings(v, a)), el("div", { className: "pane" }, review(v), facts(v, a))) : null,
-    editor(v),
-    el("div", { className: "row" },
+    readOnly ? null : editor(v),
+    readOnly ? null : el("div", { className: "row" },
       v.url && !busy ? [a?.missing?.length ? start("빠진 구간만 분석", true, "main") : null, start(a ? "다시 분석" : "분석하기", false)] : null,
       button("삭제", act(async () => {
         if (!confirm("이 영상의 기록을 모두 지울까요? 되돌릴 수 없습니다.")) return;
         await api(`videos/${v.id}`, "DELETE");
-        location.hash = "";
+        location.hash = "library";
       }), "danger")),
   ];
 }
@@ -272,15 +331,33 @@ async function draw() {
   clearTimeout(timer);
   const mine = ++turn, id = location.hash.slice(1);
   let nodes;
+  tabs(id);
   try {
-    nodes = /^[\w-]+$/.test(id) ? await videoPage(id) : await listPage();
+    nodes = id === "library" ? await libraryPage() : id === "add" && !readOnly ? await addPage()
+      : /^[\w-]+$/.test(id) ? await videoPage(id) : await homePage();
   } catch (error) {
-    nodes = [el("a", { href: "#", className: "jump" }, "← 목록"), el("p", { className: "warn" }, error.message)];
+    nodes = [el("p", { className: "warn" }, error.message), button("다시 시도", draw)];
   }
   if (mine !== turn) return;
   $("view").replaceChildren(...nodes.filter(Boolean));
   if ($("items")) await list();
 }
+
+// A link shared from another app is only filled in; nothing is sent until the owner registers it.
+const sent = new URLSearchParams(location.search);
+shared = [sent.get("url"), sent.get("text")].join(" ").match(/https?:\/\/\S+/)?.[0] || "";
+if (location.search) history.replaceState(null, "", shared && !readOnly ? "./#add" : "./");
+
+addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installer = event;
+  $("install").hidden = false;
+});
+$("install").onclick = async () => {
+  $("install").hidden = true;
+  await installer?.prompt();
+};
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 addEventListener("hashchange", () => { scrollTo(0, 0); draw(); });
 draw();
