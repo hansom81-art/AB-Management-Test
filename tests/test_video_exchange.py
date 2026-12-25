@@ -186,6 +186,10 @@ class Matching(Case):
         self.put(body, "a.json")
         self.put(body, "b.json")
         self.assertEqual(self.results(), [("applied", None), ("duplicate", None)])
+        # Asked again, a reviewer writes other notes at another time but means the same.
+        self.put({**body, "review": {**body["review"], "notes": "다시 씀", "reviewed_at": "2026-12-26T00:00:00+00:00"}})
+        self.assertEqual(self.results(), [("duplicate", None)])
+        self.assertEqual(self.seen()["analysis"]["review"]["notes"], body["review"]["notes"])
         self.put({**body, "review": {**body["review"], "decision": "rejected"}})
         self.assertEqual(self.results(), [("refused", "closed")])
         self.assertEqual(self.seen()["state"], "approved")
@@ -349,6 +353,127 @@ class Restart(Case):
                 self.assertEqual(len(self.files("spool")), 1)
                 self.assertEqual(self.results(), [then])
                 self.assertEqual((self.state(), self.seen()["state"], self.files("spool")), ("applied", "approved", []))
+
+
+class Shared(Case):
+    """The folder stands in for one that Drive for desktop would sync; no Drive is involved."""
+
+    def open(self):
+        super().open()
+        self.drive = self.base / "drive"
+        for name in ("inbox", "outbox"):
+            (self.drive / name).mkdir(parents=True, exist_ok=True)
+        self.box = exchange.Exchange(self.base / "box", self.store, clock=lambda: self.clock, shared=self.drive)
+
+    def there(self, name):
+        return sorted(p.name for p in (self.drive / name).iterdir())
+
+    def drop(self, body, name="answer.json", age=60):
+        path = self.drive / "inbox" / name
+        path.write_bytes(body if type(body) is bytes else json.dumps(body, ensure_ascii=False).encode())
+        os.utime(path, (self.clock - age, self.clock - age))
+
+    def turn(self):
+        return [(r["result"], r["code"]) for r in self.box.turn()]
+
+    def test_round_trip_leaves_the_answer_in_place(self):
+        request = self.box.send(self.key)["request"]
+        self.assertEqual(self.turn(), [])
+        self.assertEqual(self.there("outbox"), [f"{request}.json"])
+        self.assertEqual(json.loads((self.drive / "outbox" / f"{request}.json").read_text(encoding="utf-8")), self.asked())
+        body = self.answer(decision="rejected")
+        self.drop(body)
+        self.assertEqual(self.turn(), [("applied", None)])
+        self.assertEqual((self.there("outbox"), self.there("inbox")), ([], ["answer.json"]))
+        self.open()
+        self.assertEqual(self.turn(), [])
+        self.drop(body, "answer (1).json")
+        self.assertEqual(self.turn(), [("duplicate", None)])
+        self.assertIn("원본 미열람", self.seen()["analysis"]["review"]["reviewer"])
+
+    def test_half_synced_answer_is_taken_again_when_complete(self):
+        self.box.send(self.key)
+        body = json.dumps(self.answer(decision="rejected")).encode()
+        self.drop(body[:100])
+        self.assertEqual(self.turn(), [("refused", "not_json")])
+        self.drop(body)
+        self.assertEqual(self.turn(), [("applied", None)])
+
+    def test_other_files_are_neither_touched_nor_followed(self):
+        self.box.send(self.key)
+        body = self.answer(decision="rejected")
+        (self.drive / "outbox" / "someone-elses.json").write_text("{}", encoding="utf-8")
+        outside = self.base / "outside.json"
+        outside.write_text(json.dumps(body), encoding="utf-8")
+        (self.drive / "inbox" / "link.json").symlink_to(outside)
+        self.drop(b"x" * (exchange.LARGEST + 5), "big.json")
+        self.assertEqual(self.turn(), [("refused", "too_large")])
+        self.drop(body)
+        self.assertEqual(self.turn(), [("applied", None)])
+        self.assertEqual(self.there("outbox"), ["someone-elses.json"])
+
+    def test_time_of_writing_counts_not_time_of_copying(self):
+        self.box.send(self.key)
+        body = self.answer(decision="rejected")
+        self.clock += 25 * HOUR
+        self.drop(body, age=2 * HOUR)
+        self.assertEqual(self.turn(), [("applied", None)])
+
+    def test_stopping_after_the_copy_repeats_nothing(self):
+        self.box.send(self.key)
+        self.drop(self.answer(decision="rejected"))
+        with mock.patch.object(self.box, "sync", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.box.turn()
+        self.open()
+        self.assertEqual((self.turn(), self.turn()), ([("applied", None)], []))
+
+    def test_several_copies_at_once(self):
+        self.box.send(self.key)
+        self.drop(self.answer(decision="rejected"))
+        boxes = [exchange.Exchange(self.base / "box", self.store, clock=lambda: self.clock, shared=self.drive) for _ in range(4)]
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            found = [r["result"] for done in pool.map(lambda b: b.turn(), boxes) for r in done]
+        self.assertEqual(found, ["applied"])
+
+    def test_private_folder_stays_apart(self):
+        for shared in (self.base / "box", self.base / "box" / "in", self.base, ROOT / "box"):
+            with self.assertRaises(PermissionError):
+                exchange.Exchange(self.base / "box", self.store, shared=shared)
+
+    def test_watch_survives_a_missing_folder(self):
+        self.box.send(self.key)
+        body, seen, waits = self.answer(decision="rejected"), [], []
+        away = self.base / "away"
+
+        def wait(_):
+            waits.append(1)
+            if len(waits) == 1:
+                self.drive.rename(away)
+            elif len(waits) == 3:
+                away.rename(self.drive)
+                self.drop(body)
+            elif len(waits) == 4:
+                raise KeyboardInterrupt
+        with mock.patch.object(exchange, "show", seen.extend), self.assertRaises(KeyboardInterrupt):
+            exchange.watch(self.box, 60, wait)
+        self.assertEqual([(r["result"], r["code"]) for r in seen],
+                         [("trouble", "no_shared_folder"), ("applied", None), ("recovered", None)])
+        self.assertFalse(self.base.joinpath("drive", "spool").exists())
+
+    def test_watch_command_picks_up_a_file_by_itself(self):
+        """A separate process with the real clock: nobody runs anything after the file arrives."""
+        self.clock = exchange.time.time()
+        command = [sys.executable, str(APP / "exchange.py"), "--store", str(self.base / "archive.db"),
+                   "--folder", str(self.base / "box"), "--shared", str(self.drive)]
+        subprocess.run([*command, "send", self.key], check=True, capture_output=True, timeout=30)
+        self.assertEqual(len(self.there("outbox")), 1)
+        running = subprocess.Popen([*command, "watch", "--every", "1"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(running.stdout.close)
+        self.addCleanup(running.wait)
+        self.addCleanup(running.kill)
+        self.drop(self.answer(decision="rejected"), age=0)
+        self.assertEqual(json.loads(running.stdout.readline())["result"], "applied")
+        self.assertEqual(self.seen()["state"], "rejected")
 
 
 if __name__ == "__main__":
