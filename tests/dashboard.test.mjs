@@ -186,6 +186,68 @@ test("every card has a message, also finished ones, and hidden work stays out of
   assert.equal(masked.text, "#106 연락 [가림]");
 });
 
+// Issues #8, #11, #45 and PRs #9, #13 as they were on 2026-12-25, before and after closing (#115).
+const at = iso => ({ created_at: iso, user: { login: REPO.split("/")[0] }, performed_via_github_app: { slug: GPT } });
+const LATER = Date.parse("2026-12-25T21:10:00Z");
+const RESULT = `https://github.com/${REPO}/issues/45#issuecomment-8055273894`;
+function omni(change = () => {}, checks) {
+  const pr = (number, title, iso) => ({ number, title, body: "", state: "closed", pull_request: { merged_at: null }, ...at(iso) });
+  const data = { issues: [
+    { number: 8, title: "OmniRoute 독립 설치", body: "", state: "closed", ...at("2026-12-24T16:00:00Z") },
+    pr(9, "OmniRoute 격리 설치 (#8)", "2026-12-24T16:21:04Z"),
+    { number: 11, title: "OmniRoute 후속 검증", body: "이슈 #8 및 PR #9 후속입니다.", state: "closed", ...at("2026-12-24T16:25:00Z") },
+    pr(13, "OmniRoute 후속 검증 (#11)", "2026-12-24T16:38:32Z"),
+    { number: 45, title: "OmniRoute 미완료 후속", body: "후속: #11\n구분: 시험", state: "open", ...at("2026-12-25T03:52:47Z") },
+  ], comments: [{ id: 1, issue_url: `https://api.github.com/repos/${REPO}/issues/45`, ...at("2026-12-25T03:52:52Z"),
+    body: `<!-- agent-run:v1 ${JSON.stringify({ state: "succeeded", attempt: 1, created_at: "2026-12-25T03:52:52Z",
+      heartbeat_at: "2026-12-25T03:57:44Z", evidence_kind: "결과 댓글 (자동 테스트 없음)", evidence_url: RESULT,
+      history: [{ at: "2026-12-25T03:52:52Z", event: "accepted" }, { at: "2026-12-25T03:57:44Z", event: "succeeded" }] })} -->` }] };
+  change(data);
+  const { cards } = build(data.issues, data.comments.map(readComment).filter(Boolean), LATER, { checks });
+  return number => cards.find(c => c.number === number);
+}
+
+test("W-8 and W-11: open PRs ask for a decision, closed ones ask for nothing", () => {
+  const before = omni(d => d.issues.forEach(i => { i.state = "open"; }));
+  for (const [number, pull] of [[8, 9], [11, 13]]) {
+    assert.equal(before(number).status.tab, "decide");
+    assert.equal(before(number).pull.number, pull);
+  }
+  const after = omni();
+  for (const number of [8, 11]) {
+    const c = after(number);
+    assert.ok(["past", "done"].includes(c.status.tab));
+    assert.equal(c.ask, null);
+    assert.equal(c.pull.state, "closed");
+    // The issue itself never ran, and its PR was not merged. Closing it must not claim either.
+    for (const name of ["수신", "실행", "검증", "병합"]) assert.notEqual(c.stages.find(s => s.name === name).state, "done");
+    assert.doesNotMatch(c.status.label, /병합됨/);
+  }
+  assert.equal(after(11).child.number, 45);
+  assert.equal(after(45).status.tab, "done");
+  assert.equal(after(45).evidence.url, RESULT);
+});
+
+test("finished work does not hide another open PR", () => {
+  const extra = d => d.issues.push({ ...d.issues[1], number: 50, title: "남은 수정 (#45)", state: "open" });
+  const c = omni(extra)(45);
+  assert.equal(c.status.label, "내 조치 필요 · 남은 PR 병합 결정");
+  assert.equal(c.ask.link, `https://github.com/${REPO}/pull/50`);
+  assert.equal(omni(d => { extra(d); d.issues.at(-1).state = "closed"; })(45).ask, null);
+  const held = omni(extra, new Map([[50, { number: 50, state: "open", hold: "conflict", updated: LATER }]]))(45);
+  assert.equal(held.status.label, "남은 PR 충돌 · AI 수정 필요");
+  assert.equal(held.next.who, "GPT");
+});
+
+test("closing an issue ends the alarm of a dead session, and a finished issue has no stalled question", () => {
+  assert.equal(card(906, d => { d.issues.find(i => i.number === 906).state = "closed"; }).status.label,
+    "작업 중 닫힘 · 완료 기록 없음");
+  const c = card(921, d => { const r = d.comments.find(x => x.body.includes('"AB-921"'));
+    r.body = r.body.replace('"state":"blocked"', '"state":"succeeded"'); });
+  assert.equal(c.requests.find(r => r.id === "Q-921-1").state, "skipped");
+  assert.ok(c.flow.every(f => !f.bad));
+});
+
 function server(replies) {
   const calls = [];
   const clock = { now: NOW };
