@@ -197,6 +197,20 @@ class AgentRunTest(unittest.TestCase):
         with self.assertRaises(ar.RunError):
             ar.check_target(7, "owner/repo", {"CCR_TRIGGER_EVENT": "issues.opened"})
 
+    def test_repository_falls_back_to_the_checkout(self):
+        def origin(url):
+            return mock.patch.object(ar.subprocess, "run", return_value=mock.Mock(stdout=url))
+        for url in ("https://github.com/owner/my.repo\n", "https://github.com/owner/my.repo.git\n",
+                    "git@github.com:owner/my.repo.git\n",
+                    "http://local_proxy@127.0.0.1:8080/git/owner/my.repo\n"):
+            with origin(url):
+                self.assertEqual(ar.default_repo({}), "owner/my.repo", url)
+        for url in ("", "https://example.com/owner/repo\n"):
+            with origin(url):
+                self.assertIsNone(ar.default_repo({}), url)
+        with origin("https://github.com/owner/other\n"):
+            self.assertEqual(ar.default_repo({"CCR_TRIGGER_REPO": "owner/repo"}), "owner/repo")
+
     def test_only_open_issues_by_the_owner_are_claimed(self):
         for change in ({"state": "closed"}, {"pull_request": {}},
                        {"user": {"login": "stranger"}}):
