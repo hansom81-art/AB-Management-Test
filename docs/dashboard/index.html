@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261225-4119e50c">
+<meta name="version" content="20261225-8e1ac86c">
 <meta name="color-scheme" content="only light">
 <meta name="theme-color" content="#f7f5f1">
 <title>NEXUS</title>
@@ -28,6 +28,13 @@
 <p id="checked">불러오는 중입니다.</p>
 <nav id="tabs" aria-label="상태별 보기"></nav>
 <main id="cards"></main>
+<p id="said" role="status"></p>
+<dialog id="manual" aria-labelledby="manual-title">
+  <h2 id="manual-title">자동으로 복사하지 못했습니다</h2>
+  <p>아래 글을 길게 눌러 모두 선택한 뒤 복사하세요. PC에서는 Ctrl+C를 누르세요.</p>
+  <textarea id="words" readonly rows="12" aria-label="요청 메시지"></textarea>
+  <button id="close" type="button">닫기</button>
+</dialog>
 <footer>
   <details id="connection">
     <summary>연결과 화면 버전</summary>

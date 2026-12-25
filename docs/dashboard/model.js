@@ -1,5 +1,6 @@
 // Turns public issues, PRs and agent-run:v1 comments into what the screen shows.
 // Pure functions: no DOM, no network. State names follow scripts/agent-run/agent_run.py.
+import { mask } from "./help.js";
 
 export const REPO = "hansom81-art/AB-Management-Test";
 export const WEB = `https://github.com/${REPO}`;
@@ -40,6 +41,10 @@ export function evidenceLink(value) {
 }
 export const sessionLink = id =>
   /^session_[A-Za-z0-9]{8,64}$/.test(id || "") ? `https://claude.ai/code/${id}` : null;
+
+/** Written by GPT in the issue as "대화: <address>". Other addresses, shared copies included, are refused. */
+export const talkLink = value =>
+  /^https:\/\/chatgpt\.com\/(?:g\/[\w-]+\/)?c\/[0-9a-f-]{36}$/.test(value || "") ? value : null;
 
 /** null: not a record. {broken: true}: a trusted record that cannot be read. */
 export function readComment(raw) {
@@ -86,7 +91,7 @@ function readQuestion(raw, body) {
 /** Same fields as read_issue() in scripts/agent-run/work.py. */
 export function readIssue(raw) {
   const body = (raw.body || "").replaceAll("\r\n", "\n"), fields = {};
-  const line = /^[ \t]*(업무|후속|별칭|요청|구분|등록)[ \t]*[:：][ \t]*(.*?)[ \t]*$/gm;
+  const line = /^[ \t]*(업무|후속|별칭|요청|구분|등록|대화)[ \t]*[:：][ \t]*(.*?)[ \t]*$/gm;
   for (const [, key, value] of body.matchAll(line)) fields[key] ??= value;
   const parent = "후속" in fields ? /^#(\d+)/.exec(fields["후속"])
     : "업무" in fields ? /^W-(\d+)/i.exec(fields["업무"]) : /^\s*#(\d+)의 후속/.exec(body);
@@ -94,7 +99,7 @@ export function readIssue(raw) {
     number: raw.number, title: text(raw.title, 200) || "(제목 없음)", open: raw.state === "open",
     created: time(raw.created_at), parent: parent && +parent[1] < raw.number ? +parent[1] : null,
     request: text(fields["요청"], 100), scope: fields["구분"] || "시험",
-    from: APPS[raw.performed_via_github_app?.slug] || "직접 등록",
+    talk: talkLink(fields["대화"]), from: APPS[raw.performed_via_github_app?.slug] || "직접 등록",
   };
 }
 
@@ -161,7 +166,7 @@ function judge(issue, rec, pull, child, mail, now) {
     : as("trouble", "bad", "미해결 · 멈춘 이유가 분류되지 않음");
 }
 
-const HAND_OVER = "GPT 대화창에서 이 이슈 번호를 말하면 GPT가 이어서 처리합니다.";
+const HAND_OVER = "GPT 대화창에서 아래 요청을 붙여넣으면 GPT가 이어서 처리합니다.";
 
 /** What happens next, and which link (`to`) helps. Never sends the reader to a Claude session. */
 function nextOf(status, rec, pull, child, mail, warned) {
@@ -187,6 +192,43 @@ function nextOf(status, rec, pull, child, mail, warned) {
   }
   if (status.tab === "done") return as(null, rec.evidence ? "evidence" : "pull");
   return child ? as(`후속 #${child}에서 이어집니다.`, "child") : as(null, "issue");
+}
+
+/** What the card asks of the user, or null. Unknown facts stay null and are shown as unknown. */
+function askOf(issue, status, rec, pull, next, asked, hidden) {
+  const decide = status.tab === "decide", merge = decide && pull?.state === "open";
+  if (!decide && next.text !== HAND_OVER) return null;
+  const last = rec?.history.at(-1);
+  return {
+    who: rec?.attempt ? "Claude" : null,
+    cause: merge ? "병합 결정 대기. 충돌 여부는 이 화면에서 확인하지 않음"
+      : hidden ? "이 화면에 표시하지 않는 구분의 업무" : mask(rec.reason) || null,
+    action: merge ? `PR #${pull.number}을 검토하고 병합 여부 정하기` : !decide ? null
+      : hidden ? "이슈에서 할 일 확인하기" : mask(rec.action),
+    kind: merge ? "결정 (병합)" : decide ? rec.needs : null,
+    pull: merge && !hidden ? mask(pull.title) : null,
+    at: last?.at ?? pull?.created ?? issue.created,
+    link: merge ? `${WEB}/pull/${pull.number}` : rec?.url ?? `${WEB}/issues/${issue.number}`,
+    waiting: ["open", "acked", "expired"].includes(asked?.state),
+    // A new attempt, step or PR state makes a new key, so an old "done" mark stops counting.
+    key: [issue.number, rec?.id, rec?.history.length, pull?.number].join(":"),
+    same: merge ? `pr:${pull.number}` : decide && !hidden ? `${rec.needs}:${rec.action}` : null,
+    also: [],
+  };
+}
+
+/** One action is asked once: the newest card keeps it and names the others. */
+function mergeAsks(cards) {
+  const first = new Map();
+  for (const c of cards) {
+    if (!c.ask?.same) continue;
+    const kept = first.get(c.ask.same);
+    if (!kept) { first.set(c.ask.same, c); continue; }
+    kept.ask.also.push(c.number);
+    Object.assign(c, { ask: null, status: { tab: "past", tone: "off", label: `같은 조치 · #${kept.number}에 표시` },
+      next: { text: `#${kept.number} 카드의 조치를 하면 됩니다.`, to: "issue" } });
+  }
+  return cards;
 }
 
 /** Six stages. "done" needs evidence; "none" means the work ended without recording it. */
@@ -243,6 +285,7 @@ export function build(rawIssues, comments, now) {
     const status = judge(issue, rec, pull, child, mail, now);
     const hidden = !["시험", "개발"].includes(issue.scope);
     const last = rec?.history.at(-1), warnings = warningsOf(rec, status, now);
+    const next = nextOf(status, rec, pull, child, mail, warnings.length > 0);
     return {
       number: issue.number, url: `${WEB}/issues/${issue.number}`, work: `W-${root(issue.number)}`,
       parent: issue.parent, from: issue.from, status,
@@ -254,7 +297,7 @@ export function build(rawIssues, comments, now) {
       lastStep: last ? { at: last.at, ...describe(last.event, hidden) } : null,
       steps: (rec?.history || []).map(h => ({ at: h.at, ...describe(h.event, hidden) })),
       stages: stagesOf(rec, pull), warnings,
-      next: nextOf(status, rec, pull, child, mail, warnings.length > 0),
+      next, ask: askOf(issue, status, rec, pull, next, asked, hidden), talk: hidden ? null : issue.talk,
       question: asked && !hidden ? { name: asked.name, text: asked.question, url: asked.url,
         answer: asked.answer } : null,
       child: child ? { number: child, url: `${WEB}/issues/${child}` } : null,
@@ -265,7 +308,7 @@ export function build(rawIssues, comments, now) {
     };
   });
   return {
-    cards: cards.sort((a, b) => b.changed - a.changed || b.number - a.number),
+    cards: mergeAsks(cards.sort((a, b) => b.changed - a.changed || b.number - a.number)),
     broken: [...comments].filter(c => c.broken).length,
   };
 }

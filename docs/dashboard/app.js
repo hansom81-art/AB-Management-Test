@@ -1,6 +1,7 @@
 import { ago, build } from "./model.js";
 import { Feed, UNREACHED } from "./feed.js";
 import { demo } from "./demo.js";
+import { entries, message } from "./help.js";
 
 const TABS = [["active", "AI 처리 중"], ["trouble", "미해결"], ["decide", "내 조치 필요"], ["done", "완료"], ["all", "전체"]];
 const EMPTY = {
@@ -29,9 +30,10 @@ const feed = new Feed({ fetch: isDemo ? demoFetch : (...args) => fetch(...args),
   online: () => navigator.onLine });
 const saved = history.state || {}; // survives the reload after an update
 let tab = saved.tab ?? null, shown = PAGE, timer = null, busy = false, nextAt = null;
-const opened = new Set(saved.opened);
+const opened = new Set(saved.opened), marked = new Set(saved.marked);
 const update = { at: null, text: "확인 전" };
-const keep = extra => history.replaceState({ ...history.state, tab, opened: [...opened], ...extra }, "");
+const keep = extra => history.replaceState({ ...history.state, tab, opened: [...opened],
+  marked: [...marked], ...extra }, "");
 
 async function demoFetch(url) {
   const data = demo(Date.now());
@@ -78,6 +80,65 @@ function actions(c) {
     ...Object.keys(links).filter(n => n !== first && links[n]).map(n => make(n, "")));
 }
 
+async function copy(c) {
+  const words = message(c, feed.readAt, marked.has(c.ask.key));
+  try {
+    await navigator.clipboard.writeText(words);
+    say(`#${c.number} 요청을 복사했습니다. GPT나 Claude에 붙여넣으세요.`);
+  } catch {
+    // Kept outside the cards: they are redrawn every 30 seconds and would lose the selection.
+    $("words").value = words;
+    $("manual").showModal();
+    $("words").focus();
+    $("words").select();
+  }
+}
+
+let quiet = null;
+function say(words) {
+  $("said").textContent = words;
+  clearTimeout(quiet);
+  quiet = setTimeout(() => { $("said").textContent = ""; }, 6000);
+}
+
+/** Both AIs for every request. These open a page; nothing is sent from here. */
+function helpers(c) {
+  const button = el("button", { type: "button", id: `copy-${c.number}`, className: "copy" }, "요청 메시지 복사");
+  button.addEventListener("click", () => copy(c));
+  const to = entries(c), unknown = to.filter(e => !e.known).map(e => e.ai);
+  const parts = [el("p", { className: "actions" }, button, ...to.map(e => link(e.url,
+    e.known ? `${e.ai} ${e.ai === "GPT" ? "대화" : "세션"} 열기` : `${e.ai} 열기`)))];
+  if (unknown.length) {
+    parts.push(el("p", { className: "small" }, `${unknown.join("와 ")}: 관련 대화 주소가 기록되지 않아 첫 화면을 엽니다.`));
+  }
+  if (c.ask.kind && c.pull?.state !== "open") { // a merge shows up here by itself
+    const on = marked.has(c.ask.key);
+    const mark = el("button", { type: "button", id: `mark-${c.number}`, "aria-pressed": String(on) },
+      on ? "표시 취소" : "조치했다고 표시");
+    mark.addEventListener("click", () => {
+      if (on) marked.delete(c.ask.key); else marked.add(c.ask.key);
+      keep();
+      render();
+    });
+    if (on) parts.push(el("p", { className: "warn" },
+      "조치했다고 표시함 · 확인 전입니다. 요청을 복사해 GPT나 Claude에 붙여넣으면 확인하고 재개합니다."));
+    parts.push(el("p", { className: "actions" }, mark));
+  }
+  return parts;
+}
+
+function asked(c, now) {
+  const a = c.ask, state = c.status.tab === "trouble" ? "AI 미해결"
+    : marked.has(a.key) ? "확인 대기" : "조치 대기";
+  return el("dl", {}, row("원인", a.cause || "미확인 (기록 없음)"),
+    row("할 일", a.action || c.next.text),
+    a.pull ? row("PR", a.pull) : null,
+    a.kind ? row("필요", a.kind) : null,
+    row("요청", `${a.who || "요청한 AI 확인 안 됨"} · `, el("time", { dateTime: new Date(a.at).toISOString() },
+      ago(a.at, now)), ` · ${state}`),
+    a.also.length ? row("같은 조치", a.also.map(n => `#${n}`).join(", ")) : null);
+}
+
 function card(c, now) {
   const done = c.stages.filter(s => s.state === "done").length;
   const details = el("details", { open: opened.has(c.number) },
@@ -103,15 +164,15 @@ function card(c, now) {
     el("p", { className: "top" }, el("strong", { className: "badge" }, c.status.label),
       el("span", {}, `${c.work} · #${c.number}`)),
     el("h2", {}, c.title.replace(/^\[GPT[^\]]*\]\s*/, "")),
-    el("dl", {},
+    c.ask ? asked(c, now) : el("dl", {},
       c.reason && c.status.tab !== "done" ? row("사유", c.reason) : null,
       c.lastStep ? row("최근 진척", el("span", { className: c.lastStep.failed ? "failed" : "" },
         c.lastStep.text), el("time", {}, ` · ${ago(c.lastStep.at, now)}`)) : null,
-      c.next.text ? row(c.status.tab === "decide" ? "할 일" : "다음", c.next.text) : null),
+      c.next.text ? row("다음", c.next.text) : null),
     ...c.warnings.map(w => el("p", { className: "warn" }, w)),
     c.status.tab === "active" && c.beat
       ? el("p", { className: "small" }, `작동 신호 ${ago(c.beat, now)}`) : null,
-    actions(c), details);
+    actions(c), ...(c.ask ? helpers(c) : []), details);
 }
 
 const code = () => feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
@@ -203,6 +264,7 @@ async function load(manual = false) {
   render();
 }
 
+$("close").addEventListener("click", () => $("manual").close());
 $("refresh").addEventListener("click", () => { checkUpdate(); load(true); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(timer); nextAt = null; return; }

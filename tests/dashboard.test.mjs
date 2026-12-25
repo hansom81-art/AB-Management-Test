@@ -4,6 +4,7 @@ import test from "node:test";
 import { build, evidenceLink, readComment, REPO, sessionLink } from "../docs/dashboard/model.js";
 import { Feed } from "../docs/dashboard/feed.js";
 import { demo } from "../docs/dashboard/demo.js";
+import { entries, mask, message } from "../docs/dashboard/help.js";
 
 const NOW = Date.parse("2026-12-25T06:00:00Z");
 const view = (change = () => {}) => {
@@ -194,6 +195,71 @@ test("only the named kinds are shown as the user's job, and nothing sends them t
   }
   const odd = card(907, d => { for (const c of d.comments) c.body = c.body.replace("권한", "아무거나"); });
   assert.equal(odd.status.tab, "trouble");
+});
+
+test("every request to the user names cause, action, kind, time and both AIs", () => {
+  const { cards } = view();
+  for (const c of cards) {
+    assert.equal(Boolean(c.ask), c.status.tab === "decide" || /^GPT 대화창에서/.test(c.next.text || ""), c.number);
+    if (c.ask) assert.deepEqual(entries(c).map(e => e.ai), ["GPT", "Claude"]);
+  }
+  const { ask } = card(907);
+  assert.deepEqual([ask.who, ask.cause, ask.action, ask.kind, ask.at],
+    ["Claude", "설정 변경에 사용자 승인이 필요함", "저장소 설정에서 합성 스위치를 켜세요.", "권한", NOW - 50 * 60e3]);
+  const bare = card(908, d => { d.comments = d.comments.filter(c => !c.issue_url.endsWith("/908")); });
+  assert.equal(bare.ask.who, null); // no record: not guessed
+  const silent = card(917, d => { for (const c of d.comments) c.body = c.body.replace(/"reason":"<b[^"]*",/, ""); });
+  assert.match(message(silent, NOW), /원인: 미확인/);
+});
+
+test("recorded conversations come first, and only exact addresses count", () => {
+  const talk = "https://chatgpt.com/c/01234567-89ab-cdef-0123-456789abcdef";
+  const at = body => entries(card(907, d => { d.issues.find(i => i.number === 907).body = body; }));
+  assert.deepEqual(at(`대화: ${talk}`)[0], { ai: "GPT", url: talk, known: true });
+  for (const bad of ["", "대화: https://chatgpt.com.evil.test/c/01234567-89ab-cdef-0123-456789abcdef",
+    `대화: ${talk}?q=x`, "대화: javascript:alert(1)"]) {
+    assert.deepEqual(at(bad)[0], { ai: "GPT", url: "https://chatgpt.com/", known: false });
+  }
+  assert.deepEqual(at("")[1], { ai: "Claude", url: "https://claude.ai/code/session_demo00000907", known: true });
+  assert.deepEqual(entries(card(917))[1], { ai: "Claude", url: "https://claude.ai/code", known: false });
+});
+
+test("the copied request can be acted on without NEXUS", () => {
+  const text = message(card(907), NOW);
+  for (const part of ["#907 (W-907)", `${REPO}/issues/907`, "질문 ID: 없음", "원인: 설정 변경에", "합성 스위치",
+    "인증·권한: 권한", "다시 조회", "해결로 처리하지 마세요", '"후속: #907"']) assert.ok(text.includes(part), part);
+  assert.doesNotMatch(text, /undefined|null|조치했다고/);
+  assert.match(message(card(907), NOW, true), /조치했다고 표시함 \(아직 검증되지 않음\)/);
+  assert.match(message(card(921), NOW), /질문 ID: Q-921-1[^]*"답변: Q-921-1"/); // the mailbox accepts late answers
+  assert.match(message(card(908), NOW), /pull\/909[^]*PR 제목: \[합성\] 합성 PR[^]*충돌[^]*병합 승인이 아닙니다/);
+  assert.match(text, /2026-12-25 15:00 한국 시각/);
+});
+
+test("secrets and personal numbers are masked, and hidden work stays hidden", () => {
+  const key = `AIza${"b1".repeat(18)}`;
+  assert.equal(mask(`키 ${key}\n메일 a.b@c.co.kr 전화 010-1234-5678 번호 900101-1234567 비밀번호: abc`),
+    "키 [가림] 메일 [가림] 전화 [가림] 번호 [가림] 비밀번호: [가림]");
+  const plain = "PR #88 https://github.com/x/y/issues/1 2026-12-25 실행 51795443970";
+  assert.equal(mask(plain), plain);
+  const text = message(card(918), NOW);
+  for (const secret of ["표시하면 안 되는 제목", "비공개 단계", "비공개 사유"]) assert.ok(!text.includes(secret));
+});
+
+test("the same action is asked once, and a mark ends with a new record", () => {
+  const twin = d => {
+    const copy = JSON.parse(JSON.stringify(d.issues.find(i => i.number === 907)));
+    d.issues.push({ ...copy, number: 922 });
+    const note = d.comments.find(c => c.issue_url.endsWith("/907"));
+    d.comments.push({ ...note, id: 99998, issue_url: note.issue_url.replace("907", "922") });
+  };
+  assert.deepEqual(card(922, twin).ask.also, [907]);
+  assert.equal(card(907, twin).status.label, "같은 조치 · #922에 표시");
+  assert.equal(card(907, twin).ask, null);
+  const later = card(907, d => { d.comments.find(c => c.issue_url.endsWith("/907")).id = 99997; });
+  assert.notEqual(later.ask.key, card(907).ask.key);
+  const step = card(907, d => { const c = d.comments.find(x => x.issue_url.endsWith("/907"));
+    c.body = c.body.replace('"history":[', '"history":[{"at":"2026-12-25T01:00:00Z","event":"accepted"},'); });
+  assert.notEqual(step.ask.key, card(907).ask.key);
 });
 
 test("a limit waits for the reset and keeps the previous data", async () => {
