@@ -14,6 +14,7 @@ metadata:
 - Always run `watch.py` with `--engine local --no-whisper`. Never use Gemini, Groq or OpenAI, and never ask for or store an API key, unless the user explicitly approves the external transfer and cost.
 - Skip the first-run questions. Do not install WhisperX or run `setup.py` with `--engine`, `--backend` or `--install-whisperx` without the user's approval.
 - For a local file only `ffmpeg` and `ffprobe` are needed. A missing `yt-dlp` does not block it, even if `setup.py` reports `can_proceed: false`.
+- `watch.py` ignores subtitles of a local file, both a subtitle file beside it and a track inside it. When there is one, convert it with `ffmpeg -i <subtitle-or-video> -map 0:s:0 <work-dir>/subs.vtt`, then run `python3 "${SKILL_DIR}/scripts/transcribe.py" <work-dir>/subs.vtt` to get the timestamped transcript.
 - Do not use cookies or browser sessions. If a site is blocked (YouTube returns 403 in the cloud environment), report it; do not work around it.
 - Do not process hospital or personal videos.
 
