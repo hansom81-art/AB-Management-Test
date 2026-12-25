@@ -291,6 +291,22 @@ class TwoCopies(Case):
             self.assertLessEqual(set(found), {"applied", "duplicate"})
             self.assertEqual((self.state(), self.files("spool")), ("applied", []))
 
+    def test_file_taken_between_look_and_read_is_left_to_the_other_copy(self):
+        self.box.send(self.key)
+        self.put(self.answer(simulated=True, decision="approved"))
+        other = exchange.Exchange(self.base / "box", self.store, clock=lambda: self.clock)
+        read, raced = exchange.read, []
+
+        def late(path, size):
+            if not raced:  # The other copy finishes the same file first.
+                raced.append(True)
+                path.replace(self.base / "box" / "done" / path.name)
+            return read(path, size)
+
+        with mock.patch.object(exchange, "read", side_effect=late):
+            self.assertEqual(other.sync(), [])
+        self.assertEqual((raced, self.state()), ([True], "waiting"))
+
 
 class Time(Case):
     def test_late_answers_and_limited_retries(self):

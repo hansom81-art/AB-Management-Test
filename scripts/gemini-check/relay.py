@@ -167,6 +167,16 @@ def send(req, ref, wait=900, every=5):
     raise Refused("제한 시간 안에 끝나지 않음. 같은 명령을 다시 실행하면 이어서 확인함")
 
 
+def ask(req, ref, send=send):
+    """Sends once; if that model is overloaded, asks the other model once. Quota errors are not retried."""
+    first = send(req, ref)
+    if first["state"] != "failed" or "HTTP 503" not in first.get("reason", ""):
+        return first
+    other = next(m for m in MODELS if m != req["model"])
+    second = send(request(req["kind"], req["question"], req["url"], other), ref)
+    return {**second, "overloaded": {"model": req["model"], "run": first["run"]}}
+
+
 def main(argv=None):
     top = argparse.ArgumentParser(description=__doc__)
     sub = top.add_subparsers(dest="command", required=True)
@@ -181,7 +191,7 @@ def main(argv=None):
     args = top.parse_args(argv)
     try:
         if args.command == "send":
-            result = send(request(args.kind, args.question, args.url, args.model), args.ref)
+            result = ask(request(args.kind, args.question, args.url, args.model), args.ref)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
             env = os.environ
