@@ -28,7 +28,8 @@ PAID_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"
             "AGY_ADC_AUTH")
 SEARCH = {"searchweb"}
 OPEN = {"readurlcontent", "readurl"}
-QUIET = ("user_input", "agent_response", "system_message", "checkpoint")
+QUIET = ("user_input", "agent_response", "system_message", "checkpoint",
+         "finish")  # finish hands over the structured answer
 DENIED = re.compile(r"permissions?\.allow|permission denied|auto-?denied|soft-?denied|not permitted|refused", re.I)
 QUOTA = re.compile(r"quota|credits?\b|RESOURCE_EXHAUSTED", re.I)
 URL = re.compile(r"https?://[^\s<>\"'`\\\])}]+")
@@ -264,8 +265,9 @@ def read_run(request, stdout, stderr, exit_code, now, killed=False):
     if content is None:
         return stop("failed", "구조화된 결과가 없음")
     try:
+        content = _numbers(copy.deepcopy(content))
         conform(content, content_schema())
-        result, evidence = _grade(copy.deepcopy(content), request, opened, seen)
+        result, evidence = _grade(content, request, opened, seen)
     except Invalid as error:
         return stop("failed", f"결과 형식 오류: {error}")
     run_id = last.get("conversation_id")
@@ -274,6 +276,16 @@ def read_run(request, stdout, stderr, exit_code, now, killed=False):
                "researched_at": now.astimezone(dt.timezone(dt.timedelta(hours=9))).isoformat(timespec="seconds")}
     return {"state": "completed", "reason": None, "result": result,
             "evidence": {"searches": searches, "opened_pages": len(opened), "sources": evidence}}
+
+
+def _numbers(content):
+    """1.6.4 lets "Q1. the question" through where the schema asks for the number 1."""
+    claims = content.get("claims") if isinstance(content, dict) else None
+    for claim in claims if isinstance(claims, list) else []:
+        text = claim.get("question") if isinstance(claim, dict) else None
+        if isinstance(text, str) and (match := re.match(r"\s*(?:Q|질문)?\s*(\d{1,2})(?!\d)", text)):
+            claim["question"] = int(match[1])
+    return content
 
 
 def _grade(content, request, opened, seen):
