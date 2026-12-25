@@ -137,7 +137,7 @@ class Works:
         return {**out, "decision": "proceed", "also_running": busy}
 
     def follow(self, number, title, request, text):
-        """Registers the next step, which starts a new session. One per issue and
+        """Registers the next step. It may not start a session (see docs). One per issue and
         MAX_CHAIN in a row, so automatic work always comes to an end."""
         me, root = self.issue(number), self.root(number)
         title, request = " ".join(title.split()), " ".join(request.split())
