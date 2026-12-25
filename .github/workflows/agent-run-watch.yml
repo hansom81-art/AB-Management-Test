@@ -1,0 +1,29 @@
+name: agent-run watch
+# Active only once this file is on the default branch.
+on:
+  issues:
+    types: [opened]
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: agent-run-watch-${{ github.event.issue.number || 'sweep' }}
+jobs:
+  watch:
+    if: github.event_name != 'issues' || github.event.issue.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - if: github.event_name == 'issues'
+        run: python3 scripts/agent-run/agent_run.py queue --issue "$ISSUE"
+      - if: github.event_name != 'issues'
+        run: python3 scripts/agent-run/agent_run.py sweep

@@ -1,0 +1,9 @@
+# 이슈로 자동 시작된 작업의 실행 기록
+
+`CCR_TRIGGER_EVENT`가 `issues.opened`인 세션에만 적용한다. N은 `CCR_TRIGGER_ISSUE_NUMBER`이고 이슈 작성자는 저장소 소유자여야 한다.
+
+1. 작업 전에 `python3 scripts/agent-run/agent_run.py claim --issue N`을 실행한다. 종료 코드가 3이면 다른 세션이 맡았거나 한도에 도달한 것이므로 작업하지 않고 끝낸다. heartbeat는 이때부터 자동으로 기록된다. 다른 이슈 번호로는 실행하지 않는다.
+2. 테스트와 오래 걸리는 명령은 `... run --issue N --name "단계 이름" -- 명령`으로 실행한다. 단계 이름은 공개되므로 민감정보를 넣지 않는다.
+3. PR의 최신 커밋에서 `agent-run verify`가 성공하면 `... finish --issue N succeeded --pr P --evidence-run 실행ID`로 끝낸다.
+4. 변경할 파일이 없어 PR을 만들지 않은 작업은 결과와 출처를 이슈 댓글로 남긴 뒤 `... finish --issue N succeeded --result-comment 댓글ID`로 끝낸다. PR의 검증 실패를 피하려고 쓰지 않는다.
+5. 사용자 조작이 필요하면 `finish --issue N blocked --reason "..."`, 해결할 수 없으면 `failed --reason "..."`로 끝낸다. 완료 기준을 채우지 못했으면 `succeeded`로 기록하지 않는다.
