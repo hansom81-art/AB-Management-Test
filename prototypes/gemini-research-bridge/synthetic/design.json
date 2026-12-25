@@ -1,0 +1,23 @@
+{
+  "ask": "업무 기록 앱의 첫 화면 디자인 레퍼런스를 찾아 비교해 줘",
+  "questions": ["한 손으로 쓰기 쉬운 첫 화면 구성은?", "눈에 부담이 적은 색 구성은?"],
+  "result": {
+    "summary": "합성 결과: 아래쪽 입력 버튼과 낮은 채도의 배경을 함께 쓰는 구성이 두 질문에 맞는다.",
+    "sources": [
+      {"id": "S1", "url": "https://design.example/onehand", "title": "합성 디자인 지침: 한 손 조작", "kind": "primary", "published": "2026-05-10"},
+      {"id": "S2", "url": "https://gallery.example/calm", "title": "합성 갤러리: 차분한 화면", "kind": "secondary", "published": "2026-08-02"}
+    ],
+    "claims": [
+      {"id": "C1", "question": 1, "text": "주요 버튼을 화면 아래 3분의 1에 두면 한 손으로 닿기 쉽다.", "source_ids": ["S1"], "confidence": "high"},
+      {"id": "C2", "question": 2, "text": "낮은 채도의 배경에 강조색 하나만 쓰면 부담이 줄어든다.", "source_ids": ["S1", "S2"], "confidence": "medium"}
+    ],
+    "designs": [
+      {"name": "합성 시안 A", "source_id": "S1", "description": "아래쪽 큰 입력 버튼과 오늘 기록 목록", "why": "한 손 조작 기준에 맞음", "license": "합성 자료: CC BY 4.0", "commercial_use": "allowed"},
+      {"name": "합성 시안 B", "source_id": "S2", "description": "회색 배경과 강조색 하나", "why": "색 부담 기준에 맞음", "license": "표시 없음", "commercial_use": "unknown"}
+    ],
+    "alternatives": ["위쪽 탭 구성: 익숙하지만 한 손 조작이 어렵다."],
+    "conflicts": [],
+    "uncertainties": ["시안 B의 사용 조건이 적혀 있지 않다."]
+  },
+  "supports": {"S1": ["C1", "C2"], "S2": ["C2"]}
+}

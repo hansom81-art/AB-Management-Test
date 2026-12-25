@@ -1,0 +1,48 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "goal", "intent", "route", "high_risk", "questions", "scope", "language", "sources", "period", "criteria", "output", "cost", "parent", "created_at"],
+  "properties": {
+    "schema": {"enum": ["research_request/1"]},
+    "id": {"type": "string", "pattern": "^RQ-[0-9a-f]{12}$"},
+    "goal": {"type": "string", "minLength": 1, "maxLength": 1000},
+    "intent": {"enum": ["design", "fact"]},
+    "route": {"enum": ["direct", "deep", "cross"]},
+    "high_risk": {"type": "boolean"},
+    "questions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string", "minLength": 1, "maxLength": 500}},
+    "scope": {"type": "string", "maxLength": 1000},
+    "language": {"type": "string", "pattern": "^[a-z]{2}$"},
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prefer_primary", "allow", "block"],
+      "properties": {
+        "prefer_primary": {"type": "boolean"},
+        "allow": {"type": "array", "maxItems": 50, "items": {"type": "string", "pattern": "^[a-z0-9.-]+$"}},
+        "block": {"type": "array", "maxItems": 50, "items": {"type": "string", "pattern": "^[a-z0-9.-]+$"}}
+      }
+    },
+    "period": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+        "to": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}
+      }
+    },
+    "criteria": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+    "output": {"type": "string", "maxLength": 500},
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_usd", "approved_by"],
+      "properties": {
+        "max_usd": {"type": "number", "minimum": 0, "maximum": 100},
+        "approved_by": {"type": ["string", "null"], "maxLength": 200}
+      }
+    },
+    "parent": {"type": ["string", "null"], "pattern": "^RQ-[0-9a-f]{12}$"},
+    "created_at": {"type": "string", "maxLength": 40}
+  }
+}
