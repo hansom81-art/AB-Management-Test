@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 
 MARK = "<!-- agent-run:v1 "
 BOT = "github-actions[bot]"
@@ -31,7 +33,12 @@ NEXT = {
     "failed": set(),
 }
 MAX_ATTEMPTS = 3
-START_LIMIT = 15 * 60       # queued, but no session has claimed the task
+START_LIMIT = 3 * 60        # queued, but no session has claimed the task
+TIMER_LIMIT = 15 * 60       # same, for the timer; stays clear of the per-issue job
+MAX_FIRES = 3               # API starts per queued record
+HOURLY_FIRES = 6            # API starts per hour in this repository
+MAX_CHAIN = 3               # issues in a row registered by Claude itself
+FIRE_HOST = "https://api.anthropic.com/v1/claude_code/routines/"
 STALE_LIMIT = 60 * 60       # no heartbeat
 TOTAL_LIMIT = 3 * 60 * 60   # one attempt
 HEARTBEAT = 2 * 60
@@ -340,29 +347,121 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
         return ledger.move(rec, state, **extra)
 
 
-def sweep(gh):
-    """Closes dead attempts and notifies the owner. Run by Actions on a timer."""
+def waiting(rec, records):
+    """True while no session has claimed this queued record."""
+    return rec["state"] == "queued" and not any(
+        r.get("attempt") and r["comment_id"] > rec["comment_id"] for r in records)
+
+
+def retry(ledger):
+    """Queues an issue again after its session never started or failed."""
+    records = ledger.records()
+    if any(r["state"] in ACTIVE | {"succeeded"} or waiting(r, records) for r in records):
+        raise RunError("이미 대기, 실행 중이거나 완료된 작업입니다")
+    return ledger.create("queued", retry=True)
+
+
+def by_claude(issue):
+    return (issue.get("performed_via_github_app") or {}).get("slug") == "claude"
+
+
+def chain(gh, issue):
+    """How many issues in a row Claude registered, ending with this one."""
+    count = 0
+    while by_claude(issue):
+        count += 1
+        parent = parent_of(issue["body"], issue["number"])
+        if not parent or count > MAX_CHAIN:
+            break
+        issue = gh.call(f"issues/{parent}")
+    return count
+
+
+def recent_fires(gh):
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
+    found = (parse(c, gh.owner)
+             for c in gh.pages(f"issues/comments?since={since:%Y-%m-%dT%H:%M:%SZ}"))
+    return sum(age(f["at"]) < 3600 for rec in found if rec for f in rec.get("fires", []))
+
+
+def fire(url, token, repo, number):
+    """Starts a session through the routine's API trigger. Returns (session, error)."""
+    if not url.startswith(FIRE_HOST):
+        raise RunError("ROUTINE_FIRE_URL이 공식 주소가 아닙니다")
+    text = json.dumps({"repository": repo, "issue": number})
+    ask = urllib.request.Request(url, json.dumps({"text": text}).encode(), {
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+        "anthropic-version": "2023-06-01"})
+    try:
+        with urllib.request.urlopen(ask, timeout=60) as reply:
+            return json.load(reply)["claude_code_session_id"], None
+    except urllib.error.HTTPError as err:
+        return None, f"HTTP {err.code}"
+    except (OSError, ValueError, KeyError) as err:
+        return None, type(err).__name__
+
+
+def start_missing(gh, ledger, issue, rec, start):
+    """Starts a session for an unclaimed issue. Returns why that is impossible, or None."""
+    fires = rec.get("fires", [])
+    if len(fires) >= MAX_FIRES:
+        return f"API 시작 {MAX_FIRES}회 후에도 세션이 작업을 맡지 않음 (마지막: {fires[-1]['result']})"
+    if not start:
+        return "Claude 세션이 시작되지 않음" + (
+            ". Claude 앱으로 등록한 이슈는 GitHub 이벤트로 시작되지 않으며, "
+            "이를 대신할 API 트리거가 연결되지 않음" if by_claude(issue) else "")
+    if chain(gh, issue) > MAX_CHAIN:
+        return f"Claude가 연속으로 등록한 이슈가 {MAX_CHAIN}개를 넘음. 사용자의 새 지시가 필요함"
+    if recent_fires(gh) >= HOURLY_FIRES:
+        return None  # stays queued; the timer tries again later
+    session, error = start(gh.repo, issue["number"])
+    result = session or error
+    rec["fires"] = [*fires, {"at": now(), "result": result}]
+    rec["history"].append({"at": now(), "event": f"API로 세션 시작 요청: {result}"})
+    ledger.save(rec)
+    return None
+
+
+def sweep(gh, only=None, limit=START_LIMIT, start=None):
+    """Starts missed issues, closes dead attempts and notifies the owner. Run by Actions."""
     problems = []
-    for issue in gh.pages(f"issues?state=open&creator={gh.owner}"):
-        if "pull_request" in issue:
+    issues = [gh.call(f"issues/{only}")] if only else gh.pages(
+        f"issues?state=open&creator={gh.owner}")
+    for issue in issues:
+        if ("pull_request" in issue or issue["state"] != "open"
+                or issue["user"]["login"] != gh.owner):
             continue
         ledger = Ledger(gh, issue["number"])
         records = ledger.records()
-        attempts = [r for r in records if r.get("attempt")]
         for rec in records:
             why = expired(rec)
-            if rec["state"] == "queued" and not attempts and age(rec["created_at"]) > START_LIMIT:
-                why = "Claude 세션이 시작되지 않음"
+            if waiting(rec, records):
+                fires = rec.get("fires")
+                due = rec.get("retry") and not fires
+                if due or age(fires[-1]["at"] if fires else rec["created_at"]) > limit:
+                    why = start_missing(gh, ledger, issue, rec, start)
             if not why:
                 continue
             ledger.move(rec, "failed", reason=why)
             gh.call(f"issues/{issue['number']}/comments", "POST", {
                 "body": f"@{gh.owner} 작업 AB-{issue['number']} 실패: {why}. "
                         "https://claude.ai/code/routines 에서 실행 기록을 확인하세요. "
-                        "다시 시도하려면 새 이슈 본문 첫 줄에 "
-                        f"`후속: #{issue['number']}`를 적어 등록하세요."})
+                        "해결과 재시도 방법: docs/agent-run.md의 '세션이 시작되지 않을 때'"})
             problems.append((issue["number"], why))
     return problems
+
+
+def watch(gh, number, start, wait=15):
+    """Follows one new issue until a session claims it or starting it has failed."""
+    ledger = Ledger(gh, number)
+    ends = time.monotonic() + (MAX_FIRES + 1) * (START_LIMIT + 2 * wait)
+    while time.monotonic() < ends:
+        problems = sweep(gh, only=number, start=start)
+        records = ledger.records()
+        if problems or not any(waiting(r, records) for r in records):
+            return problems
+        time.sleep(wait)
+    return []
 
 
 def main(argv=None):
@@ -370,7 +469,7 @@ def main(argv=None):
     top.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY")
                      or os.environ.get("CCR_TRIGGER_REPO"))
     sub = top.add_subparsers(dest="action", required=True)
-    for name in ("queue", "claim", "run", "finish", "show", "beat"):
+    for name in ("queue", "claim", "run", "finish", "show", "beat", "retry", "watch"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--issue", type=int, required=True)
         if name == "run":
@@ -391,13 +490,19 @@ def main(argv=None):
         top.error("--repo owner/name 이 필요합니다")
     gh = GitHub(args.repo)
     try:
-        if args.action == "sweep":
-            for number, why in sweep(gh):
+        url, token = os.environ.get("ROUTINE_FIRE_URL"), os.environ.get("ROUTINE_FIRE_TOKEN")
+        start = (lambda repo, number: fire(url, token, repo, number)) if url and token else None
+        if args.action in ("sweep", "watch"):
+            problems = (watch(gh, args.issue, start) if args.action == "watch"
+                        else sweep(gh, limit=TIMER_LIMIT, start=start))
+            for number, why in problems:
                 print(f"#{number}: {why}")
-            return 0
+            return 1 if problems else 0
         ledger = Ledger(gh, args.issue)
         if args.action == "queue":
             result = queue(ledger)
+        elif args.action == "retry":
+            result = retry(ledger)
         elif args.action == "show":
             result = ledger.records()
         else:
@@ -408,7 +513,11 @@ def main(argv=None):
             if args.action == "claim":
                 trigger = (f"{os.environ.get('CCR_TRIGGER_SOURCE', 'manual')}:"
                            f"{os.environ.get('CCR_TRIGGER_EVENT', '-')}")
-                check_target(args.issue, args.repo, os.environ)
+                if any(f["result"] == run_id for r in ledger.records()
+                       for f in r.get("fires", [])):
+                    trigger = "api:fire"
+                else:
+                    check_target(args.issue, args.repo, os.environ)
                 result = claim(ledger, run_id, trigger)
                 start_beater(args.repo, args.issue)
             elif args.action == "beat":

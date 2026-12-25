@@ -6,24 +6,35 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      issue:
+        description: "다시 시작할 이슈 번호 (비우면 전체 점검)"
+        type: number
 permissions:
   contents: read
   issues: write
 concurrency:
-  group: agent-run-watch-${{ github.event.issue.number || 'sweep' }}
+  group: agent-run-watch-${{ github.event.issue.number || inputs.issue || 'sweep' }}
 jobs:
   watch:
     if: github.event_name != 'issues' || github.event.issue.user.login == github.repository_owner
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
-      ISSUE: ${{ github.event.issue.number }}
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      # Optional. Without them a missed start is reported, not repaired.
+      ROUTINE_FIRE_URL: ${{ secrets.ROUTINE_FIRE_URL }}
+      ROUTINE_FIRE_TOKEN: ${{ secrets.ROUTINE_FIRE_TOKEN }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - if: github.event_name == 'issues'
         run: python3 scripts/agent-run/agent_run.py queue --issue "$ISSUE"
-      - if: github.event_name != 'issues'
+      - if: github.event_name != 'issues' && env.ISSUE
+        run: python3 scripts/agent-run/agent_run.py retry --issue "$ISSUE"
+      - if: env.ISSUE
+        run: python3 scripts/agent-run/agent_run.py watch --issue "$ISSUE"
+      - if: "!env.ISSUE"
         run: python3 scripts/agent-run/agent_run.py sweep

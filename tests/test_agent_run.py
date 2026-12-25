@@ -1,10 +1,14 @@
 import datetime as dt
+import io
+import json
 import pathlib
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-run"))
 import agent_run as ar  # noqa: E402
@@ -16,7 +20,7 @@ def ago(seconds):
 
 
 class FakeGitHub:
-    owner = "owner"
+    owner, repo = "owner", "owner/repo"
 
     def __init__(self):
         self.login, self.comments, self.next_id, self.patches = "owner", [], 1, 0
@@ -31,6 +35,8 @@ class FakeGitHub:
             return iter([*self.issues.values(), {"number": 99, "pull_request": {}}])
         if path.startswith("pulls?"):
             return iter(self.pulls.values())
+        if path.startswith("issues/comments?"):
+            return iter([dict(c) for c in self.comments])
         number = int(path.split("/")[1])
         return iter([dict(c) for c in self.comments if c["issue"] == number])
 
@@ -222,6 +228,116 @@ class AgentRunTest(unittest.TestCase):
         self.age_record(1, "created_at", ar.TOTAL_LIMIT + 5)
         self.assertEqual(ar.sweep(self.gh), [(7, "전체 제한 시간 초과")])
         self.assertEqual(ar.sweep(self.gh), [])
+
+    def by_app(self, slug, number=7, parent=None):
+        self.gh.issues[number] = {**self.gh.issue(number), "performed_via_github_app": {"slug": slug},
+                                  "body": f"후속: #{parent}" if parent else ""}
+
+    def missed(self, results):
+        """Returns the list of API starts and a sweep whose starts give these results."""
+        calls, results = [], iter(results)
+
+        def start(repo, number):
+            calls.append((repo, number))
+            return next(results)
+        return calls, lambda: ar.sweep(self.gh, only=7, start=start)
+
+    def test_unclaimed_issue_is_started_through_the_api(self):
+        ar.queue(self.led)
+        calls, sweep = self.missed([("s9", None)])
+        self.assertEqual((sweep(), calls), ([], []))  # still within the waiting time
+        self.age_record(0, "created_at", ar.START_LIMIT + 5)
+        self.assertEqual((sweep(), calls), ([], [("owner/repo", 7)]))
+        self.assertEqual(sweep(), [])  # waits for the started session
+        self.assertEqual(len(calls), 1)
+        self.claim("s9")
+        self.assertEqual((sweep(), len(calls)), ([], 1))
+
+    def test_api_starts_are_bounded_and_the_failure_is_reported(self):
+        ar.queue(self.led)
+        self.age_record(0, "created_at", ar.START_LIMIT + 5)
+        calls, sweep = self.missed([(None, "HTTP 503"), ("s2", None), (None, "HTTP 401")])
+        for _ in range(ar.MAX_FIRES):
+            self.assertEqual(sweep(), [])
+            rec = self.led.records()[0]
+            rec["fires"][-1]["at"] = ago(ar.START_LIMIT + 5)
+            self.led.save(rec)
+        self.assertIn("HTTP 401", sweep()[0][1])
+        self.assertEqual((len(calls), sweep()), (ar.MAX_FIRES, []))
+
+    def test_claimed_issue_is_never_started_again(self):
+        ar.queue(self.led)
+        self.claim()
+        self.age_record(0, "created_at", ar.TIMER_LIMIT + 5)
+        calls, sweep = self.missed([])
+        self.assertEqual((sweep(), calls), ([], []))
+
+    def test_claude_cannot_keep_starting_itself(self):
+        for number in range(4, 8):
+            self.by_app("claude", number, number - 1)
+        self.gh.issues[3] = self.gh.issue(3)
+        ar.queue(self.led)
+        self.age_record(0, "created_at", ar.START_LIMIT + 5)
+        calls, sweep = self.missed([])
+        self.assertIn("연속으로", sweep()[0][1])
+        self.assertEqual(calls, [])
+
+    def test_hourly_limit_keeps_the_issue_queued(self):
+        other = ar.Ledger(self.gh, 8)
+        other.create("queued", fires=[{"at": ar.now(), "result": "x"}] * ar.HOURLY_FIRES)
+        ar.queue(self.led)
+        self.age_record(0, "created_at", ar.START_LIMIT + 5)
+        calls, sweep = self.missed([])
+        self.assertEqual((sweep(), calls, self.led.records()[0]["state"]), ([], [], "queued"))
+
+    def test_missing_api_trigger_names_the_cause(self):
+        self.by_app("claude")
+        ar.queue(self.led)
+        self.age_record(0, "created_at", ar.START_LIMIT + 5)
+        self.assertIn("Claude 앱으로 등록한 이슈", ar.sweep(self.gh, only=7)[0][1])
+
+    def test_retry_starts_at_once_but_not_twice(self):
+        ar.queue(self.led)
+        with self.assertRaises(ar.RunError):
+            ar.retry(self.led)
+        self.age_record(0, "created_at", ar.START_LIMIT + 5)
+        ar.sweep(self.gh)
+        ar.retry(self.led)
+        calls, sweep = self.missed([("s9", None)])
+        self.assertEqual((sweep(), len(calls)), ([], 1))
+        self.claim("s9")
+        with self.assertRaises(ar.RunError):
+            ar.retry(self.led)
+
+    def test_strangers_and_closed_issues_are_not_started(self):
+        ar.queue(self.led)
+        self.age_record(0, "created_at", ar.START_LIMIT + 5)
+        calls, sweep = self.missed([])
+        for change in ({"state": "closed"}, {"user": {"login": "stranger"}}):
+            self.gh.issues[7] = {**self.gh.issue(7), **change}
+            self.assertEqual((sweep(), calls), ([], []))
+
+    def test_token_is_sent_only_to_the_official_address(self):
+        with self.assertRaises(ar.RunError):
+            ar.fire("https://example.com/fire", "secret", "owner/repo", 7)
+        reply = io.BytesIO(b'{"claude_code_session_id": "session_1"}')
+        with mock.patch("urllib.request.urlopen", return_value=reply) as opened:
+            self.assertEqual(ar.fire(ar.FIRE_HOST + "trig_1/fire", "secret", "owner/repo", 7),
+                             ("session_1", None))
+        sent = opened.call_args[0][0]
+        self.assertEqual(json.loads(json.loads(sent.data)["text"]),
+                         {"repository": "owner/repo", "issue": 7})
+        self.assertEqual(sent.get_header("Authorization"), "Bearer secret")
+        denied = urllib.error.HTTPError("u", 401, "no", {}, None)
+        with mock.patch("urllib.request.urlopen", side_effect=denied):
+            self.assertEqual(ar.fire(ar.FIRE_HOST + "trig_1/fire", "secret", "owner/repo", 7),
+                             (None, "HTTP 401"))
+
+    def test_watch_ends_when_a_session_claims(self):
+        ar.queue(self.led)
+        threading.Timer(0.05, self.claim).start()
+        self.assertEqual(ar.watch(self.gh, 7, None, wait=0.02), [])
+        self.assertEqual(len(self.led.attempts()), 1)
 
     def test_outsiders_cannot_forge_records(self):
         self.gh.login = "stranger"

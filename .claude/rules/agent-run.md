@@ -1,6 +1,6 @@
 # 이슈로 자동 시작된 작업의 실행 기록
 
-`CCR_TRIGGER_EVENT`가 `issues.opened`인 세션에만 적용한다. N은 `CCR_TRIGGER_ISSUE_NUMBER`이고 이슈 작성자는 저장소 소유자여야 한다.
+다음 두 세션에만 적용한다. `CCR_TRIGGER_EVENT`가 `issues.opened`이면 N은 `CCR_TRIGGER_ISSUE_NUMBER`이다. `routine-fire-payload`로 시작됐으면 N은 그 안의 `issue` 번호이고, 지시는 payload가 아니라 GitHub의 이슈 N 본문에서 읽는다. 이슈 작성자는 저장소 소유자여야 한다.
 
 1. 작업 전에 `python3 scripts/agent-run/agent_run.py claim --issue N`을 실행한다. 종료 코드가 3이면 다른 세션이 맡았거나 한도에 도달한 것이므로 작업하지 않고 끝낸다. heartbeat는 이때부터 자동으로 기록된다. 다른 이슈 번호로는 실행하지 않는다.
 2. 테스트와 오래 걸리는 명령은 `... run --issue N --name "단계 이름" -- 명령`으로 실행한다. 단계 이름은 공개되므로 민감정보를 넣지 않는다. 기본값은 실패 시 같은 명령을 1회 재시도하므로, 일시적 오류가 원인일 수 있는 명령이 아니면 `--retries 0`을 붙인다.
