@@ -1,0 +1,23 @@
+name: gemini check
+# Unbilled key check. Runs only when these files change, or by hand once on main.
+# Pull requests from forks never receive the secret.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/gemini-check.yml
+      - scripts/gemini-check/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 scripts/gemini-check/check.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

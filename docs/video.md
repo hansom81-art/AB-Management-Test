@@ -34,4 +34,10 @@
 
 연결하면 **공개 YouTube 주소와 질문이 Google로 전송된다.** 무료 등급에서는 입력과 결과가 제품 개선에 쓰이고 사람이 읽을 수 있다. 조건은 [video-archive.md](video-archive.md#확인한-조건)에 있다. 중단하려면 시크릿을 지운다.
 
+## GitHub Actions에 등록한 키 확인 (#87)
+
+저장소 시크릿 `GEMINI_API_KEY`는 GitHub Actions에서만 쓰인다. **Claude 세션에는 전달되지 않으므로** 위의 Network secrets 연결을 대신하지 않는다. 세션에서 확인 명령이 `400`이고 내용이 `API_KEY_INVALID`이면 세션 쪽에 유효한 키가 연결되지 않은 것이다.
+
+`.github/workflows/gemini-check.yml`은 과금되지 않는 모델 목록과 토큰 계산만 호출한다. 응답 생성은 결제가 연결된 프로젝트의 키이면 과금될 수 있다. 등급을 비용 없이 알아내는 호출을 찾지 못했으므로, 사용자가 [AI Studio의 Projects 화면](https://aistudio.google.com/projects)에서 Billing Tier가 Free라고 확인한 뒤에만 `check.py`에 `--free-tier-confirmed`를 붙여 실행한다.
+
 **미검증:** 자리표시 헤더가 있는 요청에 실제 키가 붙는지, 무료 키로 이 모델을 쓸 수 있는지, 긴 영상을 나눈 분석, 분석 품질. 연결한 뒤 #85의 영상으로 확인한다.
