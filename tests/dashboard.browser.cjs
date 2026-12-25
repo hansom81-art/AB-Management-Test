@@ -1,0 +1,179 @@
+// Real-browser checks, run by tests/test_dashboard.py where Playwright is installed.
+// Set SHOTS=<directory> to also save screenshots.
+// Set OLD=<directory> to an earlier docs/dashboard to test the update from that release.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const APP = path.join(__dirname, "../docs/dashboard");
+const VERSION = /\d{8}-[0-9a-f]{8}/g;
+const NEXT = "20991231-ffffffff";
+const { SHOTS: shots, OLD: old } = process.env;
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
+  ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+
+/** `site.root` and `site.change` stand in for a deployment. */
+function serve(site) {
+  const server = http.createServer((request, reply) => {
+    let name = request.url.split("?")[0].replace(/^\/repo\/dashboard\//, "");
+    if (!name) name = "index.html";
+    const file = path.join(site.root, name);
+    if (request.url.startsWith("/repo/dashboard/") && fs.existsSync(file)) {
+      let body = fs.readFileSync(file);
+      if (/html|js/.test(path.extname(name))) body = site.change(name, String(body));
+      // GitHub Pages also lets browsers keep files for ten minutes.
+      reply.writeHead(200, { "content-type": TYPES[path.extname(name)], "cache-control": "max-age=600" });
+      reply.end(body);
+    } else { reply.writeHead(404); reply.end(); }
+  });
+  return new Promise(done => server.listen(0, () =>
+    done({ server, url: `http://localhost:${server.address().port}/repo/dashboard/` })));
+}
+
+const version = page => page.getAttribute('meta[name="version"]', "content");
+const headers = extra => ({ "access-control-allow-origin": "*",
+  "access-control-expose-headers": "X-RateLimit-Remaining, X-RateLimit-Limit, X-RateLimit-Reset, Link", ...extra });
+
+async function main() {
+  const site = { root: APP, change: (_, body) => body };
+  const { server, url } = await serve(site);
+  const browser = await chromium.launch();
+  try {
+    // Every tab at each size, also on a phone in dark mode.
+    for (const [name, width, height, extra] of [["folded", 344, 882], ["unfolded", 690, 829], ["pc", 1280, 800],
+      ["dark-phone", 344, 882, { colorScheme: "dark" }]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
+        deviceScaleFactor: shots ? 2 : 1, ...extra });
+      const page = await context.newPage(), problems = [];
+      page.on("pageerror", e => problems.push(e.message));
+      page.on("console", m => problems.push(m.text()));
+      await page.goto(`${url}?demo=1`);
+      await page.waitForSelector(".card");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(247, 245, 241)");
+      const first = await page.locator(".card h2").first().boundingBox();
+      assert.ok(first.y + first.height < height * .6, `${name}: the first title is at ${first.y}`);
+      for (const tab of ["active", "trouble", "decide", "done", "all"]) {
+        await page.click(`#tab-${tab}`);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert.ok(wide <= 0, `${name} ${tab}: ${wide}px too wide`);
+        const small = await page.$$eval("button, a, summary", all => all.filter(b => b.offsetParent
+          && (b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44)).map(b => b.textContent));
+        assert.deepEqual(small, [], `${name} ${tab}`);
+        if (shots) await page.screenshot({ path: `${shots}/${name}-${tab}.png` });
+      }
+      assert.equal(await page.locator(".card").count(), 10);
+      await page.click("#more");
+      assert.equal(await page.locator(".card").count(), 14);
+      assert.deepEqual(problems, [], name);
+      await context.close();
+    }
+
+    // An open app replaces itself after a deployment and keeps its place.
+    const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(`${url}?demo=1`);
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.click("#tab-trouble");
+    await page.click("#more-906");
+    const cdp = await context.newCDPSession(page);
+    assert.deepEqual((await cdp.send("Page.getAppManifest")).errors, []);
+    assert.deepEqual((await cdp.send("Page.getInstallabilityErrors")).installabilityErrors
+      .filter(e => e.errorId !== "in-incognito"), []);
+    const before = await version(page);
+
+    // First only sw.js is new, as in the middle of a deployment. Nothing may change yet.
+    site.change = (name, body) => name === "sw.js" ? body.replace(VERSION, NEXT) : body;
+    const resume = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await resume();
+    await page.waitForTimeout(1000);
+    assert.equal(await version(page), before);
+    assert.deepEqual(await page.evaluate(() => caches.keys()), [`ab-dashboard-${before}`]);
+    site.change = (_, body) => body.replace(VERSION, NEXT);
+    await resume();
+    await page.waitForSelector(`meta[content="${NEXT}"]`, { state: "attached" });
+    await page.waitForSelector("#tab-trouble[aria-pressed=true]");
+    assert.ok(await page.locator("details:has(#more-906)").evaluate(d => d.open));
+    assert.deepEqual(await page.evaluate(() => caches.keys()), [`ab-dashboard-${NEXT}`]);
+    assert.match(await page.textContent("#facts"), new RegExp(NEXT));
+    await context.close();
+    site.change = (_, body) => body;
+
+    // Each connection problem names its cause, and recovery needs no action.
+    const api = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR",
+      deviceScaleFactor: shots ? 2 : 1 });
+    let mode = "ok";
+    await api.route("https://api.github.com/**", route => {
+      const probe = route.request().url().endsWith("/rate_limit");
+      if (mode === "network" || (mode === "cors" && !probe)) return route.abort("connectionfailed");
+      const limited = mode === "limit";
+      return route.fulfill({ status: limited ? 403 : mode === "http" ? 502 : 200, contentType: "application/json",
+        headers: headers({ "x-ratelimit-limit": "60", "x-ratelimit-remaining": limited ? "0" : "42",
+          "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 1800) }), body: "[]" });
+    });
+    const live = await api.newPage();
+    live.setDefaultTimeout(10000);
+    await live.clock.install();
+    await live.goto(url);
+    await live.waitForSelector("#checked:has-text('기준')");
+    assert.match(await live.textContent("#facts"), /HTTP 200.*42회 \/ 60회/);
+    for (const [name, words] of [["network", /네트워크 오류 · HTTP 응답 없음/], ["cors", /CORS.*HTTP 응답 없음/],
+      ["http", /GitHub 오류 응답 · HTTP 502/], ["limit", /조회 한도 도달 · HTTP 403/]]) {
+      mode = name;
+      await live.click("#refresh");
+      await live.waitForSelector("#problem:not([hidden])");
+      const text = await live.textContent("#problem");
+      assert.match(text, words);
+      assert.match(text, /이전 정보입니다.*자동으로 다시 조회합니다/);
+      assert.match(await live.textContent("#checked"), /^이전 정보/);
+      if (shots) await live.screenshot({ path: `${shots}/error-${name}.png` });
+      assert.equal(await live.isDisabled("#refresh"), name === "limit");
+      mode = "ok";
+      await live.clock.runFor(name === "limit" ? 1900e3 : 310e3);
+      await live.waitForSelector("#problem", { state: "hidden" });
+    }
+
+    // Offline: the app opens from its own files and says why there is no data.
+    await live.evaluate(() => navigator.serviceWorker.ready);
+    mode = "network"; // mocked replies would arrive even offline
+    await api.setOffline(true);
+    await live.reload();
+    await live.waitForSelector("#problem:not([hidden])");
+    assert.match(await live.textContent("#problem"), /인터넷 연결 없음.*아직 상태를 확인하지 못했습니다/);
+    const kept = await live.evaluate(async () => {
+      const urls = [];
+      for (const name of await caches.keys()) {
+        for (const request of await (await caches.open(name)).keys()) urls.push(request.url);
+      }
+      return urls;
+    });
+    assert.ok(kept.length && kept.every(u => u.startsWith(url)), kept.join());
+    await api.close();
+
+    // An app installed from an earlier release: one restart brings the new version for good.
+    if (old) {
+      site.root = old;
+      const phone = await browser.newContext({ viewport: { width: 344, height: 882 } });
+      const app = await phone.newPage();
+      await app.goto(`${url}?demo=1`);
+      await app.waitForFunction(() => navigator.serviceWorker.controller);
+      console.log("old title:", await app.title());
+      site.root = APP;
+      await app.close();
+      const again = await phone.newPage();
+      await again.goto(`${url}?demo=1`);
+      await again.waitForFunction(async () => (await caches.keys()).join().match(/^ab-dashboard-\d{8}-/));
+      await again.waitForTimeout(1000);
+      console.log("after one restart:", await again.title(), await version(again), await again.evaluate(() => caches.keys()));
+      assert.ok(await version(again));
+      await phone.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main().then(() => console.log("browser checks passed"), error => { console.error(error); process.exitCode = 1; });
