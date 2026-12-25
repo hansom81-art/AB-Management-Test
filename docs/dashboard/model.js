@@ -201,11 +201,12 @@ function askOf(issue, status, rec, pull, next, asked, hidden) {
   const last = rec?.history.at(-1);
   return {
     who: rec?.attempt ? "Claude" : null,
-    cause: merge ? "장애 아님. main 병합 여부를 정해야 함"
+    cause: merge ? "병합 결정 대기. 충돌 여부는 이 화면에서 확인하지 않음"
       : hidden ? "이 화면에 표시하지 않는 구분의 업무" : mask(rec.reason) || null,
     action: merge ? `PR #${pull.number}을 검토하고 병합 여부 정하기` : !decide ? null
       : hidden ? "이슈에서 할 일 확인하기" : mask(rec.action),
     kind: merge ? "결정 (병합)" : decide ? rec.needs : null,
+    pull: merge && !hidden ? mask(pull.title) : null,
     at: last?.at ?? pull?.created ?? issue.created,
     link: merge ? `${WEB}/pull/${pull.number}` : rec?.url ?? `${WEB}/issues/${issue.number}`,
     waiting: ["open", "acked", "expired"].includes(asked?.state),

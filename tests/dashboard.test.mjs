@@ -231,7 +231,8 @@ test("the copied request can be acted on without NEXUS", () => {
   assert.doesNotMatch(text, /undefined|null|조치했다고/);
   assert.match(message(card(907), NOW, true), /조치했다고 표시함 \(아직 검증되지 않음\)/);
   assert.match(message(card(921), NOW), /질문 ID: Q-921-1[^]*"답변: Q-921-1"/); // the mailbox accepts late answers
-  assert.match(message(card(908), NOW), /pull\/909/);
+  assert.match(message(card(908), NOW), /pull\/909[^]*PR 제목: \[합성\] 합성 PR[^]*충돌[^]*병합 승인이 아닙니다/);
+  assert.match(text, /2026-12-25 15:00 한국 시각/);
 });
 
 test("secrets and personal numbers are masked, and hidden work stays hidden", () => {

@@ -132,6 +132,7 @@ function asked(c, now) {
     : marked.has(a.key) ? "확인 대기" : "조치 대기";
   return el("dl", {}, row("원인", a.cause || "미확인 (기록 없음)"),
     row("할 일", a.action || c.next.text),
+    a.pull ? row("PR", a.pull) : null,
     a.kind ? row("필요", a.kind) : null,
     row("요청", `${a.who || "요청한 AI 확인 안 됨"} · `, el("time", { dateTime: new Date(a.at).toISOString() },
       ago(a.at, now)), ` · ${state}`),
