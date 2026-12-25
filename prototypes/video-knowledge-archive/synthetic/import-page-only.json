@@ -1,0 +1,37 @@
+{
+ "schema": "video-analysis/1",
+ "synthetic": true,
+ "url": null,
+ "source": {
+  "provider": "manual",
+  "model": "synthetic-text-search",
+  "prompt": "",
+  "analyzed_at": "2026-12-25T09:00:00+09:00",
+  "watched": false
+ },
+ "duration": null,
+ "segments": [
+  {
+   "start": 0,
+   "end": null,
+   "error": null,
+   "content": {
+    "video_accessible": true,
+    "title": "[합성] 원본을 찾지 못한 요약",
+    "summary": "영상이 아니라 소개 글만 보고 만든 요약이다.",
+    "category": "기타",
+    "tags": [
+     "원본 없음"
+    ],
+    "topics": [],
+    "moments": [],
+    "people": [],
+    "claims": [],
+    "unconfirmed": [
+     "영상 원본과 대조하지 못했다"
+    ],
+    "confidence": "low"
+   }
+  }
+ ]
+}

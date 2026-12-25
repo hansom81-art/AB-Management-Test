@@ -1,0 +1,61 @@
+{
+  "$id": "video-content/1",
+  "description": "What the model must return for one stretch of a video. All text in Korean.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["video_accessible", "title", "summary", "category", "tags", "topics", "moments", "people", "claims", "unconfirmed", "confidence"],
+  "properties": {
+    "video_accessible": {"type": "boolean", "description": "False if the picture or sound of the video could not actually be used."},
+    "title": {"type": "string", "maxLength": 200},
+    "summary": {"type": "string", "maxLength": 3000, "description": "Summary in your own words, not a transcript."},
+    "category": {"type": "string", "enum": ["인터뷰", "건강", "교양", "뉴스", "기술", "생활", "기타"]},
+    "tags": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1, "maxLength": 30}},
+    "topics": {
+      "type": "array", "maxItems": 15,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["title", "points"],
+        "properties": {
+          "title": {"type": "string", "minLength": 1, "maxLength": 120},
+          "points": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1, "maxLength": 400}}
+        }
+      }
+    },
+    "moments": {
+      "type": "array", "maxItems": 40,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["at", "text", "basis"],
+        "properties": {
+          "at": {"type": "string", "pattern": "^\\d{1,3}:[0-5]\\d(:[0-5]\\d)?$", "description": "MM:SS or H:MM:SS counted from the start of the whole video."},
+          "text": {"type": "string", "minLength": 1, "maxLength": 300},
+          "basis": {"type": "string", "enum": ["speech", "screen", "both"]}
+        }
+      }
+    },
+    "people": {
+      "type": "array", "maxItems": 20,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "role", "certain", "basis"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 80},
+          "role": {"type": "string", "maxLength": 120},
+          "certain": {"type": "boolean", "description": "True only if the name is spoken or shown in the video."},
+          "basis": {"type": "string", "maxLength": 200}
+        }
+      }
+    },
+    "claims": {
+      "type": "array", "maxItems": 30,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["text", "health", "speaker", "at"],
+        "properties": {
+          "text": {"type": "string", "minLength": 1, "maxLength": 400},
+          "health": {"type": "boolean", "description": "True for anything about illness, treatment, food, drugs or the body."},
+          "speaker": {"type": "string", "maxLength": 80, "description": "Who says it. Empty if unclear."},
+          "at": {"type": "string", "pattern": "^\\d{1,3}:[0-5]\\d(:[0-5]\\d)?$"}
+        }
+      }
+    },
+    "unconfirmed": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+    "confidence": {"type": "string", "enum": ["low", "medium", "high"]}
+  }
+}

@@ -1,0 +1,86 @@
+{
+ "0": {
+  "video_accessible": true,
+  "title": "[합성] 한글 활자의 역사 강연",
+  "summary": "가상의 강연자가 활자가 만들어진 과정과 모양의 변화를 설명한다.",
+  "category": "교양",
+  "tags": [
+   "한글",
+   "활자",
+   "역사"
+  ],
+  "topics": [
+   {
+    "title": "활자를 만드는 과정",
+    "points": [
+     "글자본, 주형, 조판 순서로 설명한다"
+    ]
+   }
+  ],
+  "moments": [
+   {
+    "at": "01:30",
+    "text": "강연 순서를 안내한다",
+    "basis": "both"
+   },
+   {
+    "at": "17:20",
+    "text": "주형 그림을 보여 준다",
+    "basis": "screen"
+   }
+  ],
+  "people": [
+   {
+    "name": "가상인물 둘",
+    "role": "강연자",
+    "certain": true,
+    "basis": "강연 처음에 직접 소개함"
+   }
+  ],
+  "claims": [],
+  "unconfirmed": [],
+  "confidence": "high"
+ },
+ "1800": "JSON이 아닌 답",
+ "3600": {
+  "video_accessible": true,
+  "title": "[합성] 한글 활자의 역사 강연",
+  "summary": "질문을 받고 참고 자료를 소개하며 마친다.",
+  "category": "교양",
+  "tags": [
+   "활자",
+   "질의응답"
+  ],
+  "topics": [
+   {
+    "title": "질의응답",
+    "points": [
+     "보존 방법에 관한 질문에 답한다"
+    ]
+   }
+  ],
+  "moments": [
+   {
+    "at": "1:02:10",
+    "text": "첫 질문을 받는다",
+    "basis": "speech"
+   },
+   {
+    "at": "2:30",
+    "text": "시각이 구간을 벗어난 합성 오류",
+    "basis": "speech"
+   }
+  ],
+  "people": [
+   {
+    "name": "가상인물 둘",
+    "role": "강연자",
+    "certain": true,
+    "basis": "앞 구간과 같은 자막"
+   }
+  ],
+  "claims": [],
+  "unconfirmed": [],
+  "confidence": "medium"
+ }
+}

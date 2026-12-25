@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>영상 지식 보관함</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <h1>영상 지식 보관함</h1>
+  <p id="mode" class="soft"></p>
+</header>
+<div id="layout">
+  <section id="side" aria-label="목록">
+    <form id="add">
+      <label for="url">영상 주소</label>
+      <div class="row"><input id="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" required>
+      <button class="main">추가</button></div>
+      <label for="length" class="soft">영상 길이 (선택, 예: 1:10:00). 30분이 넘으면 나누어 분석합니다.</label>
+      <input id="length" autocomplete="off" placeholder="분:초">
+    </form>
+    <div class="tools">
+      <input id="q" type="search" placeholder="내용, 사람, 태그 검색" aria-label="검색">
+      <select id="state" aria-label="상태"></select>
+      <select id="category" aria-label="분류"></select>
+      <select id="tag" aria-label="태그"></select>
+    </div>
+    <p id="count" class="soft" role="status"></p>
+    <ul id="list"></ul>
+    <details id="files">
+      <summary>파일 주고받기</summary>
+      <p class="soft">검수 자료에는 영상 목록과 요약이 들어 있습니다. 받는 곳을 확인하고 전달하세요.</p>
+      <a class="button" href="/api/review" download>검수 자료 내보내기 (JSON)</a>
+      <a class="button" href="/api/export" download>전체 내보내기 (JSON)</a>
+      <label for="file">분석 결과, 검수 결과, 전체 백업 가져오기</label>
+      <input id="file" type="file" accept=".json,application/json">
+    </details>
+  </section>
+  <main id="detail" tabindex="-1"></main>
+</div>
+<p id="notice" role="alert" hidden></p>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>
