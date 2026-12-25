@@ -149,7 +149,9 @@ class Ledger:
 
     def records(self):
         found = (parse(c, self.gh.owner) for c in self.gh.pages(f"issues/{self.issue}/comments"))
-        return sorted(filter(None, found), key=lambda r: r["comment_id"])
+        # Actions may post its first "queued" just after a fast session has claimed the issue (#127).
+        return sorted(filter(None, found),
+                      key=lambda r: (bool(r.get("attempt") or r.get("retry")), r["comment_id"]))
 
     def attempts(self):
         return [r for r in self.records() if r["state"] != "queued" and r.get("attempt")]
@@ -433,7 +435,7 @@ def report_missed(gh, done):
 def waiting(rec, records):
     """True while no session has claimed this queued record."""
     return rec["state"] == "queued" and not any(
-        r.get("attempt") and r["comment_id"] > rec["comment_id"] for r in records)
+        r.get("attempt") for r in records[records.index(rec) + 1:])
 
 
 def current(records):
