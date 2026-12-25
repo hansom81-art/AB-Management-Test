@@ -1,0 +1,78 @@
+// Synthetic data for `?demo=1` and the tests. No real work appears here.
+import { REPO } from "./model.js";
+
+const OWNER = { login: REPO.split("/")[0] };
+const API = `https://api.github.com/repos/${REPO}`;
+const PASS = "합성 단위 테스트: 종료 코드 0, 4초, 1회차";
+const FAIL = "합성 단위 테스트: 종료 코드 1, 4초, 1회차";
+
+export function demo(now) {
+  const iso = min => new Date(now - min * 60e3).toISOString().replace(/\.\d+Z/, "Z");
+  const issues = [], comments = [];
+  const issue = (number, title, min, body = "", extra = {}) => issues.push({
+    number, title: `[합성] ${title}`, body, state: "open", user: OWNER, created_at: iso(min),
+    performed_via_github_app: { slug: "chatgpt-codex-connector" }, ...extra });
+  const pull = (number, title, min, state, merged) => issue(number, title, min, "", {
+    state, pull_request: { merged_at: merged ? iso(1) : null } });
+  const post = (number, body, user = OWNER) => comments.push({
+    id: 9000 + comments.length, issue_url: `${API}/issues/${number}`, user, body,
+    updated_at: iso(0) });
+  const record = (number, state, steps, beat, extra = {}) => {
+    const history = steps.map(([min, event]) => ({ at: iso(min), event }));
+    const data = { task_id: `AB-${number}`, issue: number, state, created_at: history[0].at,
+      heartbeat_at: iso(beat), history, ...(state === "queued" ? {} : { attempt: 1,
+        run_id: `session_demo${String(number).padStart(8, "0")}` }), ...extra };
+    post(number, `표\n<!-- agent-run:v1 ${JSON.stringify(data).replaceAll(">", "\\u003e")} -->`,
+      state === "queued" ? { login: "github-actions[bot]" } : OWNER);
+  };
+  const run = `https://github.com/${REPO}/actions/runs/1`;
+  const actions = { evidence_kind: "GitHub Actions", evidence_url: run };
+
+  issue(901, "방금 등록되어 세션을 기다림", 1);
+  record(901, "queued", [[1, "queued"]], 1);
+  issue(904, "정상 실행 중", 12, "후속: #903\n요청: 화면-점검\n구분: 시험");
+  record(904, "queued", [[12, "queued"]], 12);
+  record(904, "running", [[11, "accepted"], [8, "running"], [7, FAIL], [3, PASS]], 1);
+  issue(903, "막혔지만 후속 이슈가 이어받음", 40);
+  record(903, "blocked", [[39, "accepted"], [35, "blocked"]], 35, { reason: "합성 사유" });
+  issue(905, "작동 신호만 있고 새 단계가 없음", 50);
+  record(905, "accepted", [[49, "accepted"]], 1);
+  issue(906, "작동 신호가 끊김", 100);
+  record(906, "running", [[99, "accepted"], [98, "running"]], 95);
+  issue(907, "사용자 승인이 필요함", 60);
+  record(907, "blocked", [[59, "accepted"], [50, "blocked"]], 50,
+    { reason: "설정 변경에 사용자 승인이 필요함" });
+  issue(908, "검증을 통과하고 병합을 기다림", 70);
+  pull(909, "합성 PR (#908)", 60, "open", false);
+  record(908, "succeeded", [[69, "accepted"], [65, "running"], [64, PASS], [55, "succeeded"]], 55,
+    { pr: 909, ...actions });
+  issue(910, "승인 대기로 끝났지만 이미 병합됨", 200);
+  pull(911, "합성 PR (#910)", 190, "closed", true);
+  record(910, "blocked", [[199, "accepted"], [180, "blocked"]], 180,
+    { pr: 911, reason: "병합 승인 대기" });
+  issue(912, "완료되고 병합됨", 300);
+  pull(913, "합성 PR (#912)", 290, "closed", true);
+  record(912, "succeeded", [[299, "accepted"], [295, "running"], [294, PASS], [280, "succeeded"]],
+    280, { pr: 913, ...actions });
+  issue(914, "조사만 하고 결과 댓글로 끝남", 310);
+  record(914, "succeeded", [[309, "accepted"], [305, "succeeded"]], 305, {
+    evidence_kind: "결과 댓글 (자동 테스트 없음)",
+    evidence_url: `https://github.com/${REPO}/issues/914#issuecomment-1` });
+  issue(915, "같은 지시가 두 번 등록됨", 320);
+  record(915, "failed", [[319, "accepted"], [318, "failed"]], 318, { reason: "중복: #914" });
+  issue(916, "한 번 실패한 뒤 다시 시도해 실패함", 330);
+  record(916, "failed", [[329, "accepted"], [320, "failed"]], 320, { reason: "합성 오류 1" });
+  record(916, "failed", [[315, "accepted"], [312, FAIL], [311, "failed"]], 311,
+    { attempt: 2, reason: "합성 오류 2" });
+  issue(917, "<img src=x onerror=alert(1)> 태그가 글자로만 보임", 340);
+  record(917, "blocked", [[339, "accepted"], [338, "<script>alert(1)</script>"], [337, "blocked"]],
+    337, { reason: "<b>굵게</b>", run_id: "javascript:alert(1)", evidence_url: "javascript:alert(1)" });
+  issue(918, "표시하면 안 되는 제목", 350, "구분: 병원");
+  record(918, "blocked", [[349, "accepted"], [348, "비공개 단계"], [347, "blocked"]], 347,
+    { reason: "비공개 사유" });
+  // Ignored: another account's forgery. Counted: a trusted but unreadable record.
+  post(907, `<!-- agent-run:v1 ${JSON.stringify({ state: "succeeded", attempt: 9, history: [],
+    created_at: iso(1), heartbeat_at: iso(1) })} -->`, { login: "someone-else" });
+  post(914, "<!-- agent-run:v1 {잘린 기록 -->");
+  return { issues, comments };
+}
