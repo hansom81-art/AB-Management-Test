@@ -49,7 +49,10 @@ find LICENSE skills -type f | LC_ALL=C sort | xargs sha256sum | sha256sum
 
 `.claude/skills/superpowers/`, `.claude/rules/superpowers.md`, `tests/test_superpowers_skill.py`를 삭제한다. 계정 플러그인은 영향을 받지 않는다.
 
+## 새 세션 확인
+
+2026-12-25, #98. GitHub 이벤트(`issues.opened`)로 시작된 세션 1개에서 계정 플러그인은 목록에 없었고, 세션이 규칙에 따라 저장소의 `superpowers` 스킬을 호출해 내용이 로드됐다. 1회 관찰이다.
+
 ## 미검증
 
-- 병합 후 새로 시작한 세션이 규칙을 읽고 스스로 `superpowers` 스킬을 호출하는지
 - 계정 플러그인이 있는 세션에서 플러그인만 쓰는지
