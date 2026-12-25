@@ -1,6 +1,6 @@
 # 업무 ID와 이슈 사이의 중복 확인
 
-`CCR_TRIGGER_EVENT`가 `issues.opened`인 세션에만 적용한다. N은 `CCR_TRIGGER_ISSUE_NUMBER`이다. 규약은 `docs/work-id.md`에 있다.
+적용 세션과 N은 `agent-run.md`와 같다. 규약은 `docs/work-id.md`에 있다.
 
 1. `agent_run.py claim` 직후, 작업 전에 `python3 scripts/agent-run/work.py check --issue N`을 실행하고 `decision`을 따른다.
    - `proceed`: 작업한다. `also_running`에 이슈가 있으면 그 기록과 PR을 읽고 겹치는 파일을 피한다.

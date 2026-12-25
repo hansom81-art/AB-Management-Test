@@ -1,0 +1,3 @@
+# Graphify 생성물 및 가상환경
+graphify-out/
+.venv/

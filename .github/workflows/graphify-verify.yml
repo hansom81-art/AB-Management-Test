@@ -1,0 +1,23 @@
+name: graphify verify
+# Installs the pinned Graphify on GitHub's machines and runs the skill's own commands on synthetic code.
+on:
+  pull_request:
+    paths:
+      - ".claude/**"
+      - "scripts/install-graphify.sh"
+      - "tests/test_graphify.py"
+      - ".github/workflows/graphify-verify.yml"
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: pipx install uv==0.11.32
+      - run: python3 -m unittest discover -s tests -p "test_graphify.py" -v
+        env:
+          GRAPHIFY_E2E: "1"
