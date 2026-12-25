@@ -74,6 +74,7 @@
 |---|---|
 | Claude의 상시 규칙 (세션마다 자동으로 읽음) | `.claude/rules/problem-solving.md` 0절 |
 | Claude의 절차와 명령 | `.claude/skills/proactive-collaboration/` |
+| 토큰과 한도를 아끼는 절차, 절약 도구의 비교 결과 | `.claude/skills/token-manager/`, [token-optimization.md](token-optimization.md) |
 | 질문·답변 형식, GPT 예약 작업 지시문, 자동 재개, 지연 시간 | [gpt-mailbox.md](gpt-mailbox.md) |
 | 지시 등록과 결과 대조 순서 | [work-id.md](work-id.md) |
 | 착수, heartbeat, 시간 제한, 완료 증거 | [agent-run.md](agent-run.md) |
