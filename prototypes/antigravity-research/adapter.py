@@ -14,7 +14,7 @@ import sys
 import urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
-# Byte copy of the contract in PR #71 at a4925d5.
+# Copy of gemini-research-bridge/schema/research_result.json; a test keeps them equal.
 CONTRACT = json.loads((HERE / "contract" / "research_result.json").read_text("utf-8"))
 PROVIDER = "antigravity-cli"
 MIN_VERSION = (1, 6, 2)  # print mode could hang or lose saved permission rules before this

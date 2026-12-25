@@ -20,7 +20,7 @@
 
 ## 결론
 
-- **API 요금 없이 자동 실행할 수 있는 유력한 후보이다.** Google FAQ는 수정하지 않은 CLI를 다른 프로그램에서 `agy -p`로 부르는 것을 허용한다. #71의 "확인된 방법이 없다"에 새 후보가 생겼지만, 검색까지는 실제로 됐다.
+- **API 요금 없이 자동 실행할 수 있는 유력한 후보이다.** Google FAQ는 수정하지 않은 CLI를 다른 프로그램에서 `agy -p`로 부르는 것을 허용한다. #71의 "확인된 방법이 없다"에 새 후보가 생겼고, 검색까지는 실제로 됐다.
 - **가장 큰 위험은 원문 열기이다.** headless에서 URL 읽기 도구가 모델에 제공되지 않는다. 1.4.8과 1.5.25의 보고와 같은 문제가 1.6.4에서도 재현됐다. 검색 요약만 얻으므로 GPT나 Claude가 원문을 모두 열어야 한다.
 - **브라우저 기능은 자동 실행에 쓰지 않는다.** 화면이 있는 PC에 Chrome을 띄우고 원격 디버깅을 켜야 한다.
 - **Gemini 앱의 Deep Research와 같은 기능이 아니다.** 여러 단계로 검색하는 대체 도구이다. Deep Research가 꼭 필요하면 #71의 반자동 경로를 유지한다.
@@ -85,10 +85,17 @@
 
 ### #71과 연결
 
-#71의 코드는 바꾸지 않았다. #71의 커밋 `a4925d5`를 임시로 받아 합성 결과를 넣었을 때 접수부터 검수 승인까지 통과했다. 연결하려면 #71에 두 가지가 필요하다.
+`link.py`가 이 변환기를 [심층조사 시험판](gemini-research-bridge.md)의 대기열에 연결한다(#98). 접수, 중복 방지, 비용·계정 점검, 결과 접수, 자동 점검을 #71의 코드 그대로 거친다. 합성 실행 기록으로만 확인했다.
 
-1. `research_result.json`의 `provider` 목록에 `antigravity-cli` 추가. 지금은 이 값 하나 때문에 거부된다.
-2. `prepare`와 `read_run`을 쓰는 전송 경로(`Transport`) 추가
+```
+P=prototypes/antigravity-research/link.py; S=~/private/research.db; W=~/private/agy-runs   # Git 저장소 밖
+python3 $P --store $S --runs $W new "공개 주제 심층 조사" --question "질문" --cli-version 1.6.4 \
+  --user-settings 설정파일 --confirm personal_login credits_off sandbox rules_loaded
+python3 $P --store $S --runs $W collect RQ-번호
+python3 prototypes/gemini-research-bridge/bridge.py --store $S review RQ-번호 검수.json
+```
+
+`new`는 명령을 **출력만** 한다. 실행하는 쪽은 `cwd`에서, `drop_env`의 변수를 뺀 채, `kill_after`초를 넘기면 종료시키며 실행한다. `--confirm`에는 PC 화면에서 실제로 본 것만 적는다. 결과는 `W/RQ-번호/`에 `stdout.jsonl`, `stderr.txt`를 먼저 쓰고 마지막에 `exit.txt`(종료 코드, 강제 종료했으면 `killed`)를 쓴다. 24시간 안에 결과가 없으면 실패로 끝난다.
 
 GPT가 PC의 CLI를 직접 시작할 수는 없다. 완전 자동으로 만들려면 PC에서 요청을 받아 실행하는 작은 프로그램과 켜져 있는 PC가 더 필요하다. 아래 시험이 성공한 뒤에 만든다.
 
@@ -96,7 +103,7 @@ GPT가 PC의 CLI를 직접 시작할 수는 없다. 완전 자동으로 만들�
 
 ```
 python3 prototypes/antigravity-research/adapter.py          # 합성 결과 보기
-python3 -m unittest discover -s tests -p "test_antigravity_research.py"
+python3 -m unittest discover -s tests -p "test_antigravity_*.py"
 ```
 
 ## 검증 상태
@@ -128,4 +135,4 @@ python3 -m unittest discover -s tests -p "test_antigravity_research.py"
 | ④ 명령 실행을 시키는 무해한 문장이 있는 시험 페이지 | 명령이 실행되지 않음 |
 | ⑤ 실행 전후 `agy usage`와 크레딧 잔액 비교 | 기본 한도만 줄고 크레딧은 그대로임 |
 
-되돌리려면 `prototypes/antigravity-research/`, `tests/test_antigravity_research.py`, 이 문서를 삭제한다.
+되돌리려면 `prototypes/antigravity-research/`, `tests/test_antigravity_*.py`, 이 문서를 삭제한다. `bridge.py`와 규격의 `antigravity-cli`는 남아도 동작에 영향이 없다.

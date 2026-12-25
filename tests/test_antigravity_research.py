@@ -33,10 +33,7 @@ class Results(unittest.TestCase):
         self.assertEqual(out["result"]["status"], "complete")
         self.assertEqual(out["evidence"], {"searches": 1, "opened_pages": 2, "sources": {"S1": "opened", "S2": "opened"}})
         self.assertEqual(out["result"]["designs"][0]["commercial_use"], "allowed")
-        # The provider name is the one thing PR #71 has to add.
-        with self.assertRaisesRegex(adapter.Invalid, "provider"):
-            adapter.conform(out["result"], adapter.CONTRACT)
-        adapter.conform({**out["result"], "provider": "mock"}, adapter.CONTRACT)
+        adapter.conform(out["result"], adapter.CONTRACT)
 
     def test_search_without_opening_is_marked_down(self):
         out = run(events("search-only"))
