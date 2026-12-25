@@ -19,9 +19,9 @@ TEXT = (ROOT / ".claude/skills/proactive-collaboration/SKILL.md").read_text(enco
 
 class CollaborationSkill(unittest.TestCase):
     def test_every_command_is_accepted_by_the_real_parser(self):
-        found = re.findall(r"^python3 scripts/agent-run/(ask)\.py (.+)$|`(ask|agent_run)\.py ([^`]+)`", TEXT, re.M)
+        found = re.findall(r"^python3 scripts/agent-run/(ask)\.py (.+)$|`(ask|agent_run)\.py ([^`]+ [^`]+)`", TEXT, re.M)
         lines = [(a or c, b or d) for a, b, c, d in found]
-        self.assertEqual(len(lines), 5)
+        self.assertEqual(len(lines), 6)
         for tool, line in lines:
             module = {"ask": ask, "agent_run": agent_run}[tool]
             line = line.replace("--issue N", "--issue 1").replace("--needs 종류", "--needs 권한")
@@ -46,6 +46,15 @@ class CollaborationSkill(unittest.TestCase):
         self.assertIn("`proactive-collaboration` 스킬을 호출", rule)
         old = subprocess.run(["git", "grep", "-l", "gpt-" + "loop"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(old.stdout, "")
+
+
+    def test_every_ai_starts_from_the_same_document(self):
+        for name, target in (("AGENTS.md", "docs/collaboration.md"), ("GEMINI.md", "AGENTS.md")):
+            self.assertIn(target, (ROOT / name).read_text(encoding="utf-8"))
+        common = (ROOT / "docs/collaboration.md").read_text(encoding="utf-8")
+        for word in ("확인: C-", "답변: C-", "답변: Q-"):
+            self.assertIn(word, common)
+        self.assertIn("확인: C-", TEXT)
 
 
 if __name__ == "__main__":

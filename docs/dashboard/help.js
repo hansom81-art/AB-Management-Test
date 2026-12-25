@@ -21,9 +21,37 @@ export function entries(card) {
   ];
 }
 
+const seenAt = readAt => new Date(readAt + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+const requestLines = card => card.requests.length > 1 ? ["오간 요청:",
+  ...card.requests.slice(-8).map(r => `- ${r.id} (${r.from} → ${r.to}): ${r.label}`)] : [];
+
+/** For work that needs nothing from the user: asks what is really going on, or continues from the result. */
+function inquiry(card, readAt) {
+  return [
+    `[NEXUS 업무 문의] #${card.number} (${card.work})`,
+    `저장소: ${REPO}`,
+    `이슈: ${card.url}`,
+    card.pull ? `PR: ${card.pull.url}` : null,
+    `상태: ${card.status.label} (${seenAt(readAt)} 한국 시각에 조회한 기록)`,
+    `협업: ${card.flow.map(f => `${f.from} → ${f.to} ${f.text}`).join(" / ")}`,
+    ...card.roles.map(r => `${r.ai}: ${r.now}${r.trouble ? ` / 장애: ${r.trouble}` : ""}`),
+    `다음 담당: ${card.next.who || "없음"}`,
+    ...requestLines(card),
+    "",
+    "부탁할 일:",
+    "1. 위 내용은 지난 기록입니다. 이슈의 최신 실행 기록, 댓글, PR을 먼저 다시 조회하세요.",
+    "2. 지금 상태, 근거, 남은 일, 다음 담당을 짧고 쉬운 말로 알려 주세요. 확인하지 못한 것은 미확인이라고 적으세요.",
+    "3. 멈췄거나 수신이 확인되지 않은 요청이 있으면 원인을 찾아 해결하세요. 다른 세션이 하고 있는 일은 다시 하지 마세요.",
+    "4. 비밀번호, 토큰, 개인정보, 병원 자료는 묻거나 이슈에 적지 마세요.",
+    "",
+    "추가로 묻고 싶은 것: ",
+  ].filter(line => line !== null).join("\n");
+}
+
 /** `marked`: the user pressed "조치했다고 표시". That is a claim to check, not a result. */
 export function message(card, readAt, marked = false) {
-  const a = card.ask, seen = new Date(readAt + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+  if (!card.ask) return inquiry(card, readAt);
+  const a = card.ask, seen = seenAt(readAt);
   const question = card.question?.name ?? null;
   return [
     `[NEXUS 조치 요청] #${card.number} (${card.work})`,
@@ -37,6 +65,7 @@ export function message(card, readAt, marked = false) {
     `원인: ${a.cause || "미확인 (기록 없음)"}`,
     `필요한 조치: ${a.action || "사용자만 할 수 있는 조치는 기록되지 않음"}`,
     `필요한 인증·권한: ${a.kind || "기록 없음"}`,
+    ...requestLines(card),
     marked ? "사용자 표시: 조치했다고 표시함 (아직 검증되지 않음)" : null,
     "",
     "부탁할 일:",

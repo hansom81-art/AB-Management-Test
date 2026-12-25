@@ -14,9 +14,9 @@ export function demo(now) {
     performed_via_github_app: { slug: "chatgpt-codex-connector" }, ...extra });
   const pull = (number, title, min, state, merged) => issue(number, title, min, "", {
     state, pull_request: { merged_at: merged ? iso(1) : null } });
-  const post = (number, body, user = OWNER) => comments.push({
-    id: 9000 + comments.length, issue_url: `${API}/issues/${number}`, user, body,
-    updated_at: iso(0) });
+  const post = (number, body, user = OWNER, min = 0, app = null) => comments.push({
+    id: 9000 + comments.length, issue_url: `${API}/issues/${number}`, user, body, created_at: iso(min),
+    updated_at: iso(0), performed_via_github_app: app && { slug: app } });
   const record = (number, state, steps, beat, extra = {}) => {
     const history = steps.map(([min, event]) => ({ at: iso(min), event }));
     const data = { task_id: `AB-${number}`, issue: number, state, created_at: history[0].at,
@@ -86,6 +86,18 @@ export function demo(now) {
   ask(920, "answered", 81, -60, { answered_at: iso(2), taken: "새 세션 대기" });
   stop(921, "GPT가 기한 안에 답하지 않음");
   ask(921, "expired", 81, 5);
+  // Requests in both directions at the same time, each with its own state.
+  issue(923, "지시와 질문이 동시에 오가는 작업", 30);
+  record(923, "running", [[29, "accepted"], [28, "running"], [6, PASS]], 1);
+  const order = (min, words) => {
+    post(923, `[GPT → Claude] ${words}`, OWNER, min, "chatgpt-codex-connector");
+    return comments.at(-1).id;
+  };
+  const first = order(20, "합성 화면의 글자 크기를 확인해 주세요.");
+  post(923, `확인: C-${first}\n합성 확인`, OWNER, 18, "claude");
+  ask(923, "acked", 15, -165, { question: "합성 색상은 둘 중 무엇입니까?" });
+  post(923, "확인: Q-923-1", OWNER, 9, "chatgpt-codex-connector");
+  order(2, "합성 버튼의 위치도 확인해 주세요.");
   // Ignored: another account's forgery. Counted: a trusted but unreadable record.
   post(907, `<!-- agent-run:v1 ${JSON.stringify({ state: "succeeded", attempt: 9, history: [],
     created_at: iso(1), heartbeat_at: iso(1) })} -->`, { login: "someone-else" });

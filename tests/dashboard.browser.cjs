@@ -41,9 +41,9 @@ async function main() {
   const { server, url } = await serve(site);
   const browser = await chromium.launch();
   try {
-    // Every tab at each size, also on a phone in dark mode.
+    // Every tab at each size, also on a phone in light mode.
     for (const [name, width, height, extra] of [["folded", 344, 882], ["unfolded", 690, 829], ["pc", 1280, 800],
-      ["dark-phone", 344, 882, { colorScheme: "dark" }]]) {
+      ["light-phone", 344, 882, { colorScheme: "light" }]]) {
       const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
         deviceScaleFactor: shots ? 2 : 1, ...extra });
       const page = await context.newPage(), problems = [];
@@ -51,10 +51,10 @@ async function main() {
       page.on("console", m => problems.push(m.text()));
       await page.goto(`${url}?demo=1`);
       await page.waitForSelector(".card");
-      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(247, 245, 241)");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(13, 17, 23)");
       const first = await page.locator(".card h2").first().boundingBox();
       assert.ok(first.y + first.height < height * .6, `${name}: the first title is at ${first.y}`);
-      for (const tab of ["active", "trouble", "decide", "done", "all"]) {
+      for (const tab of ["active", "trouble", "decide", "done", "past"]) {
         await page.click(`#tab-${tab}`);
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.ok(wide <= 0, `${name} ${tab}: ${wide}px too wide`);
@@ -62,10 +62,29 @@ async function main() {
           && (b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44)).map(b => b.textContent));
         assert.deepEqual(small, [], `${name} ${tab}`);
         if (shots) await page.screenshot({ path: `${shots}/${name}-${tab}.png` });
+        // Every card opens, finished ones too, and offers the message and both AIs.
+        await page.locator(".card summary").first().click();
+        const card = page.locator(".card").first();
+        await card.locator("textarea").waitFor();
+        assert.deepEqual(await card.locator("h3").allTextContents().then(all => all.filter(t => /^(GPT|Claude)$/.test(t))), ["GPT", "Claude"]);
+        assert.match(await card.textContent(), /메시지 복사GPT 열기Claude (세션 )?열기/);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${tab} opened`);
+        const low = await card.locator("button, a").evaluateAll(all => all.filter(b => b.offsetParent
+          && b.getBoundingClientRect().height < 43.5).map(b => b.textContent));
+        assert.deepEqual(low, [], `${name} ${tab} opened`);
       }
-      assert.equal(await page.locator(".card").count(), 10);
-      await page.click("#more");
-      assert.equal(await page.locator(".card").count(), 17);
+      assert.deepEqual(await page.locator("nav span").allTextContents(), ["진행 중", "해결 중", "주인님, 도와주세요", "완료"]);
+      const shown = [];
+      for (const tab of ["active", "trouble", "decide", "done", "past"]) {
+        await page.click(`#tab-${tab}`);
+        shown.push(await page.locator(".card").count());
+      }
+      assert.deepEqual(shown, [3, 8, 2, 3, 2], "every card is in exactly one place");
+      await page.click("#tab-trouble");
+      const parallel = page.locator(".card:has(#more-923)");
+      assert.match(await parallel.textContent(), /GPT → Claude 실행 중 · 수신 확인 · 수신 대기Claude → GPT 수신 확인/);
+      if (!await parallel.locator("textarea").count()) await page.click("#more-923");
+      if (shots) await parallel.screenshot({ path: `${shots}/${name}-detail.png` });
       assert.deepEqual(problems, [], name);
       await context.close();
     }
@@ -80,7 +99,8 @@ async function main() {
       await context.route(/chatgpt\.com|claude\.ai/, route => route.fulfill({ body: "opened" }));
       await page.goto(`${url}?demo=1`);
       await page.click("#tab-decide");
-      const card = page.locator(".card:has(#copy-907)");
+      const card = page.locator(".card:has(#more-907)");
+      await page.click("#more-907");
       await page.click("#copy-907");
       await page.waitForSelector("#said:has-text('복사했습니다')");
       const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -102,13 +122,22 @@ async function main() {
       if (shots) await card.screenshot({ path: `${shots}/${name}-marked.png` });
       await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("denied")); });
       await page.click("#copy-907");
-      await page.waitForSelector("#manual[open]");
-      const [value, selected] = await page.$eval("#words", t => [t.value, t.selectionEnd - t.selectionStart]);
+      await page.waitForSelector("#said:has-text('길게 눌러')");
+      const selected = () => page.$eval("#words-907", t => [t.value, t.selectionEnd - t.selectionStart, document.activeElement === t]);
+      const [value, length, focused] = await selected();
       assert.match(value, /#907[^]*조치했다고 표시함/);
-      assert.equal(selected, value.length);
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.deepEqual([length, focused], [value.length, true]);
       if (shots) await page.screenshot({ path: `${shots}/${name}-manual.png` });
-      await page.click("#close");
+      await page.click("#refresh"); // a redraw keeps what the user wrote
+      await page.fill("#words-907", "내가 고친 글");
+      await page.locator("#words-907").press("End");
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      assert.equal(await page.inputValue("#words-907"), "내가 고친 글");
+      await page.click("#refresh");
+      await page.waitForFunction(() => document.activeElement?.id !== "words-907");
+      assert.equal(await page.inputValue("#words-907"), "내가 고친 글");
+      await page.click("#reset-907");
+      assert.match(await page.inputValue("#words-907"), /^\[NEXUS 조치 요청\] #907/);
       await context.close();
     }
 
@@ -137,7 +166,7 @@ async function main() {
     await resume();
     await page.waitForSelector(`meta[content="${NEXT}"]`, { state: "attached" });
     await page.waitForSelector("#tab-trouble[aria-pressed=true]");
-    assert.ok(await page.locator("details:has(#more-906)").evaluate(d => d.open));
+    assert.ok(await page.locator("details:has(#more-906)").evaluate(d => d.open && Boolean(d.querySelector("textarea"))));
     assert.deepEqual(await page.evaluate(() => caches.keys()), [`ab-dashboard-${NEXT}`]);
     assert.match(await page.textContent("#facts"), new RegExp(NEXT));
     await context.close();

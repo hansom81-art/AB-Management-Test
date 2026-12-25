@@ -57,7 +57,7 @@ class Dashboard(unittest.TestCase):
             for name in ("text", "soft", "go", "ok", "ask", "bad", "off"):
                 self.assertGreaterEqual(contrast(color[name], color[back]), 4.5, (name, back))
             self.assertGreaterEqual(contrast(color["edge"], color[back]), 3, back)  # button outlines
-        self.assertNotIn("prefers-color-scheme", css)  # the user asked for a light screen
+        self.assertNotIn("prefers-color-scheme", css)  # the user asked for one dark screen (#106)
         self.assertNotIn("opacity", css)  # fading old data would undo the contrast above
 
     def test_reads_what_agent_run_writes(self):
