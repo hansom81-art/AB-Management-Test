@@ -64,6 +64,16 @@ class CollaborationSkill(unittest.TestCase):
             for text in (TEXT, rule):
                 self.assertIn(title, text)
 
+    def test_what_can_be_measured_is_not_reported_as_unverified(self):
+        # Without this text 5 of 5 fresh sessions finished with a risk they could have measured (#127).
+        end = TEXT.split("## 끝내기 전에\n")[1]
+        self.assertIn('"미검증을 적기 전에"를 거친 것만', end)
+        rule = end.split("### 미검증을 적기 전에\n")[1]
+        for words in ("잴 수 있으면 남은 작업이다", "잴 수 없으면", "자주 껐다 켜기"):
+            self.assertIn(words, rule)
+        common = (ROOT / "docs/collaboration.md").read_text(encoding="utf-8")
+        self.assertIn('"미검증"은 할 일이지 면책이 아니다', common)
+
 
 if __name__ == "__main__":
     unittest.main()

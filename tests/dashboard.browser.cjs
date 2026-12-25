@@ -242,6 +242,7 @@ async function main() {
     for (const [name, words] of [["network", /네트워크 오류 · HTTP 응답 없음/], ["cors", /CORS.*HTTP 응답 없음/],
       ["http", /GitHub 오류 응답 · HTTP 502/], ["limit", /조회 한도 도달 · HTTP 403/]]) {
       mode = name;
+      await live.clock.runFor(6e3); // a press right after a read gets the same answer
       await live.click("#refresh");
       await live.waitForSelector("#problem:not([hidden])");
       const text = await live.textContent("#problem");
@@ -264,6 +265,7 @@ async function main() {
     const github = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR",
       permissions: ["clipboard-read", "clipboard-write"] });
     const state = { merged: false, fail: false, reads: 0 };
+    await github.addInitScript(() => localStorage.removeItem("nexus-feed")); // each case starts new
     await github.route("https://api.github.com/**", route => {
       const address = route.request().url(), data = demo(Date.now());
       if (state.fail) return route.fulfill({ status: 502, headers: headers({}), body: "" });
@@ -320,13 +322,54 @@ async function main() {
     assert.match(await failing.textContent(".card:has(#more-908)"), /최신 상태 미확인/);
     await github.close();
 
+    // Windows and restarts share one read, and a limit is kept by all of them (#127).
+    const device = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR",
+      deviceScaleFactor: shots ? 2 : 1 });
+    let asked = 0, left = 60;
+    const reset = Math.ceil(Date.now() / 1000) + 1800;
+    await device.route("https://api.github.com/**", async route => {
+      const address = route.request().url(), data = demo(Date.now() - 60e3);
+      const head = () => headers({ "x-ratelimit-limit": "60", "x-ratelimit-remaining": String(left), "x-ratelimit-reset": String(reset) });
+      if (address.endsWith("/rate_limit")) return route.fulfill({ status: 200, headers: head(),
+        body: JSON.stringify({ resources: { core: { limit: 60, remaining: left, reset } } }) });
+      asked += 1;
+      if (!left) return route.fulfill({ status: 403, headers: head(), body: '{"message":"API rate limit exceeded for 192.0.2.1."}' });
+      left -= 1;
+      await new Promise(done => setTimeout(done, 100));
+      return route.fulfill({ status: 200, contentType: "application/json", headers: head(), body: JSON.stringify(
+        /\/pulls\/909$/.test(address) ? data.pulls.find(p => p.number === 909) : address.includes("/comments") ? data.comments : data.issues) });
+    });
+    const start = async () => { const p = await device.newPage(); p.setDefaultTimeout(10000); await p.goto(url);
+      await p.waitForSelector(".card"); await p.waitForSelector("#checked:not(:has-text('조회 중'))"); return p; };
+    const one = await start(), [two, three] = await Promise.all([start(), start()]);
+    await one.reload();
+    await one.waitForSelector(".card");
+    await one.click("#refresh");
+    await one.waitForTimeout(500);
+    assert.ok(asked <= 6, `${asked} requests for three windows, a reload and a press`); // 3, and 2 or 3 if the press was late
+    const stored = await one.evaluate(() => localStorage.getItem("nexus-feed"));
+    assert.ok(stored.includes('"comments"') && !stored.includes("agent-run:v1"));
+    left = 0;
+    await one.waitForTimeout(5100);
+    const spent = asked;
+    await one.click("#refresh");
+    for (const p of [one, two, three]) await p.waitForSelector("#problem:has-text('조회 한도 도달 · HTTP 403')");
+    await two.reload();
+    await two.waitForSelector("#problem:has-text('조회 한도 도달 · HTTP 403')");
+    assert.ok(await two.locator(".card").count() > 0, "the previous records stay after a restart");
+    assert.ok(await two.isDisabled("#refresh"));
+    assert.equal(asked, spent + 1);
+    assert.ok(!(await two.textContent("body")).includes("192.0.2.1"));
+    if (shots) await two.screenshot({ path: `${shots}/limit-restart.png` });
+    await device.close();
+
     // Offline: the app opens from its own files and says why there is no data.
     await live.evaluate(() => navigator.serviceWorker.ready);
     mode = "network"; // mocked replies would arrive even offline
     await api.setOffline(true);
     await live.reload();
     await live.waitForSelector("#problem:not([hidden])");
-    assert.match(await live.textContent("#problem"), /인터넷 연결 없음.*아직 상태를 확인하지 못했습니다/);
+    assert.match(await live.textContent("#problem"), /인터넷 연결 없음.*아래는 이전 정보입니다/);
     const kept = await live.evaluate(async () => {
       const urls = [];
       for (const name of await caches.keys()) {

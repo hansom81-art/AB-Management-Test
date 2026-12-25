@@ -1,8 +1,9 @@
 // Run by tests/test_dashboard.py. Synthetic data only.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { build, evidenceLink, readCheck, readComment, REPO, sessionLink } from "../docs/dashboard/model.js";
-import { Feed } from "../docs/dashboard/feed.js";
+import { build, evidenceLink, readCheck, readComment, readIssue, REPO, sessionLink } from "../docs/dashboard/model.js";
+import { Feed, slim } from "../docs/dashboard/feed.js";
+import { readOnce, Share } from "../docs/dashboard/share.js";
 import { demo } from "../docs/dashboard/demo.js";
 import { entries, mask, message } from "../docs/dashboard/help.js";
 
@@ -362,7 +363,8 @@ for (const active of [false, true]) test(`automatic reads stay inside 60 request
   }
   assert.ok(left >= 0 && calls.length > 30, `${calls.length} requests`);
   assert.equal(waits[0] === 30e3, active);
-  assert.ok(Math.max(...waits) < 240e3, `longest pause ${Math.max(...waits)}`);
+  assert.ok(Math.max(...waits) < 270e3, // here something changes at every read; five minutes count as old
+ `longest pause ${Math.max(...waits)}`);
 });
 
 test("a request without an HTTP reply is traced to its cause", async () => {
@@ -526,7 +528,7 @@ test("retry-after, backoff and recovery", async () => {
 // Requests that are already settled (#113). The case is PR #110: merged, then still asked for.
 /** GitHub with one PR that changes at `at`. No comment changes with it, as in a real merge. */
 function github(change = {}, direct = change) {
-  const state = { at: Infinity, fail: null };
+  const state = { at: Infinity, fail: null, runs: [] };
   const s = server(url => {
     if (state.fail) return state.fail;
     const d = demo(NOW), later = s.clock.now >= state.at;
@@ -541,6 +543,7 @@ function github(change = {}, direct = change) {
       Object.assign(check, direct, { updated_at });
     }
     if (/\/pulls\/909$/.test(url)) return { items: check };
+    if (/\/check-runs\?/.test(url)) return { items: { check_runs: state.runs } };
     const since = new URL(url).searchParams.get("since");
     return { items: (url.includes("/comments") ? d.comments : d.issues).filter(x => !since || x.updated_at >= since) };
   });
@@ -573,7 +576,9 @@ test("the direct answer wins over a list that is behind", async () => {
 test("a conflict, a failed check, a draft and a closed PR are not the user's decision", async () => {
   for (const [change, label] of [
     [{ mergeable: false, mergeable_state: "dirty" }, "PR 충돌 · AI 수정 필요"],
-    [{ mergeable: true, mergeable_state: "unstable" }, "PR 검사 미통과 · AI 확인 필요"],
+    [{ mergeable: true, mergeable_state: "unstable" }, "PR 검사 실패 · AI 수정 필요"],
+    [{ mergeable: true, mergeable_state: "behind" }, "PR이 main보다 뒤처짐 · AI 갱신 필요"],
+    [{ mergeable: true, mergeable_state: "blocked" }, "PR이 보호 규칙에 막힘 · AI 확인 필요"],
     [{ draft: true, mergeable: true, mergeable_state: "draft" }, "PR 초안 · AI 작업 필요"],
     [{ state: "closed", merged_at: null }, "PR이 병합 없이 닫힘"]]) {
     const { feed, state, show } = github(change);
@@ -583,11 +588,44 @@ test("a conflict, a failed check, a draft and a closed PR are not the user's dec
     assert.equal(show().ask, null);
     assert.notEqual(show().next.who, "사용자");
   }
-  const { feed, state, show } = github({ mergeable: null, mergeable_state: "unknown" });
-  state.at = NOW - 60e3;
-  await feed.read();
-  assert.match(show().ask.cause, /확인하지 못함/); // GitHub is still working it out
   assert.equal(readCheck({ message: "x" }), null);
+});
+
+// PR #99 (#126): reported as free of conflicts at 21:04, then PR #122 was merged into main at 21:23.
+test("after another merge a PR is unconfirmed, then a conflict, and never the user's decision", async () => {
+  const change = { mergeable: null, mergeable_state: "unknown" };
+  const { feed, clock, state, show } = github(change);
+  await feed.read();
+  assert.equal(show().status.tab, "decide");
+  state.at = clock.now += 1e3;
+  await feed.read();
+  assert.equal(show().status.label, "PR 병합 가능 여부 미확인");
+  assert.equal(show().status.tone, "wait");
+  assert.equal(show().ask, null);
+  Object.assign(feed, { remaining: 50, resetAt: clock.now + 1200e3 });
+  assert.equal(feed.wait(), 30e3); // asked again soon, although nothing is running
+  Object.assign(change, { mergeable: false, mergeable_state: "dirty" }); // no new updated_at, as on GitHub
+  clock.now += 30e3;
+  await feed.read();
+  assert.equal(show().status.label, "PR 충돌 · AI 수정 필요");
+  assert.equal(show().next.who, "GPT");
+  Object.assign(change, { mergeable: true, mergeable_state: "clean" });
+  await feed.read({ check: 909 });
+  assert.equal(show().status.label, "내 조치 필요 · 병합 결정");
+});
+
+test("checks that are still running are not failed checks", async () => {
+  const { feed, clock, state, show } = github({ mergeable: true, mergeable_state: "unstable", head: { sha: "a".repeat(40) } });
+  state.at = NOW - 60e3;
+  state.runs = [{ status: "completed", conclusion: "success" }, { status: "in_progress", conclusion: null }];
+  await feed.read();
+  assert.equal(show().status.label, "PR 검사 대기 중");
+  assert.equal(show().ask, null);
+  assert.equal(show().next.who, null);
+  state.runs = [{ status: "completed", conclusion: "failure" }, { status: "in_progress", conclusion: null }];
+  clock.now += 30e3;
+  await feed.read();
+  assert.equal(show().status.label, "PR 검사 실패 · AI 수정 필요");
 });
 
 test("a failed read keeps no request alive, and recovery brings a real one back", async () => {
@@ -606,6 +644,218 @@ test("a failed read keeps no request alive, and recovery brings a real one back"
   state.fail = null;
   await feed.read();
   assert.equal(show().status.label, "검증 완료 · 병합됨");
+});
+
+// The hourly limit (#127). The case: 60 requests gone within seven minutes, then HTTP 403 for 54 minutes.
+/**
+ * GitHub without a token: 60 requests an hour for one address. `size`: how many older comments exist.
+ * Every window is a new Feed; windows of one device share `store`.
+ */
+function limited({ size = 0, quota = 60 } = {}) {
+  const w = { now: NOW, used: 0, reset: NOW + 3600e3, log: [], refused: 0, touch: null, merged: null, mergeable: true };
+  const old = Array.from({ length: size }, (_, i) => ({ id: i + 1, user: { login: "someone" }, body: "",
+    issue_url: "x/issues/1", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z" }));
+  const base = demo(NOW);
+  for (const x of [...base.issues, ...base.comments, ...base.pulls]) x.updated_at = "2026-12-25T05:00:00Z";
+  w.fetch = async address => {
+    if (w.now >= w.reset) { w.used = 0; w.reset = w.now + 3600e3; }
+    const status = address.endsWith("/rate_limit");
+    if (status) return new Response(JSON.stringify({ resources: { core: { limit: quota,
+      remaining: Math.max(0, quota - w.used), reset: w.reset / 1000 } } }));
+    const headers = () => ({ "x-ratelimit-limit": String(quota), "x-ratelimit-reset": String(w.reset / 1000),
+      "x-ratelimit-remaining": String(Math.max(0, quota - w.used)) });
+    if (w.used >= quota) { w.refused += 1; return new Response('{"message":"API rate limit exceeded for 192.0.2.1."}', { status: 403, headers: headers() }); }
+    w.used += 1;
+    const url = new URL(address), pull = /\/pulls\/(\d+)$/.exec(url.pathname), since = url.searchParams.get("since");
+    w.log.push(pull ? "pull" : url.pathname.endsWith("/comments") ? "comments" : "issues");
+    if (pull) return new Response(JSON.stringify({ ...base.pulls.find(p => p.number === +pull[1]),
+      ...(w.mergeable ? {} : { mergeable: null, mergeable_state: "unknown" }) }), { headers: headers() });
+    let all = w.log.at(-1) === "comments" ? [...base.comments, ...old] : base.issues;
+    if (w.touch) { // a heartbeat: the edited comment moves its issue too
+      const updated_at = new Date(w.touch).toISOString();
+      base.comments[0].updated_at = base.issues.find(i => base.comments[0].issue_url.endsWith(`/${i.number}`)).updated_at = updated_at;
+    }
+    all = all.filter(x => !since || Date.parse(x.updated_at) >= Date.parse(since));
+    const n = +url.searchParams.get("page"), more = all.length > n * 100;
+    return new Response(JSON.stringify(all.slice(n * 100 - 100, n * 100)),
+      { headers: { ...headers(), ...(more ? { link: '<x>; rel="next"' } : {}) } });
+  };
+  w.store = () => { const kept = new Map(); return { getItem: k => kept.get(k) ?? null,
+    setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k), kept }; };
+  const waiting = new Map(); // navigator.locks for windows that share a store
+  w.open = store => {
+    const locks = { request: (_, __, job) => {
+      const turn = (waiting.get(store) || Promise.resolve()).then(job);
+      waiting.set(store, turn.catch(() => {}));
+      return turn;
+    } };
+    const feed = new Feed({ fetch: w.fetch, now: () => w.now }), share = new Share({ storage: store, locks });
+    feed.adopt(share.load());
+    return { feed, read: options => readOnce(feed, share, options) };
+  };
+  return w;
+}
+
+test("opening the app again and again does not use up the limit", async () => {
+  const w = limited({ size: 340 }), store = w.store();
+  await w.open(store).read({ gap: 15e3 });
+  assert.equal(w.used, 6); // four pages of comments, the issues, one PR
+  for (let i = 0; i < 12; i++) { // used to be 6 requests each: 78 in all, refused after nine
+    w.now += 30e3;
+    const page = w.open(store);
+    assert.ok(page.feed.issues.length > 0, "the last records are on the screen before the read");
+    await page.read({ gap: 15e3 });
+    assert.equal(page.feed.error, null);
+  }
+  assert.deepEqual([w.used, w.refused], [18, 0]);
+  const page = w.open(store);
+  while (w.now < NOW + 3600e3) { w.now += page.feed.wait(true); await page.read(); }
+  assert.equal(w.refused, 0);
+});
+
+test("a busy hour with several windows, growing pages and a user who acts stays inside the limit", async () => {
+  const w = limited({ size: 480 }), store = w.store(), windows = [w.open(store), w.open(store), w.open(store)];
+  const next = windows.map(() => NOW), late = [];
+  await Promise.all(windows.map(p => p.read({ gap: 15e3 })));
+  assert.equal(w.used, 7); // one read for all three
+  windows.forEach((p, i) => { next[i] = w.now + p.feed.wait(true); });
+  for (let step = 0; w.now < NOW + 2 * 3600e3; step++) {
+    const i = next.indexOf(Math.min(...next));
+    w.now = Math.max(w.now, next[i]);
+    if (step % 2) w.touch = w.now - 1e3;
+    late.push(w.now - windows[i].feed.readAt);
+    await windows[i].read({ gap: 15e3 });
+    if (step % 25 === 24) await windows[i].read({ check: 909 });
+    for (const [n, p] of windows.entries()) { // the storage event
+      p.feed.adopt(JSON.parse(store.getItem("nexus-feed")));
+      next[n] = w.now + p.feed.wait(true);
+    }
+    assert.equal(windows[i].feed.error, null);
+  }
+  assert.equal(w.refused, 0);
+  assert.ok(Math.max(...late) < 300e3, `oldest shown record ${Math.max(...late)}`);
+});
+
+test("nothing is sent once the limit is used up, not even after a restart, and it resumes by itself", async () => {
+  const w = limited(), store = w.store(), page = w.open(store);
+  await page.read();
+  w.used = 60; // others on the same address
+  w.now += 30e3;
+  await page.read();
+  assert.deepEqual([page.feed.error.kind, page.feed.error.until, w.refused], ["limit", w.reset, 1]);
+  const again = w.open(store);
+  assert.equal(again.feed.error.kind, "limit");
+  assert.equal(await again.read({ check: 909 }), false);
+  await page.feed.read(); // even a direct read stops before it is sent
+  assert.equal(page.feed.error.kind, "saving");
+  assert.equal(w.refused, 1);
+  w.now += again.feed.wait();
+  assert.ok(w.now > w.reset);
+  assert.equal(await again.read(), true);
+  assert.equal(again.feed.error, null);
+});
+
+test("use by others on the same address is noticed and slows this app down", async () => {
+  const w = limited(), page = w.open(w.store());
+  await page.read();
+  const before = page.feed.wait();
+  w.now += 60e3;
+  w.used += 35;
+  await page.read();
+  assert.equal(page.feed.others, 35);
+  assert.ok(page.feed.wait(true) > before);
+});
+
+test("another network with its own limit is recognised without spending a request", async () => {
+  const w = limited(), page = w.open(w.store());
+  await page.read();
+  w.used = 60; w.now += 30e3;
+  await page.read();
+  assert.equal(await page.feed.recheck(), false); // same network
+  w.used = 0;
+  assert.equal(await page.feed.recheck(), false); // not asked again within a minute
+  w.now += 61e3;
+  assert.equal(await page.feed.recheck(), true);
+  assert.deepEqual([page.feed.error, page.feed.remaining, w.used], [null, 60, 0]);
+});
+
+test("a full limit, too many requests at once and a refusal are told apart", async () => {
+  for (const [status, body, headers, kind, wait] of [
+    [403, "API rate limit exceeded", { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset(1200e3) }, "limit", 1200e3],
+    [429, "", { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset(1200e3) }, "limit", 1200e3],
+    [403, "You have exceeded a secondary rate limit", { "x-ratelimit-remaining": "40", "x-ratelimit-reset": reset(1200e3) }, "slow", 60e3],
+    [429, "", { "x-ratelimit-remaining": "40", "x-ratelimit-reset": reset(1200e3), "retry-after": "90" }, "slow", 90e3],
+    [403, "Resource not accessible", { "x-ratelimit-remaining": "40", "x-ratelimit-reset": reset(1200e3) }, "denied", 60e3]]) {
+    const { feed } = server(() => ({ status, body, headers }));
+    assert.equal((await feed.read()).kind, kind);
+    assert.ok(feed.wait() >= wait && feed.wait() <= wait + 1e3, `${kind} ${feed.wait()}`);
+    assert.equal(Boolean(feed.error.until), kind !== "denied");
+    assert.ok(!JSON.stringify(feed.pack()).includes(body || "none"));
+  }
+  const { feed } = server(() => ({ status: 429 })); // longer each time while it goes on
+  const waits = [];
+  for (let i = 0; i < 7; i++) { await feed.read(); waits.push(feed.wait() / 60e3 | 0); }
+  assert.deepEqual(waits, [1, 2, 4, 8, 16, 30, 30]);
+});
+
+test("comments are read only when an issue or PR moved, and once more after that", async () => {
+  const w = limited(), page = w.open(w.store()), step = async () => {
+    w.log.length = 0; w.now += 30e3; await page.read(); return w.log.join(" "); };
+  await page.read();
+  assert.equal(await step(), "issues");
+  w.touch = w.now;
+  assert.equal(await step(), "issues comments");
+  assert.equal(await step(), "issues comments");
+  assert.equal(await step(), "issues");
+});
+
+test("a PR that GitHub is still working out does not cost a request at every read", async () => {
+  const w = limited(), page = w.open(w.store());
+  w.mergeable = false;
+  await page.read();
+  for (let i = 0; i < 8; i++) { w.now += 30e3; await page.read(); }
+  assert.equal(w.log.filter(k => k === "pull").length, 4); // three in a row, then every two minutes
+  // Too little left for a check: the card says that conflicts were not checked.
+  const low = limited({ quota: 8 }), poor = low.open(low.store());
+  await poor.read();
+  assert.equal(low.log.join(" "), "comments issues");
+  const shownCard = build(poor.feed.issues, poor.feed.comments.values(), NOW, { checks: poor.feed.checks }).cards.find(c => c.number === 908);
+  assert.match(shownCard.ask.cause, /확인하지 못함/);
+});
+
+test("what is kept on the device shows the same screen and holds no texts", async () => {
+  const w = limited(), store = w.store(), page = w.open(store);
+  await page.read();
+  page.feed.issues.push({ number: 950, title: "#900 후속 숨길 제목", body: "요청: 숨길 요청\n구분: 개인\n숨길 본문", state: "open",
+    user: { login: "hansom81-art" }, created_at: "2026-12-25T04:00:00Z", updated_at: "2026-12-25T05:00:00Z" });
+  page.feed.comments.set(1, { id: 1, issue: 950, url: "u", state: "blocked", created: NOW - 9e5, beat: NOW - 9e5, attempt: 1,
+    needs: "결정", action: "숨길 조치", reason: "숨길 이유", history: [{ at: NOW - 9e5, event: "숨길 단계: 종료 코드 1, 4초, 1회차" }] });
+  const kept = JSON.stringify(page.feed.pack());
+  assert.ok(!/숨길|token|@/.test(kept));
+  const other = new Feed({ now: () => w.now });
+  assert.equal(other.adopt(JSON.parse(kept)), true);
+  const labels = f => build(f.issues, f.comments.values(), NOW, { checks: f.checks }).cards.map(c =>
+    [c.number, c.status, c.flow, c.next, c.steps.length, c.stages, c.ask?.pull, c.number === 950 || c.title]);
+  assert.deepEqual(JSON.parse(JSON.stringify(labels(other))), JSON.parse(JSON.stringify(labels(page.feed))));
+  for (const body of ["#4의 후속 지시 C-12", "내용\r\n후속: #3\r\n구분: 개발", "그냥 글"]) {
+    const raw = { number: 9, title: "t", body, state: "open", created_at: "2026-12-25T00:00:00Z" };
+    assert.deepEqual(readIssue(slim(raw)), readIssue(raw));
+  }
+  // Too old, from another version, from a wrong clock, or not readable: read from the start instead.
+  const fresh = () => new Feed({ now: () => w.now }), pack = JSON.parse(kept);
+  for (const bad of [null, { ...pack, schema: 0 }, { ...pack, at: w.now + 9e6 },
+    { ...pack, data: { ...pack.data, readAt: w.now - 25 * 3600e3 } }]) assert.equal(fresh().adopt(bad), false);
+  assert.equal(new Share({ storage: { getItem: () => "{" } }).load(), null);
+  assert.equal(new Share().load(), null);
+});
+
+test("a device that refuses to store anything, or a window that hangs, still reads", async () => {
+  const full = { getItem: () => null, setItem: () => { throw new Error("full"); }, removeItem: () => {} };
+  const w = limited(), page = w.open(full);
+  assert.equal(await page.read(), true);
+  assert.equal(page.feed.error, null);
+  const stuck = new Share({ locks: { request: async () => { throw new DOMException("", "TimeoutError"); } } });
+  assert.equal(await stuck.alone(async () => "ran"), "ran");
 });
 
 test("a merge does not hide what is still open", () => {

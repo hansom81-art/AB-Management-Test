@@ -123,16 +123,30 @@ export function readIssue(raw) {
 const stateOf = (raw, merged) => merged ? "merged" : raw.state === "open" ? "open" : "closed";
 const readPull = raw => ({
   number: raw.number, title: raw.title || "", created: time(raw.created_at), updated: time(raw.updated_at),
-  state: stateOf(raw, raw.pull_request.merged_at), hold: "unknown",
+  state: stateOf(raw, raw.pull_request.merged_at), hold: "unchecked",
 });
 
-/** One PR as GitHub itself reports it. `hold`: why it is not yet the user's turn, or "unknown". */
-export function readCheck(raw) {
+const FAILED = ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"];
+
+/**
+ * One PR as GitHub itself reports it. `hold`: why it is not yet the user's turn, or null.
+ * `runs`: its check runs, needed because GitHub calls waiting and failed checks both "unstable".
+ */
+export function readCheck(raw, runs = null) {
   if (!Number.isInteger(raw?.number) || !["open", "closed"].includes(raw.state)) return null;
   const hold = raw.mergeable === false || raw.mergeable_state === "dirty" ? "conflict"
-    : raw.draft ? "draft" : raw.mergeable_state === "unstable" ? "checks"
-      : raw.mergeable === true ? null : "unknown"; // GitHub is still working it out
+    : raw.draft ? "draft"
+      : raw.mergeable !== true ? "unknown" // GitHub is still working it out, which is not a conflict
+        : ["unstable", "blocked"].includes(raw.mergeable_state) ? checksOf(runs) ?? (raw.mergeable_state === "blocked" ? "rule" : "checks")
+          : raw.mergeable_state === "behind" ? "behind" : null;
   return { number: raw.number, state: stateOf(raw, raw.merged_at), hold, updated: time(raw.updated_at) };
+}
+
+/** "checks" when one failed, "pending" when the rest are not finished, null when the runs explain nothing. */
+function checksOf(runs) {
+  if (!Array.isArray(runs)) return null;
+  return runs.some(r => FAILED.includes(r?.conclusion)) ? "checks"
+    : runs.some(r => r?.status !== "completed") ? "pending" : null;
 }
 
 /** The list and the direct answer can be from different moments: a merge is final, else the newer one counts. */
@@ -162,7 +176,12 @@ function mailOf(q, rec, now) {
 
 const quiet = (rec, now) => rec.history.length > 0 && now - rec.history.at(-1).at > LIMIT.quiet;
 
-const HOLD = { conflict: "PR 충돌 · AI 수정 필요", checks: "PR 검사 미통과 · AI 확인 필요", draft: "PR 초안 · AI 작업 필요" };
+const HOLD = { conflict: "PR 충돌 · AI 수정 필요", checks: "PR 검사 실패 · AI 수정 필요", draft: "PR 초안 · AI 작업 필요",
+  behind: "PR이 main보다 뒤처짐 · AI 갱신 필요", rule: "PR이 보호 규칙에 막힘 · AI 확인 필요",
+  pending: "PR 검사 대기 중", unknown: "PR 병합 가능 여부 미확인" };
+/** These end by themselves, so they are read again soon and nobody is asked for anything. */
+export const PASSING = ["pending", "unknown"];
+const heldAs = hold => PASSING.includes(hold) ? "wait" : "bad";
 
 /** A merge ends the request to merge. It does not end another request or a question to GPT. */
 const unfinished = (rec, mail) => rec.state === "blocked"
@@ -179,7 +198,7 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
   // Only an open PR that GitHub would merge now is a decision. The rest is work for the AIs,
   // unless the work is already concluded: then nobody has to repair the PR, only close it.
   const held = pull?.state === "open" && HOLD[pull.hold] && !verdict
-    ? heir ? passed() : as("trouble", "bad", HOLD[pull.hold]) : null;
+    ? heir ? passed() : as("trouble", heldAs(pull.hold), HOLD[pull.hold]) : null;
   if (!rec) {
     if (held) return held;
     if (pull?.state === "open") return as("decide", "ask", "내 조치 필요 · 병합 결정 (실행 기록 없음)");
@@ -251,6 +270,8 @@ function nextOf(status, rec, pull, child, mail, warned, evidence) {
       return as("자동 감시가 실패로 정리하고 GPT에게 넘깁니다. 할 일은 없습니다.", "issue", "자동 감시");
     }
     if (pull?.state === "open" && HOLD[pull.hold]) {
+      if (PASSING.includes(pull.hold)) return as(pull.hold === "pending" ? "GitHub 검사가 끝나면 자동으로 다시 확인합니다. 할 일은 없습니다."
+        : "GitHub가 충돌 여부를 아직 계산 중입니다. 자동으로 다시 확인합니다. 할 일은 없습니다.", "pull");
       return as("AI가 PR을 먼저 고쳐야 합니다. 아직 병합을 정할 단계가 아닙니다.", "pull", "GPT");
     }
     return rec?.pr && !pull && rec.state !== "failed" ? as("PR을 열어 상태를 확인하세요.", "pull", "사용자")
@@ -374,7 +395,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       p.state === "open" && !claimed.has(p.number) && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
     if (left) {
       pull = left;
-      status = HOLD[left.hold] ? { tab: "trouble", tone: "bad", label: `남은 ${HOLD[left.hold]}` }
+      status = HOLD[left.hold] ? { tab: "trouble", tone: heldAs(left.hold), label: `남은 ${HOLD[left.hold]}` }
         : { tab: "decide", tone: "ask", label: "내 조치 필요 · 남은 PR 병합 결정" };
     }
     judged.set(issue.number, { issue, rec, status, heir: /^후속 #/.test(status.label) ? heir : null });
@@ -382,7 +403,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       : verdict?.evidence ? { url: verdict.evidence, tested: false } : null;
     const hidden = !["시험", "개발"].includes(issue.scope);
     const last = rec?.history.at(-1), warnings = warningsOf(rec, status, now);
-    const next = nextOf(status, rec, pull, child, mail, warnings.length > 0, evidence);
+    const next = nextOf(status, hidden && rec?.action ? { ...rec, action: "이슈에서 할 일 확인하기" } : rec, pull, child, mail, warnings.length > 0, evidence);
     const lastStep = last ? { at: last.at, ...describe(last.event, hidden) } : null;
     const moved = new Set([...issues.values()].filter(i => i.parent === issue.number).flatMap(i => i.refs));
     const facts = { issue, rec, all, moved, status, warnings, next, hidden, now,

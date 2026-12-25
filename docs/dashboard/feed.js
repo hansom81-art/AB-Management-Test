@@ -1,18 +1,25 @@
 // Reads the public GitHub REST API without a token and decides when to ask again.
-import { decisions, readCheck, REPO, readComment } from "./model.js";
+import { mask } from "./help.js";
+import { decisions, PASSING, readCheck, readIssue, REPO, readComment } from "./model.js";
 
 const API = `https://api.github.com/repos/${REPO}`;
 const MAX_PAGES = 5;
 const EVERY = 60e3;          // shortest pause while nothing is running
 const FAST = 30e3;           // pause while work is running, until SPARE requests are left
-const SPARE = 30;            // half of the hourly limit, spread over the rest of the hour
+const SPARE = 30;            // from here on, the rest is spread over the remaining time
+const RESERVE = 6;           // kept back for what the user does: refresh, open, copy
 const MAX_WAIT = 30 * 60e3;
 const QUICK = 15e3;          // first retry when the request did not get through
 const MAX_QUICK = 5 * 60e3;
 const PROBE = "https://api.github.com/rate_limit"; // does not use up the hourly limit
 export const UNREACHED = ["offline", "network", "timeout"];
-const COST = 2;              // requests per automatic read: changed comments, changed issues and PRs
-const FULL_EVERY = 30 * 60e3; // notices deleted comments
+export const SPENT = ["limit", "saving"]; // the hourly limit is used up
+const FULL_EVERY = 3 * 3600e3; // notices deleted comments; costs a request per 100 records
+const CHECK_EVERY = 30 * 60e3;
+const UNSURE = 3;            // reads in a row that ask again about a state that ends by itself
+const LATER = 2 * 60e3;      // after that, because each question costs one or two requests
+const KEEP = 24 * 3600e3;    // older saved records are read again from the start
+const SCHEMA = 1;            // of pack(); another number is not read
 const OVERLAP = 2 * 60e3;    // a merge may appear in the list later than a newer change
 const RECHECK = 5 * 60e3;    // a conflict or a failed check can end without a change to the PR
 
@@ -24,7 +31,24 @@ export class Feed {
   constructor({ fetch, now = Date.now, online = () => true }) {
     Object.assign(this, { fetch, now, online, issues: [], comments: new Map(), checks: new Map(), since: null,
       truncated: false, readAt: null, fullAt: 0, failures: 0, error: null,
-      remaining: null, resetAt: null, limit: null, status: null });
+      remaining: null, resetAt: null, limit: null, status: null,
+      at: 0, spent: 0, cost: 2, fullCost: 2, others: 0, again: false, probedAt: 0 });
+  }
+
+  /** Requests left in the current hour, or null when unknown. */
+  left() { return this.remaining !== null && this.resetAt > this.now() ? this.remaining : null; }
+
+  /** Notes what GitHub says about the limit. Whatever this app did not use, others on the same address did. */
+  meter(head) {
+    const number = name => head(name) === null || head(name) === "" ? null : Number(head(name));
+    const before = this.left(), resetAt = number("x-ratelimit-reset") && number("x-ratelimit-reset") * 1000;
+    this.remaining = number("x-ratelimit-remaining");
+    this.limit = number("x-ratelimit-limit");
+    // The same hour can be reported a few seconds apart.
+    if (before === null || Math.abs(resetAt - this.resetAt) > 60e3) this.others = 0;
+    else if (this.remaining !== null) this.others += Math.max(0, before - 1 - this.remaining);
+    this.resetAt = resetAt;
+    return number;
   }
 
   /** null when the browser gives no reason, which it also does for a CORS refusal. */
@@ -40,7 +64,10 @@ export class Feed {
 
   async page(url) {
     const options = { cache: "no-cache", headers: { Accept: "application/vnd.github+json" } };
+    // GitHub asks clients to stop, not to keep trying, once nothing is left.
+    if (this.left() === 0) throw new FeedError("saving", this.resetAt);
     this.status = null;
+    this.spent += 1;
     let reply = await this.ask(url, options);
     if (!reply) {
       // An opaque reply proves the server is reachable, so only then can CORS be the cause.
@@ -50,14 +77,14 @@ export class Feed {
     }
     this.status = reply.status;
     const head = name => reply.headers.get(name);
-    const number = name => head(name) === null || head(name) === "" ? null : Number(head(name));
-    this.remaining = number("x-ratelimit-remaining");
-    this.limit = number("x-ratelimit-limit");
-    this.resetAt = number("x-ratelimit-reset") && number("x-ratelimit-reset") * 1000;
+    const number = this.meter(head);
     if (reply.status === 403 || reply.status === 429) {
-      const after = number("retry-after");
-      throw new FeedError("limit", after ? this.now() + after * 1000
-        : this.remaining === 0 ? this.resetAt : null);
+      const after = number("retry-after"), until = after ? this.now() + after * 1000 : null;
+      // Its text can contain the user's address, so it is only compared, never shown or kept.
+      const words = await reply.text().catch(() => "");
+      if (this.remaining === 0) throw new FeedError("limit", Math.max(until, this.resetAt) || null);
+      if (after || reply.status === 429 || /rate limit|abuse/i.test(words)) throw new FeedError("slow", until);
+      throw new FeedError("denied");
     }
     if (!reply.ok) throw new FeedError("http");
     let data;
@@ -81,15 +108,26 @@ export class Feed {
     const pulls = new Map(this.issues.filter(i => i.pull_request).map(i => [i.number, i]));
     // Any merge into main can create or remove a conflict in the others.
     const merged = [...pulls.values()].map(p => p.pull_request.merged_at || "").sort().at(-1);
-    for (const number of decisions(this.issues, this.comments.values(), this.now())) {
+    const asked = decisions(this.issues, this.comments.values(), this.now());
+    for (const number of this.checks.keys()) if (!asked.includes(number)) this.checks.delete(number);
+    for (const number of asked) {
       const key = `${pulls.get(number).updated_at} ${merged}`, old = this.checks.get(number);
-      const age = old ? this.now() - old.at : Infinity;
-      if (force !== number && old?.key === key && age < (old.hold ? RECHECK : FULL_EVERY)
-        && old.hold !== "unknown") continue;
+      const age = old ? this.now() - old.at : Infinity, same = old?.key === key;
+      const enough = PASSING.includes(old?.hold) ? (old.tries < UNSURE ? 0 : LATER) : old?.hold ? RECHECK : CHECK_EVERY;
+      if (force !== number && same && age < enough) continue;
+      if (this.left() !== null && this.left() <= (force === number ? 0 : RESERVE)) {
+        if (!same) this.checks.delete(number); // shown as "not checked" instead of an old answer
+        continue;
+      }
       const { data } = await this.page(`${API}/pulls/${number}`);
-      const check = readCheck(data);
+      // Only these two states need the runs: the hourly limit is small.
+      const runs = data?.mergeable === true && ["unstable", "blocked"].includes(data.mergeable_state)
+        && /^[0-9a-f]{40}$/.test(data.head?.sha)
+        ? (await this.page(`${API}/commits/${data.head.sha}/check-runs?per_page=100`)).data?.check_runs : null;
+      const check = readCheck(data, runs);
       if (check?.number !== number) throw new FeedError("data");
-      this.checks.set(number, { ...check, key, at: this.now() });
+      this.checks.set(number, { ...check, key, at: this.now(),
+        tries: PASSING.includes(check.hold) ? (same ? old.tries || 0 : 0) + 1 : 0 });
     }
   }
 
@@ -98,36 +136,113 @@ export class Feed {
    * `check`: a PR to ask about again even if it was just checked.
    */
   async read({ check = null } = {}) {
+    this.spent = 0;
+    this.at = this.now();
     try {
-      const full = !this.since || this.now() - this.fullAt > FULL_EVERY;
-      const began = this.now();
-      const notes = await this.pages(`issues/comments?sort=updated&direction=desc${
-        full ? "" : `&since=${encodeURIComponent(this.since)}`}`);
-      // After the comments, so a PR is never older than the record that names it. A merge changes no
-      // comment: reading this list less often left finished requests on the screen (#113).
-      const seen = this.issues.map(i => i.updated_at || "").sort().at(-1);
-      const issues = await this.pages(full || !seen ? "issues?state=all&sort=created&direction=desc"
-        : `issues?state=all&sort=updated&direction=desc&since=${
-          encodeURIComponent(new Date(Date.parse(seen) - OVERLAP).toISOString())}`);
-      if (full) { this.comments = new Map(); this.fullAt = began; this.truncated = notes.cut; }
-      for (const raw of notes.all) {
-        const rec = readComment(raw);
-        if (rec) this.comments.set(raw.id, rec); else this.comments.delete(raw.id);
-        if (!this.since || raw.updated_at > this.since) this.since = raw.updated_at;
-      }
-      // Too many changes for one catch-up: start over next time instead of missing some.
-      if (!full && notes.cut) this.since = null;
-      const changed = new Set(issues.all.map(i => i.number));
-      this.issues = full || !seen ? issues.all
-        : [...issues.all, ...this.issues.filter(i => !changed.has(i.number))];
-      this.truncated ||= issues.cut;
+      const due = !this.since || !this.issues.length || this.now() - this.fullAt > FULL_EVERY;
+      // With something to show, a full read waits until it fits into the limit.
+      const full = due && !(this.since && this.issues.length && this.left() !== null
+        && this.left() < this.fullCost + RESERVE);
+      if (full) await this.readAll(); else await this.readChanges();
       await this.checkPulls(check);
+      if (full) this.fullCost = this.spent; else this.cost = (this.cost + this.spent) / 2;
       Object.assign(this, { readAt: this.now(), failures: 0, error: null });
     } catch (err) {
       this.failures += 1;
       this.error = err instanceof FeedError ? err : new FeedError("data");
+      if (["limit", "slow"].includes(this.error.kind)) {
+        this.error.until ??= this.now() + Math.min(EVERY * 2 ** (this.failures - 1), MAX_WAIT);
+      }
     }
     return this.error;
+  }
+
+  async readAll() {
+    const began = this.now();
+    // After the comments, so a PR is never older than the record that names it.
+    const notes = await this.pages("issues/comments?sort=updated&direction=desc");
+    const issues = await this.pages("issues?state=all&sort=created&direction=desc");
+    if (!notes.cut) this.comments = new Map(); // else what is already known is more than a new read can bring
+    this.since = null;
+    this.note(notes.all);
+    this.merge(issues.all, issues.cut);
+    Object.assign(this, { fullAt: began, truncated: notes.cut || issues.cut, again: false });
+  }
+
+  /**
+   * One request when nothing happened. A new or edited comment moves `updated_at` of its issue or PR, so this
+   * list also tells whether the comments need a look. A merge changes no comment, so it is read every time (#113).
+   */
+  async readChanges() {
+    const known = new Map(this.issues.map(i => [i.number, i.updated_at]));
+    const seen = [...known.values()].map(at => at || "").sort().at(-1);
+    const issues = await this.pages(`issues?state=all&sort=updated&direction=desc${seen
+      ? `&since=${encodeURIComponent(new Date(Date.parse(seen) - OVERLAP).toISOString())}` : ""}`);
+    const changed = issues.all.some(i => !i.updated_at || known.get(i.number) !== i.updated_at);
+    if (changed || this.again) {
+      const notes = await this.pages(
+        `issues/comments?sort=updated&direction=desc&since=${encodeURIComponent(this.since)}`);
+      this.note(notes.all);
+      if (notes.cut) this.fullAt = 0; // too many changes for one catch-up: start over next time
+    }
+    this.again = changed; // once more, in case the comment list was behind
+    this.merge(issues.all, true);
+    if (issues.cut) this.fullAt = 0;
+  }
+
+  note(all) {
+    for (const raw of all) {
+      const rec = readComment(raw);
+      if (rec) this.comments.set(raw.id, rec); else this.comments.delete(raw.id);
+      if (!this.since || raw.updated_at > this.since) this.since = raw.updated_at;
+    }
+  }
+
+  merge(all, keep) {
+    const fresh = new Set(all.map(i => i.number));
+    this.issues = keep ? [...all, ...this.issues.filter(i => !fresh.has(i.number))] : all;
+  }
+
+  /**
+   * After coming back or changing networks the limit can be another one. This address reports it
+   * without using it up. True: reading makes sense again.
+   */
+  async recheck() {
+    if (!SPENT.includes(this.error?.kind) || this.now() - this.probedAt < EVERY) return false;
+    this.probedAt = this.now();
+    try {
+      const reply = await this.ask(PROBE, { cache: "no-store" });
+      const core = reply?.ok ? (await reply.json())?.resources?.core : null;
+      if (!(core?.remaining > RESERVE) || !(core.reset > 0)) return false;
+      Object.assign(this, { remaining: core.remaining, limit: core.limit, resetAt: core.reset * 1000, others: 0,
+        error: null });
+      return true;
+    } catch { return false; }
+  }
+
+  /** What another window or the next start needs: only fields that the screen uses, without issue texts. */
+  pack() {
+    const same = ["fullAt", "failures", "remaining", "resetAt", "limit", "status", "at", "cost", "fullCost", "others", "probedAt"];
+    const out = { schema: SCHEMA, error: this.error && { kind: this.error.kind, until: this.error.until } };
+    for (const name of same) out[name] = this[name];
+    if (!this.readAt) return out;
+    const secret = new Set(this.issues.filter(i => !shown(i)).map(i => i.number));
+    return { ...out, data: { readAt: this.readAt, since: this.since, truncated: this.truncated, again: this.again,
+      issues: this.issues.map(slim), comments: [...this.comments].map(([id, rec]) => [id, trim(rec, secret.has(rec.issue))]),
+      checks: [...this.checks] } };
+  }
+
+  /** Takes over newer results from pack(). True: something changed. */
+  adopt(from) {
+    if (from?.schema !== SCHEMA || !(from.at > this.at) || from.at > this.now()) return false;
+    const { schema, data, error, ...rest } = from;
+    if (data) {
+      if (this.now() - data.readAt > KEEP) return false;
+      Object.assign(this, data, { comments: new Map(data.comments), checks: new Map(data.checks) });
+    } else if (this.readAt) return false; // the other window knows less
+    else rest.fullAt = 0;
+    Object.assign(this, rest, { error: error ? new FeedError(error.kind, error.until) : null });
+    return true;
   }
 
   /** Milliseconds until the next automatic read. `active`: some work is running. */
@@ -140,8 +255,47 @@ export class Feed {
       return Math.max(backoff, this.error.until ? this.error.until - now + 1000 : 0);
     }
     if (this.remaining === null || !reset) return EVERY;
-    if (active && this.remaining > SPARE) return FAST;
-    if (this.remaining < 3) return Math.max(EVERY, reset);
-    return Math.max(EVERY, Math.ceil(reset / (this.remaining / COST)));
+    // A full read that falls into this hour is paid from the same limit.
+    const cost = Math.max(1, this.cost), due = this.fullAt + FULL_EVERY < this.resetAt ? this.fullCost : 0;
+    // Less is kept back as the hour ends, because unused requests are lost then.
+    let left = this.remaining - Math.min(RESERVE, Math.ceil(reset / 600e3));
+    if (left - due >= cost) left -= due; // else read() puts the full read off as well
+    const soon = active || [...this.checks.values()].some(c => PASSING.includes(c.hold) && c.tries < UNSURE);
+    if (soon && left > SPARE) return FAST;
+    if (left < cost) return Math.max(EVERY, reset);
+    return Math.max(EVERY, Math.ceil(reset / (left / cost)));
   }
+}
+
+const shown = raw => ["시험", "개발"].includes(readIssue(raw).scope);
+
+/**
+ * A record without anything that looks like a secret. `secret`: the screen hides what this work is about,
+ * so only what decides its state is written to the device.
+ */
+function trim(rec, secret) {
+  const out = { ...rec };
+  for (const name of ["reason", "action", "question"]) if (out[name]) out[name] = mask(out[name]);
+  if (!secret) return out;
+  if (out.reason) out.reason = /^중복/.test(out.reason) ? "중복" : "숨김";
+  if (out.action) out.action = /병합|merge|PR/i.test(out.action) ? "PR" : "숨김";
+  if (out.question) out.question = "숨김";
+  if (out.text) out.text = "숨김";
+  if (out.history) out.history = out.history.map(h => ({ at: h.at,
+    event: /^[a-z]+$/.test(h.event) ? h.event : `단계${/: 종료 코드 \d+, /.exec(h.event)?.[0] ?? ""}` }));
+  return out;
+}
+
+/** An issue or PR without its text. The lines that readIssue() understands stay. */
+export function slim(raw) {
+  const body = (raw.body || "").replaceAll("\r\n", "\n");
+  const lines = [/^\s*#\d+의 후속/.exec(body)?.[0], ...body.match(
+    /^[ \t]*(?:업무|후속|요청|구분|대화)[ \t]*[:：].*$/gm) || [], ...body.match(/\b(?:C-\d+|Q-\d+-\d+)\b/g) || []];
+  const secret = !shown(raw), kept = lines.filter(l => l && !(secret && /^\s*(?:요청|구분|대화)/.test(l)));
+  if (secret) kept.push("구분: 숨김");
+  return { number: raw.number, title: secret ? /^#\d+ 후속/.exec(raw.title)?.[0] ?? "숨김" : mask(raw.title), state: raw.state, state_reason: raw.state_reason,
+    user: { login: raw.user?.login }, created_at: raw.created_at, updated_at: raw.updated_at,
+    body: kept.map(l => l.replace(/^(\s*요청.*)$/, (_, l) => mask(l))).join("\n"),
+    ...(raw.pull_request ? { pull_request: { merged_at: raw.pull_request.merged_at } } : {}),
+    performed_via_github_app: raw.performed_via_github_app && { slug: raw.performed_via_github_app.slug } };
 }
