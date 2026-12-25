@@ -239,7 +239,9 @@ def claim(ledger, run_id, trigger):
     for rec in past:
         if rec["run_id"] == run_id:
             return rec
-    if any(r["state"] == "succeeded" for r in past):
+    round_ = current(ledger.records())
+    late = round_[0].get("late") if round_ else None
+    if any(r["state"] == "succeeded" for r in round_):
         raise RunError("이미 완료된 작업입니다")
     for rec in past:
         why = expired(rec)
@@ -250,7 +252,8 @@ def claim(ledger, run_id, trigger):
     if len(past) >= MAX_ATTEMPTS:
         raise RunError(f"최대 시도 횟수 {MAX_ATTEMPTS}회를 모두 사용했습니다")
     mine = ledger.create("accepted", run_id=run_id, trigger=trigger,
-                         attempt=len(past) + 1, **({"parent": parent} if parent else {}))
+                         attempt=len(past) + 1, **({"parent": parent} if parent else {}),
+                         **({"late": late} if late else {}))
     # Two sessions may have posted at once: the lowest comment ID wins.
     rivals = [r for r in ledger.attempts() if r["state"] in ACTIVE]
     if rivals and rivals[0]["comment_id"] != mine["comment_id"]:
@@ -369,6 +372,15 @@ def check_block(ledger, question, needs, action):
     return {"needs": needs, "action": " ".join(action.split()), "waits": None}
 
 
+def check_read(ledger, rec):
+    """Work is not finished while something GPT wrote on this issue is unread."""
+    from ask import unread
+    left = unread(ledger, rec)
+    if left:
+        raise RunError(f"아직 처리하지 않은 GPT의 글이 있습니다: {', '.join(left)}. C-번호는 읽고 처리한 뒤 "
+                       "'답변: C-번호' 댓글을, Q-번호는 ask.py wait를 실행한 뒤 다시 끝내세요")
+
+
 def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=None,
            question=None, needs=None, action=None):
     with ledger.locked():
@@ -382,6 +394,7 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
             else:
                 raise RunError("succeeded에는 --pr과 --evidence-run, "
                                "또는 PR이 없으면 --result-comment가 필요합니다")
+            check_read(ledger, rec)
             extra.setdefault("reason", None)  # Drops the reason of an earlier block.
         elif not reason:
             raise RunError(f"{state}에는 --reason이 필요합니다")
@@ -407,10 +420,16 @@ def waiting(rec, records):
         r.get("attempt") and r["comment_id"] > rec["comment_id"] for r in records)
 
 
+def current(records):
+    """The records since Actions opened the issue again for messages that came after its end (ask.deliver)."""
+    starts = [n for n, r in enumerate(records) if r.get("late") and not r.get("attempt")]
+    return records[starts[-1]:] if starts else records
+
+
 def retry(ledger):
     """Queues an issue again after its session never started or failed."""
     records = ledger.records()
-    if any(r["state"] in ACTIVE | {"succeeded"} or waiting(r, records) for r in records):
+    if any(r["state"] in ACTIVE | {"succeeded"} or waiting(r, records) for r in current(records)):
         raise RunError("이미 대기, 실행 중이거나 완료된 작업입니다")
     return ledger.create("queued", retry=True)
 

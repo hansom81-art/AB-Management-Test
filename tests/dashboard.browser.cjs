@@ -209,6 +209,67 @@ async function main() {
       await live.waitForSelector("#problem", { state: "hidden" });
     }
 
+    // A request is checked again right before the user acts on it (#113, the case of PR #110).
+    const { demo } = await import("../docs/dashboard/demo.js");
+    const github = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR",
+      permissions: ["clipboard-read", "clipboard-write"] });
+    const state = { merged: false, fail: false, reads: 0 };
+    await github.route("https://api.github.com/**", route => {
+      const address = route.request().url(), data = demo(Date.now());
+      if (state.fail) return route.fulfill({ status: 502, headers: headers({}), body: "" });
+      state.reads += 1;
+      const merged_at = state.merged ? new Date().toISOString() : null;
+      const change = state.merged ? { state: "closed", updated_at: merged_at } : {};
+      Object.assign(data.issues.find(i => i.number === 909), change, { pull_request: { merged_at } });
+      Object.assign(data.pulls.find(p => p.number === 909), change, { merged_at });
+      const body = /\/pulls\/909$/.test(address) ? data.pulls.find(p => p.number === 909)
+        : address.includes("/comments") ? data.comments : data.issues;
+      return route.fulfill({ status: 200, contentType: "application/json", headers: headers({}), body: JSON.stringify(body) });
+    });
+    await github.route("https://github.com/**", route => route.fulfill({ body: "opened" }));
+    const phone = async () => {
+      Object.assign(state, { merged: false, fail: false });
+      const app = await github.newPage();
+      app.setDefaultTimeout(10000);
+      await app.clock.install();
+      await app.goto(url);
+      await app.click("#tab-decide");
+      await app.click("#more-908");
+      await app.waitForSelector("#copy-908");
+      await app.clock.fastForward(20e3); // the read on the screen is no longer from this moment
+      return app;
+    };
+    const gone = app => app.waitForSelector(".card:has(#more-908)", { state: "detached" });
+    for (const press of ["#copy-908", ".card:has(#more-908) .actions a.main"]) {
+      const app = await phone();
+      await app.evaluate(() => navigator.clipboard.writeText("before"));
+      state.merged = true;
+      await app.click(press);
+      await app.waitForSelector("#said:has-text('더 유효하지 않습니다')");
+      await gone(app);
+      assert.equal(await app.evaluate(() => navigator.clipboard.readText()), "before", press);
+      assert.equal(github.pages().length, 1, press);
+      await app.close();
+    }
+    const still = await phone(); // nothing changed: the action goes on
+    const [popup] = await Promise.all([github.waitForEvent("page"), still.click(".card:has(#more-908) .actions a.main")]);
+    await popup.waitForURL(/\/pull\/909$/);
+    await popup.close();
+    // Coming back from GitHub right after merging must not show the old request.
+    await still.clock.fastForward(5e3);
+    state.merged = true;
+    await still.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await gone(still);
+    await still.close();
+    const failing = await phone();
+    state.fail = true;
+    await failing.click("#copy-908");
+    await failing.waitForSelector("#said:has-text('최신 상태를 확인하지 못했습니다')");
+    assert.equal(await failing.textContent("#tab-decide b"), "0");
+    await failing.click("#tab-trouble");
+    assert.match(await failing.textContent(".card:has(#more-908)"), /최신 상태 미확인/);
+    await github.close();
+
     // Offline: the app opens from its own files and says why there is no data.
     await live.evaluate(() => navigator.serviceWorker.ready);
     mode = "network"; // mocked replies would arrive even offline
