@@ -1,0 +1,65 @@
+rules_version = '2';
+// Only the owner's Google account may read or write. See docs/video-archive-app.md.
+// As written here nobody can: OWNER_UID is replaced at deployment, in a private repository.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function mine() {
+      return request.auth != null && request.auth.uid == 'OWNER_UID'
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    match /videos/{video} {
+      function shape(v) {
+        return v.keys().hasOnly(['url', 'duration', 'added', 'edit', 'card', 'job', 'error', 'tries', 'tried_at', 'latest'])
+          && v.keys().hasAll(['url', 'added', 'latest'])
+          // A YouTube video has one address, so the same video cannot be filed twice.
+          && (video.matches('yt-[A-Za-z0-9_-]{11}') ? v.url == 'https://www.youtube.com/watch?v=' + video[3:14]
+              : video.matches('web-[0-9a-f]{16}') ? v.url is string && v.url.size() <= 2000 && v.url.matches('https?://.+')
+              : video.matches('held-[0-9a-f]{16}') && v.url == null);
+      }
+      allow get: if mine();
+      allow list: if mine() && request.query.limit <= 50;  // One slip must not use up the daily reads.
+      allow create: if mine() && shape(request.resource.data) && request.resource.data.latest == null;
+      allow update: if mine() && shape(request.resource.data)
+        && request.resource.data.url == resource.data.url && request.resource.data.added == resource.data.added
+        && (request.resource.data.latest == resource.data.latest
+            || existsAfter(/databases/$(db)/documents/videos/$(video)/analyses/$(request.resource.data.latest)));
+      allow delete: if mine();
+
+      match /analyses/{hash} {
+        function parent() {
+          return get(/databases/$(db)/documents/videos/$(video)).data;
+        }
+        function counts(r) {
+          return r.keys().hasOnly(['schema', 'video', 'analysis', 'reviewer', 'reviewed_at', 'decision', 'notes', 'plain', 'use', 'claims'])
+            && r.video == video && r.analysis == hash
+            && parent().latest == hash  // Not something else than what the reviewer saw.
+            && (r.decision == 'rejected'
+                || r.decision == 'approved' && resource.data.observed == true && parent().url != null);
+        }
+        allow read: if mine();
+        allow create: if mine() && hash.matches('[0-9a-f]{64}')
+          && existsAfter(/databases/$(db)/documents/videos/$(video))
+          && request.resource.data.keys().hasOnly(['body', 'observed', 'review'])
+          && request.resource.data.body is string && request.resource.data.body.size() < 900000
+          && request.resource.data.observed is bool && request.resource.data.review == null;
+        // What was analysed never changes; only the review of it does.
+        allow update: if mine() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['review'])
+          && counts(request.resource.data.review);
+        allow delete: if mine();
+      }
+    }
+
+    // Requests to Gemini, counted before they are sent. Never deleted, or the count would start again.
+    match /calls/{day} {
+      function today() {
+        return day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && timestamp.date(int(day[0:4]), int(day[5:7]), int(day[8:10])) == request.time.date();
+      }
+      allow get: if mine();
+      allow create: if mine() && today() && request.resource.data == {'used': 1};
+      allow update: if mine() && today() && request.resource.data.keys().hasOnly(['used'])
+        && request.resource.data.used == resource.data.used + 1 && request.resource.data.used <= 20;
+    }
+  }
+}
