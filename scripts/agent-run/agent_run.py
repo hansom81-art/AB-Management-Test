@@ -417,6 +417,15 @@ def fire(url, token, repo, number):
         return None, type(err).__name__
 
 
+def public_id(session):
+    """The same session is cse_X to the API and session_X in claude.ai links."""
+    return re.sub("^cse_", "session_", session)
+
+
+def started_by_api(records, run_id):
+    return any(public_id(f["result"]) == run_id for r in records for f in r.get("fires", []))
+
+
 def start_missing(gh, ledger, issue, rec, start):
     """Starts a session for an unclaimed issue. Returns why that is impossible, or None."""
     fires = rec.get("fires", [])
@@ -524,12 +533,11 @@ def main(argv=None):
             session = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID", "")
             if not session:
                 raise RunError("클라우드 세션 ID가 없습니다. 이 명령은 Claude 클라우드 세션용입니다")
-            run_id = re.sub("^cse_", "session_", session)
+            run_id = public_id(session)
             if args.action == "claim":
                 trigger = (f"{os.environ.get('CCR_TRIGGER_SOURCE', 'manual')}:"
                            f"{os.environ.get('CCR_TRIGGER_EVENT', '-')}")
-                if any(f["result"] == run_id for r in ledger.records()
-                       for f in r.get("fires", [])):
+                if started_by_api(ledger.records(), run_id):
                     trigger = "api:fire"
                 else:
                     check_target(args.issue, args.repo, os.environ)
