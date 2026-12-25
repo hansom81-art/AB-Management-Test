@@ -19,6 +19,7 @@ from work import squash
 MARK = "<!-- gpt-ask:v1 "
 GPT = "chatgpt-codex-connector"
 REPLY = re.compile(r"[\s*#>]*(확인|답변|불가|종료)[\s*]*[:：][\s*]*(Q-\d+-\d+)\b")
+ORDER = re.compile(r"\s*\[GPT\s*(→|->)\s*Claude\]")  # GPT writes this without a question number
 SETTLED = {"답변": "answered", "불가": "declined", "종료": "stopped"}
 OPEN = {"open", "acked"}
 STATES = OPEN | set(SETTLED.values()) | {"expired"}
@@ -207,6 +208,18 @@ def resume(box, q, records):
     return q["id"]
 
 
+def ordered(ledger, records, comments):
+    """Queues an issue that waits for GPT when GPT wrote new orders after the session ended (#106)."""
+    last, tries = records[-1] if records else {}, [r for r in records if r.get("attempt")]
+    if last.get("state") != "blocked" or not last.get("waits") or len(tries) >= MAX_ATTEMPTS:
+        return False
+    if not any(sender(c, ledger.gh.owner) == "GPT" and ORDER.match(c["body"] or "")
+               and c["created_at"] > last["heartbeat_at"] for c in comments):
+        return False
+    ledger.create("queued", retry=True)
+    return True
+
+
 def settle(gh, only=None):
     """Run by Actions: applies answers, restarts waiting work, reports failures to GPT."""
     if only:
@@ -231,6 +244,9 @@ def settle(gh, only=None):
                 done.append(f"{q['id']}: 작업 재개 요청")
                 break
         else:
+            if ordered(ledger, records, recent):
+                done.append(f"#{number}: GPT의 새 지시로 작업 재개 요청")
+                continue
             last = records[-1] if records else None
             if (not last or last["state"] != "failed" or age(last["heartbeat_at"]) > FRESH
                     or (last.get("reason") or "").startswith("중복")
