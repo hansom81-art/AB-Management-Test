@@ -216,12 +216,14 @@ function details(c, now) {
   ].filter(Boolean);
 }
 
+const heading = c => c.title.replace(/^\[GPT[^\]]*\]\s*/, "");
+
 function card(c, now) {
   const open = opened.has(c.number);
   const box = el("details", { open }, el("summary", { id: `more-${c.number}` }, el("div", {},
     el("p", { className: "top" }, el("strong", { className: "badge" }, c.status.label),
       el("span", {}, `${c.next.who ? `담당 ${c.next.who} · ` : ""}#${c.number}`)),
-    el("h2", {}, c.title.replace(/^\[GPT[^\]]*\]\s*/, "")),
+    el("h2", {}, heading(c)),
     ...c.flow.map(f => el("p", { className: f.bad ? "flow failed" : "flow" }, `${f.from} → ${f.to} ${f.text}`)))),
   ...(open ? details(c, now) : []));
   box.addEventListener("toggle", () => {
@@ -262,6 +264,23 @@ function facts() {
 
 function show(id, message) { $(id).hidden = !message; $(id).textContent = message || ""; }
 
+/** The first thing on the screen: what the user has to do, taken from the same list as the tab. */
+function need(list, old) {
+  const [first] = list;
+  $("need").hidden = false;
+  $("need").classList.toggle("some", Boolean(first));
+  $("need-title").textContent = old ? "최신 상태 미확인" : first ? `할 일 ${list.length}건` : "할 일이 없습니다";
+  $("need-text").textContent = old ? "다시 연결되면 할 일이 있는지 확인합니다."
+    : first ? heading(first) : "필요한 조치가 생기면 여기에 표시됩니다.";
+  $("need-open").hidden = !first;
+  $("need-open").onclick = () => {
+    opened.add(first.number);
+    go("decide");
+    $(`more-${first.number}`)?.focus();
+    verified(first); // the same check as opening the card by hand
+  };
+}
+
 function render() {
   const now = Date.now(), problem = problemText(now);
   // Rewriting the same words would make a screen reader announce them again.
@@ -275,7 +294,7 @@ function render() {
   $("refresh").disabled = busy || feed.error?.until > now;
   $("checked").classList.toggle("old", Boolean(problem));
   $("checked").textContent = feed.readAt
-    ? `${problem ? "이전 정보 · " : ""}${clock(feed.readAt)} 기준${busy ? " · 조회 중"
+    ? `${problem ? "이전 정보 · " : "연결됨 · "}${clock(feed.readAt)} 기준${busy ? " · 조회 중"
       : nextAt ? ` · 다음 ${clock(nextAt).split(" ").slice(-2).join(" ")}` : ""}`
     : busy ? "조회 중입니다." : `조회하지 못했습니다.${nextAt ? ` 다음 ${clock(nextAt)}` : ""}`;
   if (!feed.readAt) return;
@@ -285,6 +304,7 @@ function render() {
     feed.truncated ? "기록이 많아 오래된 일부는 표시하지 않았습니다." : ""].join(" ").trim());
   const of = name => all.filter(c => c.status.tab === name);
   tab ??= TABS.map(([name]) => name).find(name => of(name).length) || "active";
+  need(of("decide"), Boolean(problem));
   const focused = document.activeElement?.id;
   $("tabs").replaceChildren(...TABS.map(([name, label]) => {
     const button = el("button", { type: "button", id: `tab-${name}`, "aria-pressed": String(name === tab),
@@ -383,6 +403,13 @@ workers?.addEventListener("message", event => {
 workers?.register("sw.js").then(r => { registration = r; return checkUpdate(); })
   .catch(() => { update.text = "이 브라우저에서는 쓸 수 없음"; facts(); });
 setInterval(() => { if (!document.hidden) checkUpdate(); }, 10 * 60e3);
+
+const themes = ["light", "dark"];
+function showTheme() {
+  for (const t of themes) $(`theme-${t}`).setAttribute("aria-pressed", String(window.nexusTheme.get() === t));
+}
+for (const t of themes) $(`theme-${t}`).addEventListener("click", () => { window.nexusTheme.set(t); showTheme(); });
+showTheme();
 
 $("demo").hidden = !isDemo;
 load();
