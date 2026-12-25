@@ -24,6 +24,10 @@ class FakeGitHub:
         return iter([dict(c) for c in self.comments.get(int(path.split("/")[1]), [])])
 
     def call(self, path, method="GET", body=None):
+        if path == "issues":
+            number = max(r["number"] for r in self.raw) + 1
+            self.add(number, body["body"], body["title"])
+            return {"number": number, "html_url": f"url/{number}"}
         number = path.split("/")[1]
         if method == "POST":
             made = {"id": self.next_id, "user": {"login": "owner"}, "body": body["body"]}
@@ -144,6 +148,39 @@ class WorkTest(unittest.TestCase):
         for n, scope in ((31, "개인"), (32, "병원")):
             self.gh.add(n, f"후속: #30\n구분: {scope}\n작업 {n}")
             self.assertEqual(self.works().check(n)["decision"], "refuse")
+
+    def test_automatic_follow_ups_stop_after_the_limit(self):
+        number = 30
+        for step in range(work.MAX_CHAIN):
+            self.run_as(number, "succeeded")
+            made = self.works().follow(number, "다음", f"단계 {step}", f"작업 {step}")
+            self.assertEqual(ar.parent_of(self.gh.raw[-1]["body"], made["issue"]), number)
+            number = made["issue"]
+            self.assertEqual(self.works().check(number)["decision"], "proceed")
+        self.assertEqual(made["remaining"], 0)
+        self.run_as(number, "succeeded")
+        with self.assertRaisesRegex(ar.RunError, "모두 사용"):
+            self.works().follow(number, "다음", "또 하나", "작업")
+        # A new instruction from a person starts a fresh allowance.
+        self.gh.add(50, f"후속: #{number}\n계속하라.")
+        self.run_as(50, "succeeded")
+        self.assertEqual(self.works().follow(50, "다음", "새 단계", "작업")["remaining"], 2)
+
+    def test_one_automatic_follow_up_per_issue_and_no_repeats(self):
+        self.run_as(30, "succeeded")
+        first = self.works().follow(30, "다음", "점검", "점검하라")["issue"]
+        with self.assertRaisesRegex(ar.RunError, "이미 자동 후속"):
+            self.works().follow(30, "다음", "다른 점검", "점검하라")
+        self.run_as(first, "succeeded")
+        with self.assertRaisesRegex(ar.RunError, "같은 요청"):
+            self.works().follow(first, "다음", "점 검", "점검하라")
+
+    def test_unfinished_or_approval_waiting_work_is_not_continued(self):
+        with self.assertRaises(ar.RunError):
+            self.works().follow(30, "다음", "점검", "점검하라")
+        self.run_as(30, "blocked", reason="승인 대기")
+        with self.assertRaisesRegex(ar.RunError, "blocked"):
+            self.works().follow(30, "다음", "점검", "점검하라")
 
 
 if __name__ == "__main__":
