@@ -11,8 +11,8 @@ const ASKED = { open: "waiting", acked: "received", answered: "answered", declin
   stopped: "stopped", expired: "stalled" };
 export const LABEL = { waiting: "수신 대기", received: "수신 확인", running: "실행 중", paused: "멈춤",
   answered: "답변 완료", declined: "답변 불가", stopped: "종료됨", skipped: "답변 없이 진행",
-  stalled: "정체", unknown: "수신 미확인" };
-const SETTLED = ["answered", "declined", "stopped", "skipped"];
+  stalled: "정체", unknown: "수신 미확인", moved: "후속 이슈로 이어짐" };
+const SETTLED = ["answered", "declined", "stopped", "skipped", "moved"];
 
 /** A comment that GPT or Claude wrote as itself, or null. Only its first line is kept. */
 export function readNote(raw) {
@@ -38,11 +38,13 @@ function mainState({ status, rec, warnings }) {
 
 /** Every request of one issue: the issue itself, later orders from GPT, and questions to GPT. */
 export function requestsOf(facts) {
-  const { issue, rec, all, questions, notes, status, hidden, now } = facts, main = `#${issue.number}`;
+  const { issue, rec, all, moved, questions, notes, status, hidden, now } = facts, main = `#${issue.number}`;
   const proof = id => notes.filter(n => n.from === "Claude").flatMap(n => n.receipts)
     .filter(r => r.id === id).at(-1)?.state;
-  const orderState = n => proof(n.id_) ?? (all.some(r => r.attempt && r.created > n.at)
-    || ["done", "past"].includes(status.tab) ? "unknown" : now - n.at > LIMIT.resume ? "stalled" : "waiting");
+  // The watcher delivers an order that came after the work was finished, so it is still on its way.
+  const late = n => rec?.state === "succeeded" && n.at > (rec.history.at(-1)?.at ?? rec.beat);
+  const orderState = n => proof(n.id_) ?? (moved.has(n.id_) ? "moved" : all.some(r => r.attempt && r.created > n.at)
+    || ["done", "past"].includes(status.tab) && !late(n) ? "unknown" : now - n.at > LIMIT.resume ? "stalled" : "waiting");
   const askState = q => q.state === "expired" && (q.taken && q.taken !== "새 세션 대기"
     || all.some(r => r.attempt && r.created > q.due)) ? "skipped"
     : ["open", "acked"].includes(q.state) && now > q.due ? "stalled" : ASKED[q.state];

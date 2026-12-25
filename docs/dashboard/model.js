@@ -64,7 +64,7 @@ export function readComment(raw) {
     id: raw.id, issue, url: `${WEB}/issues/${issue}#issuecomment-${Number(raw.id)}`,
     state: rec.state, created: time(rec.created_at), beat: time(rec.heartbeat_at),
     resumed: time(rec.resumed_at), attempt: count(rec.attempt), retry: rec.retry === true,
-    needs: NEEDS.includes(rec.needs) ? rec.needs : null, action: text(rec.action),
+    needs: NEEDS.includes(rec.needs) ? rec.needs : null, action: text(rec.action), waits: text(rec.waits, 30),
     runId: text(rec.run_id, 100), reason: text(rec.reason, 500), pr: count(rec.pr),
     verified: rec.evidence_kind === "GitHub Actions", evidence: evidenceLink(rec.evidence_url),
     history: rec.history.filter(h => time(h?.at) && typeof h.event === "string")
@@ -102,14 +102,32 @@ export function readIssue(raw) {
     // Before "후속:" existed, only the title named the earlier issue. Work IDs do not use this.
     after: Number(/^#(\d+) 후속/.exec(raw.title || "")?.[1]) || null,
     request: text(fields["요청"], 100), scope: fields["구분"] || "시험",
+    refs: body.match(/\b(?:C-\d+|Q-\d+-\d+)\b/g) || [],
     talk: talkLink(fields["대화"]), from: APPS[raw.performed_via_github_app?.slug] || "직접 등록",
   };
 }
 
+const stateOf = (raw, merged) => merged ? "merged" : raw.state === "open" ? "open" : "closed";
 const readPull = raw => ({
-  number: raw.number, title: raw.title || "", created: time(raw.created_at),
-  state: raw.pull_request.merged_at ? "merged" : raw.state === "open" ? "open" : "closed",
+  number: raw.number, title: raw.title || "", created: time(raw.created_at), updated: time(raw.updated_at),
+  state: stateOf(raw, raw.pull_request.merged_at), hold: "unknown",
 });
+
+/** One PR as GitHub itself reports it. `hold`: why it is not yet the user's turn, or "unknown". */
+export function readCheck(raw) {
+  if (!Number.isInteger(raw?.number) || !["open", "closed"].includes(raw.state)) return null;
+  const hold = raw.mergeable === false || raw.mergeable_state === "dirty" ? "conflict"
+    : raw.draft ? "draft" : raw.mergeable_state === "unstable" ? "checks"
+      : raw.mergeable === true ? null : "unknown"; // GitHub is still working it out
+  return { number: raw.number, state: stateOf(raw, raw.merged_at), hold, updated: time(raw.updated_at) };
+}
+
+/** The list and the direct answer can be from different moments: a merge is final, else the newer one counts. */
+function settlePull(pull, check) {
+  if (!check || pull.state === "merged") return pull;
+  if (check.state !== "merged" && pull.updated > check.updated) return pull;
+  return { ...pull, state: check.state, hold: check.hold };
+}
 
 function currentRecord(records) {
   const last = records.at(-1);
@@ -131,10 +149,20 @@ function mailOf(q, rec, now) {
 
 const quiet = (rec, now) => rec.history.length > 0 && now - rec.history.at(-1).at > LIMIT.quiet;
 
+const HOLD = { conflict: "PR 충돌 · AI 수정 필요", checks: "PR 검사 미통과 · AI 확인 필요", draft: "PR 초안 · AI 작업 필요" };
+
+/** A merge ends the request to merge. It does not end another request or a question to GPT. */
+const unfinished = (rec, mail) => rec.state === "blocked"
+  && Boolean(rec.waits ? mail : rec.needs && rec.action && !/병합|merge|PR/i.test(rec.action));
+
 /** Which tab, and the words for it. `child` is a later issue that took the work over. */
 function judge(issue, rec, pull, child, mail, now) {
   const as = (tab, tone, label) => ({ tab, tone, label });
+  // Only an open PR that GitHub would merge now is a decision. The rest is work for the AIs.
+  const held = pull?.state === "open" && HOLD[pull.hold]
+    ? child ? as("past", "off", `후속 #${child}에서 계속`) : as("trouble", "bad", HOLD[pull.hold]) : null;
   if (!rec) {
+    if (held) return held;
     if (pull?.state === "open") return as("decide", "ask", "내 조치 필요 · 병합 결정 (실행 기록 없음)");
     return issue.open && now - issue.created < 30 * MIN
       ? as("active", "wait", "접수 기록 없음")
@@ -153,7 +181,8 @@ function judge(issue, rec, pull, child, mail, now) {
     return as("active", "go", rec.state === "running" ? "실행 중" : "수신함");
   }
   // A record is never rewritten after a merge, so the PR decides from here on.
-  if (rec.pr && rec.state !== "failed") {
+  if (rec.pr && rec.state !== "failed" && !(pull?.state === "merged" && unfinished(rec, mail))) {
+    if (held) return held;
     if (!pull) return as("trouble", "wait", "PR 상태 확인 불가");
     if (pull.state === "open") return as("decide", "ask", "내 조치 필요 · 병합 결정");
     if (pull.state === "merged") return as("done", "ok", rec.state === "succeeded"
@@ -196,7 +225,10 @@ function nextOf(status, rec, pull, child, mail, warned) {
     if (running || rec?.state === "queued") {
       return as("자동 감시가 실패로 정리하고 GPT에게 넘깁니다. 할 일은 없습니다.", "issue", "자동 감시");
     }
-    return rec?.pr && rec.state !== "failed" ? as("PR을 열어 상태를 확인하세요.", "pull", "사용자")
+    if (pull?.state === "open" && HOLD[pull.hold]) {
+      return as("AI가 PR을 먼저 고쳐야 합니다. 아직 병합을 정할 단계가 아닙니다.", "pull", "GPT");
+    }
+    return rec?.pr && !pull && rec.state !== "failed" ? as("PR을 열어 상태를 확인하세요.", "pull", "사용자")
       : as(HAND_OVER, mail ? "question" : "issue", "GPT");
   }
   if (status.tab === "done") return as(null, rec.evidence ? "evidence" : "pull");
@@ -210,7 +242,7 @@ function askOf(issue, status, rec, pull, next, asked, hidden) {
   const last = rec?.history.at(-1);
   return {
     who: rec?.attempt ? "Claude" : null,
-    cause: merge ? "병합 결정 대기. 충돌 여부는 이 화면에서 확인하지 않음"
+    cause: merge ? `병합 결정 대기. ${pull.hold ? "충돌 여부는 확인하지 못함" : "GitHub에서 충돌 없음을 확인함"}`
       : hidden ? "이 화면에 표시하지 않는 구분의 업무" : mask(rec?.reason) || null,
     action: merge ? `PR #${pull.number}을 검토하고 병합 여부 정하기` : !decide ? null
       : hidden ? "이슈에서 할 일 확인하기" : mask(rec.action),
@@ -266,11 +298,24 @@ function warningsOf(rec, status, now) {
   return out;
 }
 
-export function build(rawIssues, comments, now) {
+/** A request that could not be checked is not repeated as if it were still true. */
+function unverified(card) {
+  if (card.status.tab !== "decide") return card;
+  return { ...card, ask: null, status: { tab: "trouble", tone: "wait", label: "최신 상태 미확인" },
+    next: { text: "연결되면 자동으로 다시 확인합니다. 그 전에는 할 일로 보지 않습니다.", to: card.next.to, who: null } };
+}
+
+/** The PRs that would be shown as the user's decision if nothing spoke against it. */
+export const decisions = (issues, comments, now) => [...new Set(build(issues, comments, now).cards
+  .filter(c => c.status.tab === "decide" && c.pull?.state === "open").map(c => c.pull.number))];
+
+/** `checks`: direct answers about PRs, by number. `stale`: the newest state could not be read. */
+export function build(rawIssues, comments, now, { checks = new Map(), stale = false } = {}) {
+  comments = [...comments];
   const issues = new Map(), pulls = new Map(), records = new Map();
   for (const raw of rawIssues) {
     if (raw?.user?.login !== OWNER) continue;
-    if (raw.pull_request) pulls.set(raw.number, readPull(raw));
+    if (raw.pull_request) pulls.set(raw.number, settlePull(readPull(raw), checks.get(raw.number)));
     else issues.set(raw.number, readIssue(raw));
   }
   const questions = new Map(), notes = new Map();
@@ -296,7 +341,8 @@ export function build(rawIssues, comments, now) {
     const last = rec?.history.at(-1), warnings = warningsOf(rec, status, now);
     const next = nextOf(status, rec, pull, child, mail, warnings.length > 0);
     const lastStep = last ? { at: last.at, ...describe(last.event, hidden) } : null;
-    const facts = { issue, rec, all, status, warnings, next, hidden, now,
+    const moved = new Set([...issues.values()].filter(i => i.parent === issue.number).flatMap(i => i.refs));
+    const facts = { issue, rec, all, moved, status, warnings, next, hidden, now,
       questions: questions.get(issue.number) || [], notes: notes.get(issue.number) || [] };
     const requests = requestsOf(facts);
     return {
@@ -322,9 +368,10 @@ export function build(rawIssues, comments, now) {
       changed: Math.max(issue.created, last?.at || 0),
     };
   });
+  const sorted = mergeAsks(cards.sort((a, b) => b.changed - a.changed || b.number - a.number));
   return {
-    cards: mergeAsks(cards.sort((a, b) => b.changed - a.changed || b.number - a.number)),
-    broken: [...comments].filter(c => c.broken).length,
+    cards: stale ? sorted.map(unverified) : sorted,
+    broken: comments.filter(c => c.broken).length,
   };
 }
 

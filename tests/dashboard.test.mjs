@@ -1,7 +1,7 @@
 // Run by tests/test_dashboard.py. Synthetic data only.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { build, evidenceLink, readComment, REPO, sessionLink } from "../docs/dashboard/model.js";
+import { build, evidenceLink, readCheck, readComment, REPO, sessionLink } from "../docs/dashboard/model.js";
 import { Feed } from "../docs/dashboard/feed.js";
 import { demo } from "../docs/dashboard/demo.js";
 import { entries, mask, message } from "../docs/dashboard/help.js";
@@ -199,23 +199,25 @@ function server(replies) {
   return { feed, calls, clock };
 }
 const reset = ms => String((NOW + ms) / 1000);
-const good = url => ({ items: url.includes("/comments") ? demo(NOW).comments : demo(NOW).issues });
+const good = url => { const d = demo(NOW), pull = /\/pulls\/(\d+)$/.exec(url);
+  return { items: pull ? d.pulls.find(p => p.number === +pull[1]) : url.includes("/comments") ? d.comments : d.issues }; };
 
 test("later reads ask only for changes, without a token", async () => {
   const { feed, calls } = server(good);
   assert.equal(await feed.read(), null);
+  assert.match(calls[2].url, /\/pulls\/909$/); // the one open decision is checked at its source
   await feed.read();
-  assert.equal(calls.length, 3);
-  assert.match(calls[2].url, /since=/);
+  assert.equal(calls.length, 5); // and not again while nothing changed
+  assert.ok(calls.slice(3).every(c => /since=/.test(c.url)));
   assert.ok(calls.every(c => !("Authorization" in c.options.headers) && c.options.credentials === "omit"));
-  await feed.read({ manual: true });
-  assert.equal(calls.length, 5);
+  await feed.read({ check: 909 });
+  assert.equal(calls.length, 8);
 });
 
 test("pages are followed and a cut list is reported", async () => {
   const { feed, calls } = server(url => ({ ...good(url), headers: { link: '<x>; rel="next"' } }));
   await feed.read();
-  assert.equal(calls.length, 10);
+  assert.equal(calls.length, 11);
   assert.equal(feed.truncated, true);
 });
 
@@ -390,4 +392,105 @@ test("retry-after, backoff and recovery", async () => {
   reply = null;
   assert.equal(await feed.read(), null);
   assert.equal(feed.wait(), 60e3);
+});
+
+// Requests that are already settled (#113). The case is PR #110: merged, then still asked for.
+/** GitHub with one PR that changes at `at`. No comment changes with it, as in a real merge. */
+function github(change = {}, direct = change) {
+  const state = { at: Infinity, fail: null };
+  const s = server(url => {
+    if (state.fail) return state.fail;
+    const d = demo(NOW), later = s.clock.now >= state.at;
+    const pull = d.issues.find(i => i.number === 909), check = d.pulls.find(p => p.number === 909);
+    for (const c of d.comments) c.updated_at = "2026-12-25T05:00:00Z";
+    for (const i of d.issues) i.updated_at = "2026-12-25T05:00:00Z";
+    check.updated_at = pull.updated_at;
+    if (later) {
+      const updated_at = new Date(state.at).toISOString();
+      const { merged_at, ...rest } = { merged_at: null, ...change };
+      Object.assign(pull, rest, { updated_at, pull_request: { merged_at } });
+      Object.assign(check, direct, { updated_at });
+    }
+    if (/\/pulls\/909$/.test(url)) return { items: check };
+    const since = new URL(url).searchParams.get("since");
+    return { items: (url.includes("/comments") ? d.comments : d.issues).filter(x => !since || x.updated_at >= since) };
+  });
+  const show = stale => build(s.feed.issues, s.feed.comments.values(), NOW, { checks: s.feed.checks, stale })
+    .cards.find(c => c.number === 908);
+  return { ...s, state, show };
+}
+const MERGED = { state: "closed", merged_at: "2026-12-25T06:00:30Z" };
+
+test("a merge ends the request at the next read, although no comment changed", async () => {
+  const { feed, clock, state, show } = github(MERGED);
+  await feed.read();
+  assert.equal(show().status.label, "내 조치 필요 · 병합 결정");
+  assert.match(show().ask.cause, /충돌 없음을 확인함/);
+  for (const wait of [30e3, 30e3]) { clock.now += wait; await feed.read(); } // not only on every fourth read
+  state.at = clock.now += 1e3;
+  await feed.read();
+  assert.equal(show().status.label, "완료 · 병합됨");
+  assert.equal(show().ask, null);
+});
+
+test("the direct answer wins over a list that is behind", async () => {
+  const { feed, clock, state, show } = github({}, MERGED);
+  await feed.read();
+  state.at = clock.now += 1e3;
+  await feed.read({ check: 909 });
+  assert.equal(show().status.label, "완료 · 병합됨");
+});
+
+test("a conflict, a failed check, a draft and a closed PR are not the user's decision", async () => {
+  for (const [change, label] of [
+    [{ mergeable: false, mergeable_state: "dirty" }, "PR 충돌 · AI 수정 필요"],
+    [{ mergeable: true, mergeable_state: "unstable" }, "PR 검사 미통과 · AI 확인 필요"],
+    [{ draft: true, mergeable: true, mergeable_state: "draft" }, "PR 초안 · AI 작업 필요"],
+    [{ state: "closed", merged_at: null }, "PR이 병합 없이 닫힘"]]) {
+    const { feed, state, show } = github(change);
+    state.at = NOW - 60e3;
+    await feed.read();
+    assert.equal(show().status.label, label);
+    assert.equal(show().ask, null);
+    assert.notEqual(show().next.who, "사용자");
+  }
+  const { feed, state, show } = github({ mergeable: null, mergeable_state: "unknown" });
+  state.at = NOW - 60e3;
+  await feed.read();
+  assert.match(show().ask.cause, /확인하지 못함/); // GitHub is still working it out
+  assert.equal(readCheck({ message: "x" }), null);
+});
+
+test("a failed read keeps no request alive, and recovery brings a real one back", async () => {
+  const { feed, clock, state, show } = github(MERGED);
+  await feed.read();
+  state.at = clock.now += 1e3;
+  state.fail = { status: 502, body: "" };
+  assert.equal((await feed.read()).kind, "http");
+  assert.equal(feed.readAt, NOW); // the shown time stays that of the last complete read
+  assert.equal(show(true).status.label, "최신 상태 미확인");
+  assert.equal(show(true).ask, null);
+  assert.equal(view().cards.filter(c => c.status.tab === "decide").length, 2);
+  const d = demo(NOW);
+  const off = build(d.issues, d.comments.map(readComment).filter(Boolean), NOW, { stale: true }).cards;
+  assert.equal(off.filter(c => c.status.tab === "decide").length, 0); // logins and permissions too
+  state.fail = null;
+  await feed.read();
+  assert.equal(show().status.label, "완료 · 병합됨");
+});
+
+test("a merge does not hide what is still open", () => {
+  const with_ = extra => card(910, d => { const c = d.comments.find(x => x.body.includes('"AB-910"'));
+    c.body = c.body.replace('"reason"', `${extra}, "reason"`); });
+  assert.equal(with_('"needs": "권한", "action": "저장소 설정에서 스위치를 켠다"').status.label, "내 조치 필요 · 권한");
+  assert.equal(with_('"needs": "결정", "action": "PR #911의 병합 여부를 정한다"').status.tab, "done");
+});
+
+test("an order after the end is on its way, and one that a follow-up names has moved", () => {
+  const after = say(5, ORDER, GPT);
+  const late = (...changes) => card(912, d => { after(d);
+    d.comments.at(-1).issue_url = d.comments.at(-1).issue_url.replace("907", "912"); changes.forEach(f => f(d)); });
+  const state = c => c.requests.find(r => r.id === "C-99990").state;
+  assert.equal(state(late()), "waiting");
+  assert.equal(state(late(d => { d.issues.find(i => i.number === 914).body = "후속: #912\nC-99990"; })), "moved");
 });

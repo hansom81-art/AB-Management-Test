@@ -72,7 +72,7 @@ class AskTest(unittest.TestCase):
         self.assertEqual(ask.settle(self.gh), [])
         for _ in range(2):
             self.reply(order)["created_at"] = ago(-5)
-        self.assertEqual(ask.settle(self.gh), ["#7: GPT의 새 지시로 작업 재개 요청"])
+        self.assertEqual(ask.settle(self.gh), ["#7: C-6, C-7 전달을 위해 작업 재개 요청"])
         self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked", "queued"]))
         self.assertEqual(self.box.get(q["id"])["state"], "open")  # an order is not an answer
 
@@ -84,7 +84,105 @@ class AskTest(unittest.TestCase):
         self.led.create("blocked", run_id="s2", attempt=2, waits="Q-7-1")
         self.led.create("blocked", run_id="s3", attempt=3, waits="Q-7-1")
         self.reply("[GPT → Claude] 계속")["created_at"] = ago(-5)
-        self.assertEqual(ask.settle(self.gh), [])  # attempts are used up
+        sent = ask.settle(self.gh)  # attempts are used up: GPT is told once, nothing starts
+        self.assertIn("시도 횟수 소진", sent[0])
+        self.assertIn("후속: #7", self.gh.comments[-1]["body"])
+        self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked"] * 3))
+
+    def done(self, run="s1"):
+        note = self.gh.call("issues/7/comments", "POST", {"body": "결과"})
+        ar.finish(self.led, run, "succeeded", comment=note["id"])
+
+    def late(self, text, app=ask.GPT):
+        made = self.reply(text, app)
+        made["created_at"] = ago(-5)
+        return made
+
+    def test_a_late_order_opens_finished_work_once(self):  # regression: #96
+        self.claim()
+        self.done()
+        self.late("[GPT → Claude] 추가 요구", app="claude")
+        self.late("## GPT 독립 검증\n확인함")  # neither an order nor an answer
+        self.assertEqual(ask.settle(self.gh), [])
+        with self.assertRaisesRegex(ar.RunError, "이미 완료"):
+            self.claim("s2")
+        order = self.late("[GPT → Claude] 추가 요구")
+        self.assertEqual(ask.settle(self.gh), [f"#7: C-{order['id']} 전달을 위해 작업 재개 요청"])
+        self.assertEqual(ask.settle(self.gh), [])
+        got = self.claim("s2")
+        self.assertEqual((got["attempt"], got["late"]), (2, [f"C-{order['id']}"]))
+        with self.assertRaisesRegex(ar.RunError, "다른 세션"):
+            self.claim("s3")
+        with self.assertRaisesRegex(ar.RunError, f"C-{order['id']}"):  # cannot be skipped silently
+            self.done("s2")
+        self.reply(f"결과\n답변: C-{order['id']}", app="claude")
+        self.done("s2")
+        self.assertEqual(ask.settle(self.gh), [])
+        with self.assertRaisesRegex(ar.RunError, "이미 완료"):
+            self.claim("s3")
+
+    def test_two_sessions_cannot_both_take_a_late_order(self):
+        self.claim()
+        self.done()
+        self.late("[GPT → Claude] 추가 요구")
+        ask.settle(self.gh)
+        self.gh.before_post = lambda: self.claim("rival")
+        with self.assertRaisesRegex(ar.RunError, "먼저 선점"):
+            self.claim("s2")
+        self.assertEqual([r["run_id"] for r in self.led.attempts()], ["s1", "rival"])
+
+    def test_a_late_answer_opens_finished_work_once(self):  # regression: #108
+        for taken in (False, True):  # True: the fallback had already restarted the work
+            with self.subTest(taken=taken):
+                self.setUp()
+                self.claim()
+                q = self.put(fallback="대안")
+                run = "s1"
+                if taken:
+                    self.block(q)
+                    self.shift(q, "due_at", 5)
+                    ask.settle(self.gh)
+                    self.claim(run := "s2")
+                self.done(run)
+                self.late(f"답변: {q['id']}\n늦은 답")
+                self.assertEqual(ask.settle(self.gh), [f"#7: {q['id']} 전달을 위해 작업 재개 요청"])
+                self.assertEqual(ask.settle(self.gh), [])
+                self.assertEqual(self.claim("s9")["late"], [q["id"]])
+                with self.assertRaisesRegex(ar.RunError, q["id"]):  # not without reading it
+                    self.done("s9")
+                ask.wait(self.box, q["id"], "s9", 0)
+                self.done("s9")
+                self.assertEqual(ask.settle(self.gh), [])
+
+    def test_work_opened_again_can_still_ask_and_wait(self):
+        self.claim()
+        self.done()
+        order = self.late("[GPT → Claude] 추가 요구")
+        ask.settle(self.gh)
+        self.claim("s2")
+        q = self.put()
+        self.block(q, "s2")
+        self.reply(f"답변: {q['id']}\n예")
+        self.assertEqual(ask.settle(self.gh), [f"{q['id']}: 작업 재개 요청"])
+        self.assertEqual(self.claim("s3")["late"], [f"C-{order['id']}"])
+
+    def test_an_order_that_a_follow_up_names_is_not_repeated(self):  # #114 took over the order of #96
+        self.claim()
+        self.done()
+        order = self.late("[GPT → Claude] 추가 요구")
+        self.gh.issues[8] = {**self.gh.issue(8), "body": f"후속: #7\nC-{order['id']}을 처리한다"}
+        self.assertEqual(ask.settle(self.gh), [])
+        self.gh.issues[8]["body"] = "후속: #7\n다른 일"
+        self.assertEqual(len(ask.settle(self.gh)), 1)
+
+    def test_an_answer_that_arrived_during_the_work_must_be_read(self):
+        self.claim()
+        q = self.put()
+        self.reply(f"답변: {q['id']}\n예")
+        with self.assertRaisesRegex(ar.RunError, q["id"]):
+            self.done()
+        ask.wait(self.box, q["id"], "s1", 0)
+        self.done()
 
     def test_a_live_session_reads_the_answer_itself(self):
         self.claim()
@@ -106,7 +204,7 @@ class AskTest(unittest.TestCase):
                            ("답변: Q-7-9", {}), (f"인용 답변: {q['id']}", {})):
             self.reply(text, **more)
             self.assertEqual(self.box.get(q["id"])["state"], "open", (text, more))
-        self.reply(f"답변: {q['id']}", app=None)
+        self.reply(f"답변: {q['id']}입니다", app=None)
         self.assertEqual(self.box.get(q["id"])["answer_from"], "사용자")
 
     def test_the_same_fact_is_asked_once(self):  # regression: #85, #87 and #89
