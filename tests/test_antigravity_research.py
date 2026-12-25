@@ -69,6 +69,11 @@ class Results(unittest.TestCase):
         nested = [{"event": e["event"], e["event"]: {k: v for k, v in e.items() if k != "event"}} for e in flat]
         self.assertEqual(run(nested), run(flat))
 
+    def test_checkpoint_step_from_the_official_example_is_not_a_tool(self):
+        items = events()
+        items.insert(3, {"event": "step_update", "step_update": {"step_index": 4, "state": "DONE", "step_type": "checkpoint"}})
+        self.assertEqual(run(items), run(events()))
+
     def test_uncertainties_stay_within_the_limit(self):
         items = events("search-only")
         items[-1]["structured_output"]["uncertainties"] = ["합성"] * 50

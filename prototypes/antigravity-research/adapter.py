@@ -28,6 +28,7 @@ PAID_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"
             "AGY_ADC_AUTH")
 SEARCH = {"searchweb"}
 OPEN = {"readurlcontent", "readurl"}
+QUIET = ("user_input", "agent_response", "system_message", "checkpoint")
 DENIED = re.compile(r"permissions?\.allow|permission denied|auto-?denied|soft-?denied|not permitted|refused", re.I)
 QUOTA = re.compile(r"quota|credits?\b|RESOURCE_EXHAUSTED", re.I)
 URL = re.compile(r"https?://[^\s<>\"'`\\\])}]+")
@@ -200,7 +201,7 @@ def _tools(events):
         # Some versions put the fields at the top, some under the event's own name.
         step = event.get(event["event"]) if isinstance(event.get(event["event"]), dict) else event
         kind = step.get("step_type")
-        if event["event"] != "step_update" or kind in ("user_input", "agent_response", "system_message"):
+        if event["event"] != "step_update" or kind in QUIET:
             continue
         info = step.get("tool_info") if isinstance(step.get("tool_info"), dict) else {}
         name = str(step.get("tool_name") or info.get("name") or kind)
