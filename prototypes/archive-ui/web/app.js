@@ -76,7 +76,8 @@ function entry(record) {
     record.omitted ? el("p", { className: "soft" }, `첨부 ${record.omitted}개는 보관하지 않았습니다.`) : null,
     el("div", { className: "row foot" },
       el("span", { className: "soft" }, record.passages.join(" · ")),
-      button("삭제", () => { doomed = record.id; $("ask").showModal(); }, { className: "link quiet" })));
+      session.readOnly ? null
+        : button("삭제", () => { doomed = record.id; $("ask").showModal(); }, { className: "link quiet" })));
 }
 
 const dayList = records => byDay(records).map(d =>

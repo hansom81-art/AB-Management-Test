@@ -187,6 +187,10 @@ class ArchiveFiles(unittest.TestCase):
 
     def test_outside_the_folder_pages_would_publish(self):
         self.assertFalse(list((ROOT / "docs").rglob("synthetic.json")))
+        # The one approved copy is the synthetic demo of #81, checked by test_logos_demo.py.
+        shown = [p for p in (ROOT / "docs").rglob("*.js*") if "archive-view/1" in p.read_text()]
+        self.assertEqual({p.relative_to(ROOT).as_posix() for p in shown},
+                         {"docs/logos/demo.js", "docs/logos/model.js"})
 
     def test_data_is_synthetic(self):
         data = json.loads((APP / "synthetic.json").read_text())

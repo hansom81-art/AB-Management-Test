@@ -1,0 +1,30 @@
+/* Loaded after style.css. Always light, and "only" asks browsers not to darken the page. */
+:root {
+  color-scheme: only light;
+  --bg: #faf9f6; --card: #fff; --text: #1f1e1b; --soft: #625d54; --line: #e9e4da; --brand: #2f5d50; --bad: #a32a22;
+}
+#fake {
+  position: sticky; top: 0; z-index: 2; text-align: center; font-size: .875rem; color: #5f4300; background: #fdf1d3;
+  padding: max(6px, env(safe-area-inset-top)) 12px 6px;
+}
+#fake strong { margin-right: 6px; }
+#locked { min-height: 80dvh; }
+#opened { padding-top: 16px; }
+header img { border-radius: 10px; }
+header h1 { font-size: 1.375rem; letter-spacing: .12em; }
+.day { gap: 12px; }
+.day h2 { font-size: .9375rem; font-weight: 600; color: var(--brand); }
+.entry, .card { padding: 18px 20px; border-radius: 18px; box-shadow: 0 1px 2px #2b26180a, 0 8px 24px #2b26180d; }
+.reply { background: #f4f1ea; box-shadow: none; }
+.mine { border-left: 1px solid var(--line); }
+.mine .who { color: var(--brand); font-weight: 600; }
+.foot { min-height: 0; margin: 4px 0 0; }
+.foot span:empty { display: none; }
+.text { margin-top: 2px; }
+.phrase .text { font-weight: 500; }
+nav { box-shadow: 0 -6px 24px #2b26180d; }
+footer { margin-top: 28px; }
+@media (min-width: 600px) {
+  footer { grid-column: 2; }
+  nav { box-shadow: none; top: 48px; }
+}

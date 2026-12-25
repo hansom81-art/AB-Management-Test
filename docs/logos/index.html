@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no" data-version="20261225-641804ea">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- connect-src 'none': this page cannot send anything anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="google" content="notranslate">
+<meta name="theme-color" content="#faf9f6">
+<title>LOGOS 시연 (가상 기록)</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="demo.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<p id="fake"><strong>시험용 가상 기록</strong> 실제 사람의 기록이 아닙니다</p>
+<section id="locked">
+  <h1>LOGOS</h1>
+  <p id="why" role="status">화면을 여는 중입니다.</p>
+  <button id="login" type="button" class="main">시연 열기</button>
+</section>
+<div id="opened" hidden>
+  <header>
+    <img src="icons/icon-192.png" alt="" width="36" height="36">
+    <h1>LOGOS</h1>
+    <button id="install" type="button" hidden>홈 화면에 설치</button>
+    <button id="logout" type="button" hidden>닫기</button>
+    <p class="soft">과거의 나와 대화하는 기록 서재</p>
+  </header>
+  <nav id="tabs" aria-label="보기"></nav>
+  <main id="view" tabindex="-1"></main>
+  <footer class="soft">화면을 둘러보는 시연판입니다. 기록을 쓰거나 올리거나 불러올 수 없고, 찾기에 적은 낱말은 저장하거나 보내지 않습니다.</footer>
+</div>
+<p id="notice" role="alert" hidden></p>
+<!-- app.js expects these. The demo has no button that opens them. -->
+<dialog id="ask"><button id="keep" type="button">취소</button><button id="erase" type="button">삭제</button></dialog>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>

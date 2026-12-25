@@ -20,7 +20,7 @@ python3 prototypes/archive-ui/serve.py
 | `web/app.js`, `web/style.css` | 화면 |
 | `web/sw.js`, `web/manifest.webmanifest`, `web/icons/` | 홈 화면 설치 |
 
-화면 코드를 `docs/`에 두지 않은 이유는 GitHub Pages를 켜면 `docs/`가 웹에 게시되기 때문이다. NEXUS 관제판과는 코드, 데이터, 저장 이름을 공유하지 않는다. 설치 구조와 서비스 워커의 방식만 참고했다.
+화면 코드를 `docs/`에 두지 않은 이유는 GitHub Pages를 켜면 `docs/`가 웹에 게시되기 때문이다. 가상 기록만 보여 주는 공개 시연판은 `docs/logos/`에 따로 만들며, 이 화면 코드를 고치면 `python3 scripts/logos_demo.py`로 맞춘다([설명](logos-demo.md)). NEXUS 관제판과는 코드, 데이터, 저장 이름을 공유하지 않는다. 설치 구조와 서비스 워커의 방식만 참고했다.
 
 ## 화면
 
@@ -69,6 +69,8 @@ python3 prototypes/archive-ui/serve.py
 휴대폰을 잃어버렸을 때 모든 기기의 세션을 끊는 기능은 시험판에 없다. 배포할 때 앞단 로그인 서비스의 세션 취소 기능을 쓴다.
 
 ## 비공개 배포 후보
+
+PC를 켜 두지 않는 방법의 비교는 [logos-demo.md](logos-demo.md#실제-기록용-비공개-경로)에 있다(#81).
 
 공식 문서 사이트가 이 환경에서 열리지 않아 **검색 결과로만** 확인했다(2026-12-25). 가격과 조건은 가입 전에 다시 확인한다.
 
