@@ -4,6 +4,6 @@
 
 1. 작업 전에 `python3 scripts/agent-run/agent_run.py claim --issue N`을 실행한다. 종료 코드가 3이면 다른 세션이 맡았거나 한도에 도달한 것이므로 작업하지 않고 끝낸다. heartbeat는 이때부터 자동으로 기록된다. 다른 이슈 번호로는 실행하지 않는다.
 2. 테스트와 오래 걸리는 명령은 `... run --issue N --name "단계 이름" -- 명령`으로 실행한다. 단계 이름은 공개되므로 민감정보를 넣지 않는다. 기본값은 실패 시 같은 명령을 1회 재시도하므로, 일시적 오류가 원인일 수 있는 명령이 아니면 `--retries 0`을 붙인다.
-3. PR의 최신 커밋에서 `agent-run verify`가 성공하면 `... finish --issue N succeeded --pr P --evidence-run 실행ID`로 끝낸다. PR 제출까지가 이슈의 완료 기준이면 병합 승인만 남아도 `succeeded`이며, 병합 대기는 결과 댓글에 적는다.
+3. PR의 최신 커밋에서 `agent-run verify`가 성공하면 `... finish --issue N succeeded --pr P --evidence-run 실행ID`로 끝낸다. 그 뒤 `problem-solving.md` 6절에 따라 병합한다. 병합 승인만 남아도 `succeeded`이며, 병합 여부는 결과 댓글에 적는다.
 4. 변경할 파일이 없어 PR을 만들지 않은 작업은 결과와 출처를 이슈 댓글로 남긴 뒤 `... finish --issue N succeeded --result-comment 댓글ID`로 끝낸다. PR의 검증 실패를 피하려고 쓰지 않는다.
 5. 사용자 조작이 필요하면 `finish --issue N blocked --reason "..."`, 해결할 수 없으면 `failed --reason "..."`로 끝낸다. 완료 기준을 채우지 못했으면 `succeeded`로 기록하지 않는다.
