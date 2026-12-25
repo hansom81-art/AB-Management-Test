@@ -2,9 +2,10 @@ import { ago, build } from "./model.js";
 import { Feed } from "./feed.js";
 import { demo } from "./demo.js";
 
-const TABS = [["active", "진행 중"], ["attention", "확인 필요"], ["done", "완료"], ["all", "전체"]];
+const TABS = [["active", "진행 중"], ["decide", "승인 필요"], ["trouble", "장애"], ["done", "완료"], ["all", "전체"]];
 const EMPTY = {
-  active: "지금 진행 중인 작업이 없습니다.", attention: "확인이 필요한 작업이 없습니다.",
+  active: "지금 진행 중인 작업이 없습니다.", decide: "승인이 필요한 작업이 없습니다.",
+  trouble: "실패하거나 멈춘 작업이 없습니다.",
   done: "완료된 작업이 없습니다.", all: "등록된 작업이 없습니다.",
 };
 const PULL = { open: "병합 전", merged: "병합됨", closed: "병합 없이 닫힘", unknown: "상태 확인 불가" };
@@ -34,7 +35,8 @@ function el(tag, props = {}, ...children) {
 const link = (href, label) =>
   el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
 const clock = at => new Date(at).toLocaleString("ko-KR", {
-  month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+  second: "2-digit", timeZone: "Asia/Seoul" });
 
 function card(c, now) {
   const done = c.stages.filter(s => s.state === "done").length;
@@ -92,19 +94,19 @@ function render() {
   // GitHub asks clients not to keep calling while a limit is in force.
   $("refresh").disabled = busy || feed.error?.until > now;
   $("checked").textContent = busy ? "조회 중입니다."
-    : `${feed.readAt ? `마지막 조회 ${clock(feed.readAt)}` : "조회하지 못함"}${
-      nextAt ? ` · 다음 조회 ${clock(nextAt)}` : ""}`;
+    : `${feed.readAt ? `마지막 조회 성공 ${clock(feed.readAt)}` : "조회하지 못함"}${
+      nextAt ? ` · 다음 조회 ${clock(nextAt)}` : ""} (한국 시각)`;
   if (!feed.readAt) return;
 
   const { cards, broken } = build(feed.issues, feed.comments.values(), now);
   show("missing", [broken ? `읽지 못한 실행 기록이 ${broken}건 있습니다.` : "",
     feed.truncated ? "기록이 많아 오래된 일부는 표시하지 않았습니다." : ""].join(" ").trim());
   const of = name => name === "all" ? cards : cards.filter(c => c.status.tab === name);
-  tab ??= ["active", "attention", "done", "all"].find(name => of(name).length) || "all";
+  tab ??= ["active", "decide", "trouble", "done", "all"].find(name => of(name).length) || "all";
   const focused = document.activeElement?.id;
   $("tabs").replaceChildren(...TABS.map(([name, label]) => {
     const button = el("button", { type: "button", id: `tab-${name}`,
-      "aria-pressed": String(name === tab) }, `${label} ${of(name).length}`);
+      className: of(name).length ? name : "", "aria-pressed": String(name === tab) }, `${label} ${of(name).length}`);
     button.addEventListener("click", () => { tab = name; render(); });
     return button;
   }));
@@ -115,7 +117,9 @@ function render() {
 
 function plan() {
   clearTimeout(timer);
-  nextAt = document.hidden ? null : Date.now() + feed.wait();
+  const active = build(feed.issues, feed.comments.values(), Date.now())
+    .cards.some(c => c.status.tab === "active");
+  nextAt = document.hidden ? null : Date.now() + feed.wait(active);
   if (nextAt) timer = setTimeout(load, nextAt - Date.now());
 }
 

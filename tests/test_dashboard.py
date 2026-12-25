@@ -54,7 +54,8 @@ class Dashboard(unittest.TestCase):
 
     def test_installable_from_a_subfolder(self):
         manifest = json.loads((APP / "manifest.webmanifest").read_text())
-        self.assertTrue(manifest["name"] and manifest["short_name"])
+        # The name the user chose in #56. PR #57 was merged without it.
+        self.assertEqual((manifest["name"], manifest["short_name"]), ("NEXUS (넥서스)", "NEXUS"))
         self.assertEqual((manifest["start_url"], manifest["scope"], manifest["display"]),
                          ("./", "./", "standalone"))
         self.assertNotIn("orientation", manifest)  # must follow folding and unfolding
@@ -66,6 +67,7 @@ class Dashboard(unittest.TestCase):
             kinds.add((icon["sizes"], icon["purpose"]))
         self.assertEqual(kinds, {(s, p) for s in ("192x192", "512x512") for p in ("any", "maskable")})
         page = (APP / "index.html").read_text()
+        self.assertIn("<h1>NEXUS</h1>", page)
         self.assertFalse(re.findall(r'(?:src|href)="(?:/|http)', page))
         for name in re.findall(r'"([\w./-]+\.\w+)"', (APP / "sw.js").read_text()):
             self.assertTrue((APP / name).is_file() or name == "sw.js", name)

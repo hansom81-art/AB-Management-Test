@@ -1,6 +1,6 @@
 {
-  "name": "업무 관제판 (시험)",
-  "short_name": "관제판",
+  "name": "NEXUS (넥서스)",
+  "short_name": "NEXUS",
   "description": "공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면",
   "lang": "ko",
   "start_url": "./",
