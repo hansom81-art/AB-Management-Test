@@ -921,7 +921,8 @@ def main(argv=None):
         elif args.command == "handoff":
             print(handoff(queue.get(args.id), args.task, args.public_ok))
         elif args.command == "report":
-            queue.tick(args.id, manual)  # notices an expired wait
+            if queue.get(args.id)["provider"] == manual.provider:
+                queue.tick(args.id, manual)  # notices an expired wait
             print(report(queue.get(args.id)))
         else:
             print(json.dumps(queue.get(args.id), ensure_ascii=False, indent=1))

@@ -5,7 +5,7 @@
   "properties": {
     "schema": {"enum": ["research_result/1"]},
     "request_id": {"type": "string", "pattern": "^RQ-[0-9a-f]{12}$"},
-    "provider": {"enum": ["mock", "gemini-app", "gemini-api"]},
+    "provider": {"enum": ["mock", "gemini-app", "gemini-api", "antigravity-cli"]},
     "run_id": {"type": ["string", "null"], "maxLength": 200},
     "status": {"enum": ["complete", "partial"]},
     "researched_at": {"type": "string", "maxLength": 40},
