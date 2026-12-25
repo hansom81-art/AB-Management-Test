@@ -34,6 +34,12 @@
 
 연결하면 **공개 YouTube 주소와 질문이 Google로 전송된다.** 무료 등급에서는 입력과 결과가 제품 개선에 쓰이고 사람이 읽을 수 있다. 조건은 [video-archive.md](video-archive.md#확인한-조건)에 있다. 중단하려면 시크릿을 지운다.
 
+## GitHub Actions에 등록한 키 확인 (#87)
+
+저장소 시크릿 `GEMINI_API_KEY`는 GitHub Actions에서만 쓰인다. **Claude 세션에는 전달되지 않으므로** 위의 Network secrets 연결을 대신하지 않는다. 세션에서 확인 명령이 `400`이고 내용이 `API_KEY_INVALID`이면 세션 쪽에 유효한 키가 연결되지 않은 것이다.
+
+`.github/workflows/gemini-check.yml`은 모델 목록, 토큰 계산, 짧은 텍스트 응답 1회를 호출한다. 사용자가 AI Studio에서 이 키의 프로젝트가 무료 등급이라고 확인했으므로(#89) `--free-tier-confirmed`를 붙였다. 이 프로젝트에 결제를 연결하면 과금될 수 있으니 **먼저 이 옵션을 지운다.** `gemini-3.5-flash-lite`가 정해진 문장에 맞게 답하는 것을 확인했다. 영상 분석은 `--skip-video`로 생략한다.
+
 ## 실제 분석 기록
 
 2026-12-25, #85의 49초 쇼츠를 이 스킬의 명령 그대로 분석했다. 세션에 키가 없어 GitHub Actions의 시크릿으로 [한 번 실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51792789416)했고, 쓰고 난 workflow는 지웠다.
