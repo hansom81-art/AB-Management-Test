@@ -77,13 +77,24 @@ GPT 맞춤 지침에 넣을 문구:
 
 ## 명령
 
-`python3 scripts/agent-run/work.py` 뒤에 붙인다. `card`와 `follow`만 GitHub에 쓴다.
+`python3 scripts/agent-run/work.py` 뒤에 붙인다. `card`, `follow`, `conclude`만 GitHub에 쓴다.
 
 - `find "별칭"`: 업무 찾기
 - `show W-22`: 이슈별 수신 세션, 상태, PR
 - `check --issue 23`: 실행 전 판정. 진행 가능하면 종료 코드 0
 - `follow --issue 23 --title "제목" --request "요청 이름"`: 끝난 작업의 후속 이슈를 등록. 새 세션은 시작되지 않을 수 있다(아래 한계). 이슈당 1개, 사람의 새 지시 없이 연속 3개까지
 - `card W-22`: 첫 이슈의 카드 한 개를 생성하거나 갱신
+- `conclude --issue 23 --outcome hold --evidence 주소`: 실행 기록만으로 알 수 없는 결론을 남긴다. `hold`는 검증 완료 후 도입 보류, `verified`는 검증 완료이다. 실행 기록이 멈춤, 실패, 실행 중이면 거부한다
+
+## 결론 구분과 원본 이슈 반영
+
+| 결론 | 뜻 | 기록 |
+|---|---|---|
+| 검증 완료 | 지시한 결과를 확인함 | `finish succeeded` |
+| 검증 완료 · 도입 보류 | 확인은 끝났고 쓰지 않기로 함. 실패가 아님 | `finish succeeded --hold` |
+| 실행 실패 | 확인하지 못함 | `finish failed` |
+
+`finish succeeded`와 `conclude`는 이전 이슈에 결과 댓글을 하나씩 남기고 다시 실행하면 그 댓글을 갱신한다. 스스로 완료한 이슈를 만나면 거기서 멈춘다. 후속의 완료가 원본의 완료 기준을 모두 채웠다는 뜻은 아니므로 원본 이슈를 자동으로 닫지는 않는다.
 
 ## 개인·병원 분리와 민감정보
 

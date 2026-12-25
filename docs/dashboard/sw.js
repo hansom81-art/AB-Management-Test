@@ -2,7 +2,7 @@
 // Work status is never stored here: requests to api.github.com are not handled.
 // VERSION is written by scripts/dashboard_version.py. A new value is what makes browsers
 // install this file again, so a change without it would not reach installed apps.
-const VERSION = "20261225-95fadde9";
+const VERSION = "20261225-682d64fd";
 const PREFIX = "ab-dashboard-";
 const CACHE = PREFIX + VERSION;
 const SHELL = ["./", "style.css", "app.js", "model.js", "feed.js", "demo.js", "help.js", "flow.js",

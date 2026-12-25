@@ -392,6 +392,15 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
         return ledger.move(rec, state, **extra)
 
 
+def report(gh, issue, hold=False, evidence=None):
+    """Marks a "do not adopt" result and passes the result on to the earlier issues."""
+    from work import Works  # work.py builds on this module
+    works = Works(gh)
+    if hold:
+        works.conclude(issue, "hold", evidence)
+    return works.reflect(issue)
+
+
 def waiting(rec, records):
     """True while no session has claimed this queued record."""
     return rec["state"] == "queued" and not any(
@@ -539,6 +548,8 @@ def main(argv=None):
             cmd.add_argument("--question", help="blocked: 답변을 기다리는 질문 Q-번호")
             cmd.add_argument("--needs", choices=NEEDS, help="blocked: 사용자만 할 수 있는 일의 종류")
             cmd.add_argument("--action", help="blocked: 사용자가 할 일 한 가지")
+            cmd.add_argument("--hold", action="store_true",
+                             help="succeeded: 검증은 끝났지만 도입을 보류하기로 한 작업")
             cmd.add_argument("--result-comment", type=int, help="PR이 없는 작업의 결과 댓글 ID")
     sub.add_parser("sweep")
     args = top.parse_args(argv)
@@ -583,9 +594,17 @@ def main(argv=None):
                                    args.timeout, args.retries, args.log,
                                    lambda: start_beater(args.repo, args.issue))
             else:
+                if args.hold and args.state != "succeeded":
+                    raise RunError("--hold는 검증을 끝낸 succeeded에만 씁니다")
                 result = finish(ledger, run_id, args.state, args.reason, args.pr,
                                 args.evidence_run, args.result_comment,
                                 args.question, args.needs, args.action)
+                if args.state == "succeeded":
+                    try:
+                        report(gh, args.issue, args.hold, result["evidence_url"])
+                    except (RunError, subprocess.SubprocessError) as err:  # the finished record stands
+                        print(f"결과 전달 실패: {err}. work.py conclude --issue {args.issue}로 다시 남기세요",
+                              file=sys.stderr)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except RunError as err:
