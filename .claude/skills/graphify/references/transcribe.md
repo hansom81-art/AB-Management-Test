@@ -1,5 +1,7 @@
 # graphify reference: transcribe video and audio
 
+> **Transcription is unavailable in this repository: the `video` extra is not installed. Skip video files and tell the user.**
+
 Load this only when `detect` reported one or more `video` files. A corpus with no video never reads this.
 
 ### Step 2.5 - Transcribe video / audio files (only if video files detected)

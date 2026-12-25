@@ -64,7 +64,7 @@ Build the **expanded query string** by joining the selected tokens with spaces. 
 
 Prefer the CLI when it is installed:
 ```bash
-graphify query "QUESTION"
+GRAPHIFY_BACKEND=none $(cat graphify-out/.graphify_python) -m graphify query "QUESTION"
 # or: graphify query "QUESTION" --dfs --budget 3000
 ```
 
@@ -196,7 +196,7 @@ At the **start** of graph work, refresh and read the lessons: run `graphify refl
 Find the shortest path between two named concepts in the graph. Prefer the CLI when installed:
 
 ```bash
-graphify path "NODE_A" "NODE_B"
+GRAPHIFY_BACKEND=none $(cat graphify-out/.graphify_python) -m graphify path "NODE_A" "NODE_B"
 ```
 
 If the CLI is unavailable, run it inline:
@@ -264,7 +264,7 @@ $(cat graphify-out/.graphify_python) -m graphify save-result --question "Path fr
 Give a plain-language explanation of a single node - everything connected to it. Prefer the CLI when installed:
 
 ```bash
-graphify explain "NODE_NAME"
+GRAPHIFY_BACKEND=none $(cat graphify-out/.graphify_python) -m graphify explain "NODE_NAME"
 ```
 
 If the CLI is unavailable, run it inline:
