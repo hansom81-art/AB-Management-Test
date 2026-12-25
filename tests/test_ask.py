@@ -148,10 +148,9 @@ class AskTest(unittest.TestCase):
                 self.assertEqual(ask.settle(self.gh), [f"#7: {q['id']} 전달을 위해 작업 재개 요청"])
                 self.assertEqual(ask.settle(self.gh), [])
                 self.assertEqual(self.claim("s9")["late"], [q["id"]])
-                if not taken:
-                    with self.assertRaisesRegex(ar.RunError, q["id"]):
-                        self.done("s9")
-                    ask.wait(self.box, q["id"], "s9", 0)
+                with self.assertRaisesRegex(ar.RunError, q["id"]):  # not without reading it
+                    self.done("s9")
+                ask.wait(self.box, q["id"], "s9", 0)
                 self.done("s9")
                 self.assertEqual(ask.settle(self.gh), [])
 
