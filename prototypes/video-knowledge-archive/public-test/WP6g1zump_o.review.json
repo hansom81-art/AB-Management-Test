@@ -1,0 +1,38 @@
+{
+ "schema": "video-review/1",
+ "video": "yt-WP6g1zump_o",
+ "analysis": "4e16b29326c354c5633d8bd1b141c995ad3d418f6780b3d10c464908644026fd",
+ "reviewer": "GPT (파일로 받음, 작성자 미확인, 원본 미열람)",
+ "reviewed_at": "2026-12-25T16:36:21Z",
+ "decision": "rejected",
+ "notes": "원본 미열람 및 음성 증거 부족으로 승인 불가, 내용 전체가 틀렸다는 뜻 아님. 답변 전문: https://github.com/hansom81-art/AB-Management-Test/issues/108#issuecomment-8071267213",
+ "plain": "AI 개발 계획, 영상 이해, 문체 개선, 영상 제작, AI 검색 최적화를 돕는 도구들이다. 설치만으로 성능이 보장되지는 않는다.",
+ "use": "기존 Superpowers 검증과 연계하고 영상 분석은 실제 원본 증거를 확보한다. 나머지는 필요할 때 공식 저장소와 설치 조건을 확인한다.",
+ "claims": [
+  {
+   "id": "0-0",
+   "check": "unverified",
+   "source": "https://github.com/obra/superpowers"
+  },
+  {
+   "id": "0-1",
+   "check": "unverified",
+   "source": "https://github.com/Gemi-Team/video-to-skill"
+  },
+  {
+   "id": "0-2",
+   "check": "unverified",
+   "source": "https://github.com/rmichak/claude-skills"
+  },
+  {
+   "id": "0-3",
+   "check": "supported",
+   "source": "https://github.com/heygen-com/hyperframes/blob/main/docs/guides/with-claude-code.mdx"
+  },
+  {
+   "id": "0-4",
+   "check": "unverified",
+   "source": "https://github.com/Didgeheads/geo-skill"
+  }
+ ]
+}

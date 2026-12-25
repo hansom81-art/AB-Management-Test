@@ -41,6 +41,7 @@ def records():
             if key in INTEREST:
                 store.edit(key, {"interest": INTEREST[key]})
         store.take(real)
+        store.bring(json.loads((SOURCE / "public-test" / "WP6g1zump_o.review.json").read_text(encoding="utf-8")))
         return {**store.find(), "categories": archive.CATEGORIES, "provider": "demo", "examples": []}
 
 

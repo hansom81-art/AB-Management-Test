@@ -50,9 +50,10 @@ async function main() {
     }
   }
 
-  // The real analysis is shown as not reviewed, and as made without sound.
+  // The real analysis is shown as turned down by a reviewer who did not open it, and as made without sound.
   const text = await page.textContent("#view");
-  assert.match(text, /검수 대기/);
+  assert.match(text, /검수에서 반려/);
+  assert.match(text, /원본 미열람/);
   assert.match(text, /음성을 분석하지 않은 결과/);
   await page.goto(`${url}#library`);
   await page.fill("input[type=search]", "seo");
