@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / ".claude/skills/superpowers"
 # sha256 of the sorted "<sha256>  <path>" lines; docs/superpowers.md shows how to reproduce it.
 PINNED = "abce8ce714269f00bd6a7eac4abb74c52ec2d4756594bcf26d61167b77608539"
-LEFT_OUT = {"diagnosing-superpowers"}
+LEFT_OUT = {"diagnosing-superpowers", "skill-name"}  # The second is a placeholder in an example.
 
 
 class SuperpowersSkill(unittest.TestCase):
