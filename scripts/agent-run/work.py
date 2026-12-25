@@ -83,8 +83,17 @@ class Works:
         return self.cache[number]
 
     def state(self, number):
-        issue = self.issue(number)
-        return self.run(number).get("state") or ("기록 없음" if issue["open"] else "closed")
+        issue, state = self.issue(number), self.run(number).get("state")
+        if not issue["open"] and state in (None, "queued"):
+            return "closed"  # Nothing starts or updates a closed issue any more.
+        return state or "기록 없음"
+
+    def label(self, number):
+        """The state for people. A record keeps "blocked" when its PR is merged later."""
+        state, pr = self.state(number), self.run(number).get("pr")
+        if state == "blocked" and pr and self.gh.call(f"pulls/{pr}")["merged_at"]:
+            return "blocked (PR 병합됨)"
+        return state
 
     def duplicate_of(self, number):
         """The oldest live issue asking for the same thing. The lower number always wins,
@@ -171,10 +180,12 @@ class Works:
         for n in self.members(root):
             rec, same = self.run(n), self.duplicate_of(n)
             rows.append({"issue": n, "parent": self.issues[n]["parent"], "title": self.issues[n]["title"],
-                         "state": f"중복(#{same})" if same else self.state(n),
+                         "state": f"중복(#{same})" if same else self.label(n),
                          "received_by": rec.get("run_id"), "updated_at": rec.get("heartbeat_at"),
                          "pr": rec.get("pr"), "reason": rec.get("reason")})
         real = [r for r in rows if not r["state"].startswith("중복")] or rows
+        # A closed issue that no session received says nothing about the work.
+        real = [r for r in real if self.issues[r["issue"]]["open"] or r["received_by"]] or real
         running = [r for r in real if r["state"] in ACTIVE]
         latest = (running or real)[-1]
         return {"work_id": f"W-{root}", "title": self.issues[root]["title"],

@@ -186,6 +186,13 @@ class AgentRunTest(unittest.TestCase):
         rec = ar.finish(self.led, "s1", "succeeded", comment=good)
         self.assertEqual((rec["state"], rec["evidence_url"]), ("succeeded", "c"))
 
+    def test_success_without_any_step_still_needs_evidence(self):
+        self.claim()  # A pure investigation may never call run_command.
+        with self.assertRaises(ar.RunError):
+            ar.finish(self.led, "s1", "succeeded")
+        rec = ar.finish(self.led, "s1", "succeeded", comment=self.note())
+        self.assertEqual(rec["state"], "succeeded")
+
     def test_automatic_session_cannot_claim_another_issue(self):
         env = {"CCR_TRIGGER_EVENT": "issues.opened", "CCR_TRIGGER_ISSUE_NUMBER": "7",
                "CCR_TRIGGER_REPO": "Owner/Repo"}
