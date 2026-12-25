@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f4ef; --card: #fffefb; --text: #24221e; --soft: #655f55; --line: #dcd6ca; --brand: #2f5d50; --bad: #a32a22;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #171614; --card: #211f1c; --text: #ece7dd; --soft: #b3ab9d; --line: #3b3832; --brand: #92cbb9; --bad: #ff9d94; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 1.0625rem/1.75 system-ui, "Noto Sans KR", sans-serif; word-break: keep-all; overflow-wrap: anywhere;
+}
+.covered > * { visibility: hidden; }
+p, h1, h2, blockquote { margin: 0; }
+h1 { font-size: 1.25rem; color: var(--brand); flex: 1; }
+h2 { font-size: 1.0625rem; }
+.soft, .who { color: var(--soft); font-size: .875rem; }
+button, input {
+  font: inherit; font-size: .9375rem; min-height: 44px; padding: 6px 14px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--card); color: var(--text);
+}
+button { cursor: pointer; }
+button:disabled { opacity: .55; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.main { background: var(--brand); color: var(--bg); border-color: var(--brand); }
+.danger, #notice { color: var(--bad); border-color: var(--bad); }
+.link { border: 0; background: none; padding: 0; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
+.quiet { color: var(--soft); min-width: 44px; margin-left: auto; }
+.row { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+
+#locked { min-height: 100dvh; max-width: 24rem; margin: auto; padding: 24px; display: grid; gap: 14px; align-content: center; }
+#notice { position: fixed; inset: auto 12px calc(84px + env(safe-area-inset-bottom)); max-width: 32rem; margin: auto; padding: 10px 14px; border: 1px solid; border-radius: 10px; background: var(--card); }
+dialog { max-width: min(26rem, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); }
+dialog::backdrop { background: #0008; }
+dialog p { margin: 8px 0 16px; }
+dialog .row { justify-content: flex-end; }
+
+/* Folded phone: one column, tabs within reach of the thumb. */
+#opened { max-width: 40rem; margin: auto; padding: 12px max(16px, env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); padding-top: max(12px, env(safe-area-inset-top)); }
+header { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+header p { width: 100%; }
+nav {
+  position: fixed; z-index: 1; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, auto);
+  padding: 4px 4px max(4px, env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line);
+}
+.link { justify-self: start; }
+nav button { border: 0; background: none; padding: 6px 2px; min-height: 48px; color: var(--soft); white-space: nowrap; }
+nav [aria-current] { color: var(--brand); font-weight: 700; box-shadow: inset 0 3px var(--brand); border-radius: 0; }
+main { display: grid; gap: 16px; margin-top: 16px; outline: none; }
+main > *, #results > * { min-width: 0; }
+.day, #results, #phrases { display: grid; gap: 10px; }
+.day h2 { padding-top: 6px; }
+.entry, .card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); scroll-margin: 80px; }
+.reply { background: none; }
+.mine { border-left: 4px solid var(--brand); }
+.text { white-space: pre-line; }
+.foot { min-height: 44px; margin-bottom: -10px; }
+.card { display: grid; gap: 6px; }
+.compare { display: grid; gap: 12px; }
+blockquote { display: grid; align-content: start; padding-top: 6px; border-top: 1px solid var(--line); }
+.phrase .text { font-size: 1.25rem; line-height: 1.7; }
+.note { border-style: dashed; }
+input { width: 100%; font-size: 1rem; }
+.chips { gap: 8px; }
+.chips [aria-pressed="true"] { border-color: var(--brand); color: var(--brand); font-weight: 700; }
+
+/* Unfolded phone and PC: tabs move to the side, repeated questions sit side by side. */
+@media (min-width: 600px) {
+  #opened { max-width: 60rem; padding-bottom: 24px; display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 0 24px; }
+  header { grid-column: 1 / -1; }
+  nav { position: sticky; inset: 12px auto auto; align-self: start; grid-template-columns: 1fr; margin-top: 16px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; }
+  nav button { text-align: left; padding: 6px 12px; }
+  nav [aria-current] { box-shadow: inset 3px 0 var(--brand); }
+  #notice { bottom: 16px; }
+  .compare { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 12px 20px; }
+}

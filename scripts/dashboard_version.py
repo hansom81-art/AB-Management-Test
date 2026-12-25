@@ -11,26 +11,26 @@ STAMPED = ("index.html", "sw.js")
 VERSION = re.compile(rb"\d{8}-[0-9a-f]{8}")
 
 
-def digest():
+def digest(app=APP):
     total = hashlib.sha256()
-    for path in sorted(p for p in APP.rglob("*") if p.is_file()):
-        name, data = path.relative_to(APP).as_posix(), path.read_bytes()
+    for path in sorted(p for p in app.rglob("*") if p.is_file()):
+        name, data = path.relative_to(app).as_posix(), path.read_bytes()
         total.update(name.encode() + b"\0" + (VERSION.sub(b"", data) if name in STAMPED else data) + b"\0")
     return total.hexdigest()[:8]
 
 
-def current():
+def current(app=APP):
     """Every version written in the files. Exactly one value is correct."""
-    return {v.decode() for name in STAMPED for v in VERSION.findall((APP / name).read_bytes())}
+    return {v.decode() for name in STAMPED for v in VERSION.findall((app / name).read_bytes())}
 
 
-def main():
-    if {v.split("-")[1] for v in current()} != {digest()}:
-        new = f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%d}-{digest()}".encode()
+def main(app=APP):
+    if {v.split("-")[1] for v in current(app)} != {digest(app)}:
+        new = f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%d}-{digest(app)}".encode()
         for name in STAMPED:
-            path = APP / name
+            path = app / name
             path.write_bytes(VERSION.sub(new, path.read_bytes()))
-    print(*current())
+    print(*current(app))
 
 
 if __name__ == "__main__":
