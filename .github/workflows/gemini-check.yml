@@ -1,5 +1,7 @@
 name: gemini check
-# Unbilled key check. Runs only when these files change, or by hand once on main.
+# Key check plus one short text answer. The user confirmed the key's project is on
+# the free tier (#89); remove --free-tier-confirmed if billing is ever attached.
+# Runs only when these files change, or by hand once on main.
 # Pull requests from forks never receive the secret.
 on:
   pull_request:
@@ -17,7 +19,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: python3 scripts/gemini-check/check.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: python3 scripts/gemini-check/check.py --free-tier-confirmed --skip-video | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

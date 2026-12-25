@@ -72,6 +72,7 @@ def main(argv=None):
     top = argparse.ArgumentParser(description=__doc__)
     top.add_argument("--free-tier-confirmed", action="store_true",
                      help="사용자가 키의 프로젝트가 Free 등급이라고 확인한 뒤에만 사용")
+    top.add_argument("--skip-video", action="store_true", help="텍스트 응답만 생성하고 영상 분석은 하지 않음")
     args = top.parse_args(argv)
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
@@ -89,6 +90,9 @@ def main(argv=None):
         return 0
     if step("텍스트 응답 생성", lambda: generate_text(key)) is None:
         return 1
+    if args.skip_video:
+        print("[생략] 공개 영상 분석: --skip-video")
+        return 0
     return 0 if step("공개 영상 분석", lambda: generate_video(key)) else 1
 
 

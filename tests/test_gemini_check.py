@@ -58,6 +58,11 @@ class GeminiCheck(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(sum(u.endswith("/interactions") for u in urls), 2)
 
+    def test_skip_video_generates_only_the_text(self):
+        code, urls, _ = self.run_check("--free-tier-confirmed", "--skip-video")
+        self.assertEqual(code, 0)
+        self.assertEqual(sum(u.endswith("/interactions") for u in urls), 1)
+
     def test_wrong_answer_fails_before_the_video(self):
         code, urls, _ = self.run_check("--free-tier-confirmed", text="다른 말")
         self.assertEqual(code, 1)
