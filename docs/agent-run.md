@@ -70,11 +70,11 @@ Claude는 아래를 확인하거나 보장할 수 없다. 기능은 요금제, �
 
 | 시작 경로 | `superpowers:using-superpowers` 호출 |
 |---|---|
-| GitHub `issues.opened` | 2회 모두 `Unknown skill` (#37, #43) |
+| GitHub `issues.opened` | 4회 모두 `Unknown skill` (#37, #43, #45, #52) |
 | API 트리거 | 1회 성공 (#41, 시각은 위 두 세션의 사이) |
 | 사용자가 직접 연 세션 | 1회 성공 (사용자 화면으로 확인, #37) |
 
-경로에 따른 차이로 보이지만 횟수가 적고, [공식 문서](https://code.claude.com/docs/en/routines)에는 경로별 차이가 적혀 있지 않다. 저장소 설정으로는 고칠 수 없다. `ListPlugins`는 작동하는 세션에서도 비어 있으므로 판단에 쓰지 않고 스킬을 직접 호출해 확인한다. 자동 실행 작업이 Superpowers에 의존하게 만들지 않는다.
+경로에 따른 차이로 보이지만 횟수가 적고, [공식 문서](https://code.claude.com/docs/en/routines)에는 경로별 차이가 적혀 있지 않다. 계정 플러그인의 전달은 저장소 설정으로 고칠 수 없으므로, 없을 때는 저장소의 `superpowers` 스킬을 쓴다(`docs/superpowers.md`). `ListPlugins`는 작동하는 세션에서도 비어 있으므로 판단에 쓰지 않고 스킬을 직접 호출해 확인한다. 자동 실행 작업이 Superpowers에 의존하게 만들지 않는다.
 
 ## 세션이 시작되지 않을 때
 
