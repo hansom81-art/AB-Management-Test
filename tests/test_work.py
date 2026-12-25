@@ -1,0 +1,150 @@
+"""Synthetic conversations: every issue below is made up."""
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-run"))
+import agent_run as ar  # noqa: E402
+import work  # noqa: E402
+
+
+class FakeGitHub:
+    owner = "owner"
+
+    def __init__(self):
+        self.raw, self.comments, self.next_id = [], {}, 1
+
+    def add(self, number, body, title="제목", login="owner", state="open", reason=None, **extra):
+        self.raw.append({"number": number, "title": title, "body": body, "state": state,
+                         "state_reason": reason, "user": {"login": login}, **extra})
+
+    def pages(self, path):
+        if path.startswith("issues?"):
+            return iter(reversed(self.raw))  # GitHub lists the newest first
+        return iter([dict(c) for c in self.comments.get(int(path.split("/")[1]), [])])
+
+    def call(self, path, method="GET", body=None):
+        number = path.split("/")[1]
+        if method == "POST":
+            made = {"id": self.next_id, "user": {"login": "owner"}, "body": body["body"]}
+            self.next_id += 1
+            self.comments.setdefault(int(number), []).append(made)
+            return made
+        cid = int(path.split("/")[-1])
+        for items in self.comments.values():
+            for c in items:
+                if c["id"] == cid:
+                    c["body"] = body["body"]
+
+
+class WorkTest(unittest.TestCase):
+    def setUp(self):
+        self.gh = FakeGitHub()
+        # Conversation A starts the work.
+        self.gh.add(30, "별칭: 재고 알림, stock alert\n재고가 부족하면 알려 주는 기능을 만들어라.", "재고 부족 알림")
+
+    def works(self):
+        return work.Works(self.gh)
+
+    def run_as(self, number, state, **extra):
+        led = ar.Ledger(self.gh, number)
+        rec = led.create("accepted", run_id=f"session_{number}", trigger="t", attempt=1)
+        if state != "accepted":
+            led.move(rec, "running")
+        if state not in ("accepted", "running"):
+            led.move(rec, state, **extra)
+
+    def test_other_conversations_find_the_same_work_by_any_name(self):
+        self.gh.add(31, "후속: #30\n별칭: 품절 알림\n문구를 바꿔라.")   # conversation B
+        self.gh.add(35, "업무: w-31\n보고서를 추가하라.")               # conversation C
+        works = self.works()
+        for name in ("W-30", "#35", "AB-31", "재고알림", "Stock Alert", "품절 알림", "부족 재고"):
+            self.assertEqual(works.find(name), [30], name)
+        self.assertEqual(works.find("없는 업무"), [])
+        self.assertEqual(works.find("!!"), [])
+        self.assertEqual(works.members(30), [30, 31, 35])
+
+    def test_same_instruction_from_two_conversations_runs_once(self):
+        self.gh.add(31, "후속: #30\n문구를 '부족'으로 바꿔라.")
+        self.gh.add(32, "업무: W-30\r\n문구를  '부족' 으로 바꿔라")
+        works = self.works()
+        self.assertEqual(works.check(31)["decision"], "proceed")
+        self.assertEqual((works.check(32)["decision"], works.check(32)["of"]), ("duplicate", 31))
+
+    def test_duplicate_is_found_even_without_a_link(self):
+        self.gh.add(31, "재고가 부족하면 알려 주는 기능을 만들어라")
+        out = self.works().check(31)
+        self.assertEqual((out["decision"], out["of"], out["work_id"]), ("duplicate", 30, "W-30"))
+
+    def test_request_key_catches_rewording_and_allows_repeats(self):
+        self.gh.add(31, "후속: #30\n요청: 문구-변경\n문구를 바꿔라.")
+        self.gh.add(32, "후속: #30\n요청: 문구 변경\n알림에 나오는 말을 고쳐 줘.")
+        self.gh.add(33, "후속: #30\n요청: 문구-변경-2차\n문구를 바꿔라.")
+        works = self.works()
+        self.assertEqual(works.check(32)["of"], 31)
+        self.assertEqual(works.check(33)["decision"], "proceed")
+
+    def test_reworded_request_without_link_is_held_for_review(self):
+        self.gh.add(31, "재고 알림 기능 좀 만들어 줘.")
+        out = self.works().check(31)
+        self.assertEqual((out["decision"], out["candidates"]), ("review", ["W-30"]))
+
+    def test_failed_or_cancelled_work_can_be_requested_again(self):
+        self.run_as(30, "failed", reason="오류")
+        self.gh.add(31, "후속: #30\n재고가 부족하면 알려 주는 기능을 만들어라.")
+        self.assertEqual(self.works().check(31)["decision"], "proceed")
+        self.gh.add(40, "합성 작업", state="closed", reason="not_planned")
+        self.gh.add(41, "합성 작업")
+        self.assertEqual(self.works().check(41)["decision"], "proceed")
+
+    def test_blocked_or_finished_work_still_counts_as_the_same(self):
+        self.run_as(30, "blocked", reason="승인 대기")
+        self.gh.add(31, "후속: #30\n재고가 부족하면 알려 주는 기능을 만들어라.")
+        out = self.works().check(31)
+        self.assertEqual((out["decision"], out["state"]), ("duplicate", "blocked"))
+
+    def test_status_ignores_duplicates_and_prefers_running_work(self):
+        self.run_as(30, "running")
+        self.gh.add(31, "후속: #30\n문구를 바꿔라.")
+        self.run_as(31, "succeeded", pr=9)
+        self.gh.add(32, "후속: #30\n문구를 바꿔라.")
+        self.run_as(32, "failed", reason="중복: #31")
+        out = self.works().show(30)
+        self.assertEqual((out["state"], out["latest_issue"]), ("running", 30))
+        self.assertEqual([r["state"] for r in out["issues"]], ["running", "succeeded", "중복(#31)"])
+        self.assertEqual(out["issues"][1]["pr"], 9)
+        self.assertEqual(self.works().check(31)["also_running"], [30])
+
+    def test_card_is_one_comment_and_is_refreshed(self):
+        first = self.works().card(30)
+        self.run_as(30, "blocked", reason="a | b @owner <!--")
+        self.assertEqual(self.works().card(30), first)
+        cards = [c for c in self.gh.comments[30] if "work-card:v1" in c["body"]]
+        self.assertEqual(len(cards), 1)
+        self.assertIn("현재 상태: blocked", cards[0]["body"])
+        self.assertNotIn("@", cards[0]["body"])
+        self.assertEqual(self.works().state(30), "blocked")
+
+    def test_outsiders_and_pull_requests_are_not_work(self):
+        self.gh.add(31, "후속: #30\n별칭: 가짜", login="stranger")
+        self.gh.add(32, "후속: #30", pull_request={})
+        works = self.works()
+        self.assertEqual(works.members(30), [30])
+        with self.assertRaises(ar.RunError):
+            works.check(31)
+
+    def test_bad_links_are_held(self):
+        for n, link in ((31, "후속: #999"), (32, "후속: #33"), (33, "후속: other/repo#30"),
+                        (34, "업무: 모름")):
+            self.gh.add(n, f"{link}\n작업 {n}")
+        for n in (31, 32, 33, 34):
+            self.assertEqual(self.works().check(n)["decision"], "review", n)
+
+    def test_personal_and_hospital_work_is_refused_here(self):
+        for n, scope in ((31, "개인"), (32, "병원")):
+            self.gh.add(n, f"후속: #30\n구분: {scope}\n작업 {n}")
+            self.assertEqual(self.works().check(n)["decision"], "refuse")
+
+
+if __name__ == "__main__":
+    unittest.main()
