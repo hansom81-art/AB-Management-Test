@@ -64,6 +64,22 @@ def parent_of(body, issue):
     return number if 0 < number < issue else None
 
 
+def default_repo(env):
+    """owner/name from the environment, else from this checkout's origin.
+
+    Sessions started through the API trigger get no CCR_TRIGGER_REPO.
+    """
+    known = env.get("GITHUB_REPOSITORY") or env.get("CCR_TRIGGER_REPO")
+    if known:
+        return known
+    done = subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(__file__)),
+                           "remote", "get-url", "origin"], capture_output=True, text=True)
+    # Cloud sessions may reach GitHub through a proxy URL ending in /git/owner/name.
+    found = re.search(r"(?:github\.com[/:]|/git/)([\w.-]+/[\w.-]+?)(?:\.git)?/?$",
+                      done.stdout.strip())
+    return found.group(1) if found else None
+
+
 class GitHub:
     def __init__(self, repo):
         self.repo = repo
@@ -466,8 +482,7 @@ def watch(gh, number, start, wait=15):
 
 def main(argv=None):
     top = argparse.ArgumentParser(description=__doc__)
-    top.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY")
-                     or os.environ.get("CCR_TRIGGER_REPO"))
+    top.add_argument("--repo", default=default_repo(os.environ))
     sub = top.add_subparsers(dest="action", required=True)
     for name in ("queue", "claim", "run", "finish", "show", "beat", "retry", "watch"):
         cmd = sub.add_parser(name)
