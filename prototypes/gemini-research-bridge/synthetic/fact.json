@@ -1,0 +1,20 @@
+{
+  "ask": "가정용 공기질 측정기 두 방식의 차이를 심층 조사해 줘",
+  "questions": ["두 측정 방식의 원리 차이는?", "습도가 높을 때 어느 쪽이 더 정확한가?"],
+  "result": {
+    "summary": "합성 결과: 방식 가와 나는 원리가 다르고, 습도의 영향은 자료마다 다르게 적혀 있다.",
+    "sources": [
+      {"id": "S1", "url": "https://standards.example/air/1", "title": "합성 표준 문서", "kind": "primary", "published": "2025-11-20"},
+      {"id": "S2", "url": "https://lab.example/humidity", "title": "합성 시험 보고서", "kind": "primary", "published": "2026-03-14"}
+    ],
+    "claims": [
+      {"id": "C1", "question": 1, "text": "방식 가는 빛의 산란을, 방식 나는 무게 변화를 잰다.", "source_ids": ["S1"], "confidence": "high"},
+      {"id": "C2", "question": 2, "text": "습도 80% 조건에서는 방식 나의 오차가 더 작았다.", "source_ids": ["S2"], "confidence": "medium"}
+    ],
+    "designs": [],
+    "alternatives": ["측정기를 함께 쓰고 평균을 비교하는 방법"],
+    "conflicts": ["S1은 습도 보정이 있으면 차이가 없다고 적고, S2는 차이가 있다고 적는다."],
+    "uncertainties": ["보정 기능이 있는 제품의 시험 수가 적다."]
+  },
+  "supports": {"S1": ["C1"], "S2": ["C2"]}
+}
