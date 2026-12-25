@@ -18,7 +18,7 @@ AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 �
 | SHA-256 | `516fa1cb2cf242346be05c2918da993c2d834265dade7985b08a4f1c6e4ee3f1` |
 | NEXUS 심벌 | `--box 670,260,1030,630`. 심벌은 약 280×318px이라 512px 아이콘은 확대한 것이다 |
 
-적용한 화면(합성 데이터, Chromium): [344px](screens/nexus-123-phone.png), [690px](screens/nexus-123-unfolded.png), [1280px](screens/nexus-123-pc.png)
+[아이콘 모음](screens/nexus-123-icons.png): 일반 아이콘, 휴대폰이 원과 둥근 사각형으로 자른 모습, favicon. 휴대폰 화면을 찍은 것이 아니라 파일을 같은 모양으로 잘라 본 것이다.
 
 더 큰 원본이 생기면 아래 순서로 다시 만든다.
 
@@ -34,7 +34,7 @@ python3 scripts/brand_assets.py 원본.png --box 왼쪽,위,오른쪽,아래 --n
 
 | 바뀌는 곳 | 내용 |
 |---|---|
-| 헤더, favicon | 192px, 48px |
+| favicon | 48px. 헤더에 이미지가 있으면 192px로 함께 바꾼다 |
 | 홈 화면 아이콘 | 192px, 512px와 각각의 maskable. maskable은 심벌 전체가 지름 80%의 안전 원 안에 들어간다 |
 | 시작 화면 | Android는 아이콘과 `background_color`로 만든다. 배경색을 원본의 바탕색에 맞춘다 |
 | 캐시 | 서비스워커 목록과 화면 버전을 갱신하고 쓰지 않는 이전 아이콘을 지운다 |
@@ -43,4 +43,4 @@ python3 scripts/brand_assets.py 원본.png --box 왼쪽,위,오른쪽,아래 --n
 
 4. `docs/dashboard.md`의 아이콘 설명과 이 문서의 상태를 고치고, 화면 시험과 배포된 주소의 버전, 아이콘을 확인한다.
 
-헤더의 이름은 글자로 둔다. 워드마크는 네이비색이라 어두운 화면에서 읽기 어렵다.
+헤더는 글자 워드마크만 쓴다. 사용자가 확정한 첫 화면 시안(#134)을 따른 것이며, 심벌은 favicon, 홈 화면 아이콘, 시작 화면에 쓴다.

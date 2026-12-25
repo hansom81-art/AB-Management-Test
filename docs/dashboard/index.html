@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261225-52d8fc19">
+<meta name="version" content="20261225-b4a10fd0">
 <meta name="theme-color" content="#f5f5f7">
 <title>NEXUS</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -16,31 +16,56 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7ZM10 20.5h4"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.5 3.5-5.5 3.5Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16 9.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V13M12 16.3v.1"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.4 2.9 7.9 7 9.5 4.1-1.6 7-5.1 7-9.5V6ZM9 12l2.2 2.2L15 10"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 5h16v4H4ZM5.5 9v10h13V9M10 13h4"/></symbol>
+</svg>
 <header>
-  <img src="icons/nexus-3-192.png" alt="" width="36" height="36">
   <h1>NEXUS</h1>
-  <button id="install" type="button" hidden>앱 설치</button>
-  <button id="refresh" type="button">새로고침</button>
+  <button id="open-alerts" class="icon" type="button" aria-label="알림" aria-haspopup="dialog">
+    <svg aria-hidden="true"><use href="#i-bell"/></svg><span id="alerts-count" hidden></span>
+  </button>
+  <button id="open-settings" class="icon" type="button" aria-label="설정" aria-haspopup="dialog">
+    <svg aria-hidden="true"><use href="#i-sliders"/></svg>
+  </button>
 </header>
 <p id="demo" class="notice" hidden>시험용 합성 데이터입니다. 실제 업무가 아닙니다.</p>
 <div id="problem" class="notice bad" role="alert" hidden></div>
-<p id="missing" class="notice" hidden></p>
-<p id="checked">불러오는 중입니다.</p>
-<div class="overview">
-  <section id="need" aria-labelledby="need-title" hidden>
-    <div>
-      <p id="need-when" class="small">지금 필요한 조치</p>
-      <h2 id="need-title"></h2>
-      <p id="need-text"></p>
-    </div>
-    <button id="need-open" type="button" class="primary" hidden>조치 보기</button>
-  </section>
-  <nav id="tabs" aria-label="상태별 보기"></nav>
-</div>
+<section id="hello">
+  <p id="eyebrow" lang="en">YOUR AI WORKSPACE</p>
+  <h2>모든 업무를 한곳에서.</h2>
+  <p>AI 협업 현황을 확인하세요.</p>
+</section>
+<nav id="tabs" aria-label="상태별 보기"></nav>
+<button id="tab-trouble" class="more" type="button" hidden>해결 중</button>
+<h2 id="list-title">진행 중인 프로젝트</h2>
 <main id="cards"></main>
-<button id="tab-past" type="button">정리된 기록</button>
+<p id="missing" class="notice" hidden></p>
+<button id="tab-past" class="more" type="button">정리된 기록</button>
 <p id="said" role="status"></p>
 <footer>
+  <div id="read">
+    <p id="checked">불러오는 중입니다.</p>
+    <button id="refresh" type="button">새로고침</button>
+  </div>
+  <p>공개 시험 저장소의 기록을 읽기만 합니다. 작동 신호는 세션이 살아 있다는 뜻이며, 일이 진척된다는 뜻은 아닙니다.</p>
+</footer>
+<dialog id="alerts" aria-labelledby="need-title">
+  <h2 id="need-title">알림</h2>
+  <p id="need-text"></p>
+  <ul id="need-list"></ul>
+  <form method="dialog"><button>닫기</button></form>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+  <h2 id="settings-title">설정</h2>
+  <button id="install" type="button" hidden>앱 설치</button>
   <div id="themes" role="group" aria-label="화면 밝기">
     <span>화면 밝기</span>
     <button id="theme-light" type="button">밝게</button>
@@ -50,8 +75,8 @@
     <summary>연결과 화면 버전</summary>
     <dl id="facts"></dl>
   </details>
-  <p>공개 시험 저장소의 기록을 읽기만 합니다. 작동 신호는 세션이 살아 있다는 뜻이며, 일이 진척된다는 뜻은 아닙니다.</p>
-</footer>
+  <form method="dialog"><button>닫기</button></form>
+</dialog>
 <noscript>이 화면은 JavaScript가 필요합니다.</noscript>
 </body>
 </html>

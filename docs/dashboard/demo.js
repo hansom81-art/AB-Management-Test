@@ -101,6 +101,9 @@ export function demo(now) {
   ask(923, "acked", 15, -165, { question: "합성 색상은 둘 중 무엇입니까?" });
   post(923, "확인: Q-923-1", OWNER, 9, "chatgpt-codex-connector");
   order(2, "합성 버튼의 위치도 확인해 주세요.");
+  issue(924, "PR을 제출하고 검증하는 중", 25);
+  pull(925, "합성 PR (#924)", 5, "open", false);
+  record(924, "running", [[24, "accepted"], [20, "running"], [6, PASS]], 1);
   // Ignored: another account's forgery. Counted: a trusted but unreadable record.
   post(907, `<!-- agent-run:v1 ${JSON.stringify({ state: "succeeded", attempt: 9, history: [],
     created_at: iso(1), heartbeat_at: iso(1) })} -->`, { login: "someone-else" });

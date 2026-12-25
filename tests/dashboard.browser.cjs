@@ -11,6 +11,7 @@ const APP = path.join(__dirname, "../docs/dashboard");
 const VERSION = /\d{8}-[0-9a-f]{8}/g;
 const LIGHT = "rgb(245, 245, 247)", DARK = "rgb(13, 17, 23)";
 const NEXT = "20991231-ffffffff";
+const TABS = ["active", "done", "decide", "verify", "trouble", "past"];
 const { SHOTS: shots, OLD: old } = process.env;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
   ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
@@ -54,11 +55,18 @@ async function main() {
       await page.waitForSelector(".card");
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgba(0, 0, 0, 0)");
       assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), LIGHT);
+      // The approved first screen (#134): greeting, four equal cards two by two, then the projects.
+      assert.deepEqual(await page.locator("header h1, #hello > *, #list-title").allTextContents(),
+        ["NEXUS", "YOUR AI WORKSPACE", "모든 업무를 한곳에서.", "AI 협업 현황을 확인하세요.", "진행 중인 프로젝트"]);
+      const boxes = await page.$$eval("nav button", all => all.map(b => b.getBoundingClientRect()).map(b => [b.x, b.y, b.width, b.height].map(Math.round)));
+      assert.equal(new Set(boxes.map(b => b.slice(2).join())).size, 1, `${name}: ${JSON.stringify(boxes)}`);
+      assert.equal(new Set(boxes.map(b => b[0])).size, width < 900 ? 2 : 4);
+      assert.equal(await page.locator("#alerts-count").textContent(), await page.textContent("#tab-decide b"));
       const first = await page.locator(".card h2").first().boundingBox();
       const banner = await page.locator("#demo").boundingBox(); // the real page does not have it
       const top = first.y - banner.height - 8;
-      assert.ok(top + first.height < height * .6, `${name}: the first title is at ${top}`);
-      for (const tab of ["active", "trouble", "decide", "done", "past"]) {
+      assert.ok(top + first.height < height * .8, `${name}: the first title is at ${top}`);
+      for (const tab of TABS) {
         await page.click(`#tab-${tab}`);
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.ok(wide <= 0, `${name} ${tab}: ${wide}px too wide`);
@@ -77,17 +85,17 @@ async function main() {
           && b.getBoundingClientRect().height < 43.5).map(b => b.textContent));
         assert.deepEqual(low, [], `${name} ${tab} opened`);
       }
-      assert.deepEqual(await page.locator("nav span").allTextContents(), ["진행 중", "해결 중", "주인님, 도와주세요", "완료"]);
+      assert.deepEqual(await page.locator("nav span").allTextContents(), ["진행 중", "완료", "조치 필요", "검증 중"]);
       const shown = [];
-      for (const tab of ["active", "trouble", "decide", "done", "past"]) {
+      for (const tab of TABS) {
         await page.click(`#tab-${tab}`);
         shown.push(await page.locator(".card").count());
       }
-      assert.deepEqual(shown, [3, 8, 2, 3, 2], "every card is in exactly one place");
+      assert.deepEqual(shown, [3, 3, 2, 1, 8, 2], "every card is in exactly one place");
       await page.click("#tab-trouble");
       const parallel = page.locator(".card:has(#more-923)");
-      assert.match(await parallel.textContent(), /GPT → Claude 실행 중 · 수신 확인 · 수신 대기Claude → GPT 수신 확인/);
       if (!await parallel.locator("textarea").count()) await page.click("#more-923");
+      assert.match(await parallel.textContent(), /GPT → Claude 실행 중 · 수신 확인 · 수신 대기Claude → GPT 수신 확인/);
       if (shots) await parallel.screenshot({ path: `${shots}/${name}-detail.png` });
       assert.deepEqual(problems, [], name);
       await context.close();
@@ -104,33 +112,46 @@ async function main() {
       assert.match(await page.textContent("#checked"), /^연결됨 · .*기준/);
       assert.equal(await page.textContent("#need-title"), `할 일 ${await page.textContent("#tab-decide b")}건`);
       const end = await page.locator("#tabs").boundingBox();
-      assert.ok(end.y + end.height < 882 * .6, "the action and the counts fit on the first screen");
-      // Keyboard only: refresh, the action, then its card is open and has the focus.
+      assert.ok(end.y + end.height < 882 * .7, "the greeting and the counts fit on the first screen");
+      // Only a project with evidence of its stages has a bar; the one without new steps has none.
+      assert.deepEqual(await page.locator("progress").evaluateAll(all => all.map(p => [p.closest("summary").id, p.value, p.max])), [["more-904", 3, 6]]);
+      // Keyboard only: the bell, the action, then its card is open and has the focus.
       await page.keyboard.press("Tab");
-      assert.equal(await page.evaluate(() => document.activeElement.id), "refresh");
-      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "open-alerts");
       assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid");
+      assert.equal(await page.getAttribute("#open-alerts", "aria-label"), "알림 · 할 일 2건");
+      await page.keyboard.press("Enter");
+      if (shots) await page.screenshot({ path: `${shots}/alerts.png` });
+      await page.keyboard.press("Escape");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "open-alerts");
+      await page.keyboard.press("Enter");
+      await page.focus("#need-907");
       await page.keyboard.press("Enter");
       await page.waitForSelector("#tab-decide[aria-pressed=true]");
       await page.waitForSelector("#words-907");
       assert.equal(await page.evaluate(() => document.activeElement.id), "more-907");
       // Dark is kept for the next start and is there before the page is drawn.
+      await page.click("#open-settings");
       await page.click("#theme-dark");
+      if (shots) await page.screenshot({ path: `${shots}/settings-dark.png` });
       assert.equal(await back(), DARK);
       await page.reload();
       assert.equal(await back(), DARK);
       assert.equal(await page.getAttribute('meta[name="theme-color"]', "content"), "#0d1117");
-      await page.waitForSelector("#theme-dark[aria-pressed=true]");
+      await page.waitForSelector("#theme-dark[aria-pressed=true]", { state: "attached" });
+      if (shots) await page.screenshot({ path: `${shots}/dark.png` });
+      await page.click("#open-settings");
       await page.click("#theme-light");
       assert.equal(await back(), LIGHT);
+      await page.locator("#settings form button").click();
       // Text at 200%, and the 320px that a 400% zoom leaves on a PC.
       for (const [width, size] of [[344, "200%"], [320, "100%"]]) {
         await page.setViewportSize({ width, height: 882 });
         await page.evaluate(s => { document.documentElement.style.fontSize = s; }, size);
-        for (const tab of ["active", "trouble", "decide", "done", "past"]) {
+        for (const tab of TABS) {
           await page.click(`#tab-${tab}`);
           const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth,
-            ...[...document.querySelectorAll("nav button, .card, #need")].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id || b.className)]);
+            ...[...document.querySelectorAll("nav button, .card, #hello")].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id || b.className)]);
           assert.deepEqual([Math.max(0, over[0]), ...over.slice(1)], [0], `${width}px ${size} ${tab}`);
         }
         if (shots) await page.screenshot({ path: `${shots}/text-${width}.png` });
@@ -250,6 +271,7 @@ async function main() {
       assert.match(text, /이전 정보입니다.*자동으로 다시 조회합니다/);
       assert.match(await live.textContent("#checked"), /^이전 정보/);
       assert.equal(await live.textContent("#need-title"), "최신 상태 미확인"); // never "nothing to do"
+      assert.equal(await live.textContent("#tab-decide"), "–조치 필요 · 미확인");
       if (shots) await live.screenshot({ path: `${shots}/error-${name}.png` });
       assert.equal(await live.isDisabled("#refresh"), name === "limit");
       mode = "ok";
@@ -317,7 +339,7 @@ async function main() {
     state.fail = true;
     await failing.click("#copy-908");
     await failing.waitForSelector("#said:has-text('최신 상태를 확인하지 못했습니다')");
-    assert.equal(await failing.textContent("#tab-decide b"), "0");
+    assert.equal(await failing.textContent("#tab-decide b"), "–");
     await failing.click("#tab-trouble");
     assert.match(await failing.textContent(".card:has(#more-908)"), /최신 상태 미확인/);
     await github.close();
