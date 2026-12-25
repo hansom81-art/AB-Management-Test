@@ -2,11 +2,11 @@
 // Work status is never stored here (share.js keeps the last public records): requests to api.github.com are not handled.
 // VERSION is written by scripts/dashboard_version.py. A new value is what makes browsers
 // install this file again, so a change without it would not reach installed apps.
-const VERSION = "20261225-afcf4e33";
+const VERSION = "20261225-b4a10fd0";
 const PREFIX = "ab-dashboard-";
 const CACHE = PREFIX + VERSION;
 const SHELL = ["./", "style.css", "theme.js", "app.js", "model.js", "feed.js", "share.js", "demo.js", "help.js", "flow.js",
-  "icons/nexus.svg"].map(p => new URL(p, self.location).href);
+  "icons/nexus-3-48.png", "icons/nexus-3-192.png"].map(p => new URL(p, self.location).href);
 
 self.addEventListener("install", event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);

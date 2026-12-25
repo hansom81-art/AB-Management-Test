@@ -414,10 +414,12 @@ async function main() {
       await app.close();
       const again = await phone.newPage();
       await again.goto(`${url}?demo=1`);
-      await again.waitForFunction(async () => (await caches.keys()).join().match(/^ab-dashboard-\d{8}-/));
-      await again.waitForTimeout(1000);
+      const latest = fs.readFileSync(path.join(APP, "index.html"), "utf8").match(VERSION)[0];
+      // The app reloads itself once, so wait for the finished new screen instead of a fixed time.
+      await again.waitForFunction(v => document.querySelector('meta[name="version"]')?.content === v &&
+        document.querySelector(".card"), latest);
       console.log("after one restart:", await again.title(), await version(again), await again.evaluate(() => caches.keys()));
-      assert.ok(await version(again));
+      assert.equal(await version(again), latest);
       await phone.close();
     }
   } finally {
