@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from agent_run import VERIFY, GitHub, RunError
+from agent_run import VERIFY, GitHub, RunError, default_repo
 
 # These can widen permissions, run code in every session, or loosen this gate.
 HELD = (".github/", ".claude/settings", ".claude/hooks/", ".mcp.json",
@@ -57,7 +57,7 @@ def merge(gh, number, branch, sha, tries=10, wait=5):
 
 def main(argv=None):
     top = argparse.ArgumentParser(description=__doc__)
-    top.add_argument("--repo", default=os.environ.get("CCR_TRIGGER_REPO"))
+    top.add_argument("--repo", default=default_repo(os.environ))
     top.add_argument("--pr", type=int, required=True)
     args = top.parse_args(argv)
     if not args.repo:
