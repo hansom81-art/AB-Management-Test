@@ -1,7 +1,10 @@
 name: gemini check
+run-name: ${{ inputs.request_id && format('gemini relay {0}', inputs.request_id) || 'gemini check' }}
 # Key check plus one short text answer. The user confirmed the key's project is on
 # the free tier (#89); remove --free-tier-confirmed if billing is ever attached.
-# Runs only when these files change, or by hand once on main.
+# With a request_id it answers one question instead (docs/gemini-relay.md). Only
+# accounts that can write to this repository can start it.
+# Otherwise it runs when these files change, or by hand.
 # Pull requests from forks never receive the secret.
 on:
   pull_request:
@@ -9,6 +12,12 @@ on:
       - .github/workflows/gemini-check.yml
       - scripts/gemini-check/**
   workflow_dispatch:
+    inputs:
+      request_id: {type: string, default: ""}
+      kind: {type: string, default: ""}
+      question: {type: string, default: ""}
+      url: {type: string, default: ""}
+      model: {type: string, default: ""}
 permissions:
   contents: read
 jobs:
@@ -19,7 +28,17 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: python3 scripts/gemini-check/check.py --free-tier-confirmed --skip-video | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !inputs.request_id }}
+        run: python3 scripts/gemini-check/check.py --free-tier-confirmed --skip-video | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - if: ${{ inputs.request_id }}
+        run: python3 scripts/gemini-check/relay.py answer --free-tier-confirmed
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          KIND: ${{ inputs.kind }}
+          QUESTION: ${{ inputs.question }}
+          URL: ${{ inputs.url }}
+          MODEL: ${{ inputs.model }}
