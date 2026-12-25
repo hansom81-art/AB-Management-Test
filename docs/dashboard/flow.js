@@ -27,8 +27,9 @@ export function readNote(raw) {
 }
 
 function mainState({ status, rec, warnings }) {
+  if (status.tab === "done") return "answered";
   if (!rec) return status.tab === "active" ? "waiting" : status.tab === "past" ? "stopped" : "unknown";
-  if (rec.state === "succeeded" || status.tab === "done") return "answered";
+  if (rec.state === "succeeded") return "answered";
   if (status.tab === "past") return "stopped";
   if (status.tone === "bad" && !["blocked", "failed"].includes(rec.state)) return "stalled";
   if (rec.state === "queued") return "waiting";
