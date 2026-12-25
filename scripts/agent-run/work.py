@@ -10,7 +10,7 @@ import os
 import re
 import sys
 
-from agent_run import GitHub, Ledger, RunError, check_target, default_repo
+from agent_run import BOT, GitHub, Ledger, RunError, check_target, default_repo
 
 CARD = "<!-- work-card:v1 {} -->"
 VERDICT = "<!-- work-verdict:v1 "        # how an issue ended; read by docs/dashboard/model.js
@@ -118,11 +118,13 @@ class Works:
         return found
 
     def put(self, number, mark, text):
-        """Creates or refreshes this account's one comment with `mark`."""
+        """Creates or refreshes the one comment with `mark`, written by a session or by Actions."""
         body = {"body": text + FOOTER}
         for comment in self.gh.pages(f"issues/{number}/comments"):
-            if comment["user"]["login"] == self.gh.owner and mark in (comment["body"] or ""):
-                self.gh.call(f"issues/comments/{comment['id']}", "PATCH", body)
+            old = comment["body"] or ""
+            if comment["user"]["login"] in (self.gh.owner, BOT) and mark in old:
+                if old.replace("\r\n", "\n").strip() != body["body"].strip():
+                    self.gh.call(f"issues/comments/{comment['id']}", "PATCH", body)
                 return comment["id"]
         return self.gh.call(f"issues/{number}/comments", "POST", body)["id"]
 

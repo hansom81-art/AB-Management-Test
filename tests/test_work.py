@@ -175,6 +175,28 @@ class WorkTest(unittest.TestCase):
         self.run_as(32, "succeeded", evidence_url=self.URL)
         self.assertEqual(self.works().reflect(32), [31])
 
+    def test_watcher_passes_on_a_result_that_the_session_did_not(self):
+        self.gh.add(31, "후속: #30\n둘째")          # finished by a session with older code (#108)
+        self.gh.add(32, "후속: #31\n셋째")
+        self.run_as(31, "succeeded", evidence_url=self.URL)
+        self.run_as(32, "succeeded", evidence_url=self.URL)
+        told = lambda n: sum("work-result:v1" in c["body"] for c in self.gh.comments.get(n, []))
+        with mock.patch.object(ar, "age", return_value=ar.TELL_LIMIT + 1), \
+                mock.patch.object(ar, "expired", return_value=None):
+            self.assertEqual(ar.sweep(self.gh), [])
+        self.assertEqual((told(30), told(31)), (1, 0))  # old news goes only to unfinished work
+        ar.sweep(self.gh)
+        self.assertEqual((told(30), told(31)), (1, 1))
+        calls, self.gh.call = [], lambda *a: calls.append(a)
+        ar.sweep(self.gh)
+        self.assertEqual(calls, [])  # nothing is written again
+
+    def test_a_failed_message_does_not_stop_the_watcher(self):
+        self.gh.add(31, "후속: #30\n둘째")
+        self.run_as(31, "succeeded", evidence_url=self.URL)
+        with mock.patch.object(work.Works, "reflect", side_effect=ar.RunError("HTTP 500")), mock.patch("builtins.print"):
+            self.assertEqual(ar.sweep(self.gh), [])
+
     def test_held_back_work_is_not_a_failure_and_not_a_plain_success(self):
         self.gh.add(31, "후속: #30\n도입 검토")
         self.run_as(31, "succeeded", evidence_url=self.URL)
