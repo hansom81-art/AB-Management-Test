@@ -178,6 +178,70 @@ class Flow(Case):
         self.assertEqual(other.export()["videos"], saved["videos"])
 
 
+class Approval(Case):
+    """An analysis of neither picture nor sound may not be approved, whichever way the approval comes in."""
+
+    def blind(self, parts=1):
+        key = self.analysed()
+        body = copy.deepcopy(self.store.latest(key))
+        for part in body["parts"][:parts]:
+            part["content"]["basis"] = {"frames": False, "audio": False}
+        self.store.take(body)
+        return key
+
+    def force(self, key):
+        """An approval stored before this rule existed."""
+        review = {**self.store.packet(key)["answer"], "decision": "approved", "reviewer": "사용자"}
+        with self.store.db() as db:
+            db.execute("UPDATE analyses SET review = ? WHERE hash = ?", (json.dumps(review), review["analysis"]))
+
+    def test_button_and_file(self):
+        key = self.blind()  # One such section among others is enough.
+        self.assertFalse(self.store.get(key)["analysis"]["observed"])
+        self.fails("no_original", self.store.decide, key, "approved")
+        self.fails("no_original", self.store.load, {**self.store.packet(key)["answer"], "decision": "approved"})
+        self.assertEqual(self.store.get(key)["state"], "pending")
+        self.store.decide(key, "rejected")
+        self.assertEqual(self.store.get(key)["state"], "rejected")
+
+    def test_older_approvals_and_backups(self):
+        key = self.blind()
+        self.force(key)
+        self.assertEqual(self.store.get(key)["state"], "pending")
+        saved = self.store.export()
+        other = archive.Archive(self.path.with_name("other.db"))
+        self.assertEqual(other.load(saved)["unapproved"], 1)
+        self.assertEqual(other.get(key)["state"], "pending")
+        self.assertIsNone(other.export()["videos"][0]["analyses"][-1]["review"])
+
+    def test_approval_cannot_be_carried_in_without_a_link(self):
+        key = self.analysed()
+        self.store.decide(key, "approved")
+        saved = self.store.export()
+        saved["videos"][0]["url"] = None
+        other = archive.Archive(self.path.with_name("other.db"))
+        self.assertEqual(other.load(saved)["unapproved"], 1)
+        [held] = other.find()["videos"]
+        self.assertEqual(other.get(other.attach(held["id"], DEMO % 1)["id"])["state"], "pending")
+
+    def test_approval_of_another_video_does_not_count(self):
+        self.store.decide(self.analysed(), "approved")
+        saved = self.store.export()
+        saved["videos"][0]["url"] = DEMO % 9
+        other = archive.Archive(self.path.with_name("other.db"))
+        self.assertEqual(other.load(saved)["unapproved"], 1)
+
+    def test_a_file_cannot_sign_as_the_owner(self):
+        key = self.analysed()
+        answer = {**self.store.packet(key)["answer"], "decision": "approved"}
+        for name in ("사용자", " 사용자 ", "사용자 (확인함)"):
+            self.fails("reviewer", self.store.load, {**answer, "reviewer": name})
+        self.store.load(answer)
+        self.assertFalse(self.store.get(key)["analysis"]["review"]["owner"])
+        self.store.decide(key, "approved")
+        self.assertTrue(self.store.get(key)["analysis"]["review"]["owner"])
+
+
 class BadInput(Case):
     def test_wrong_files_change_nothing(self):
         good = self.analysis()

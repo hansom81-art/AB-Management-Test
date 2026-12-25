@@ -1,11 +1,15 @@
 const $ = id => document.getElementById(id);
-const STATE = { approved: "검수 완료", pending: "검수 대기", rejected: "검수에서 반려", waiting: "분석 전", held: "원본 링크 없음" };
+const STATE = { approved: "승인됨", pending: "검수 대기", rejected: "검수에서 반려", waiting: "분석 전", held: "원본 링크 없음" };
+// What an approval is worth. Nothing here can prove that someone watched the video.
+const approval = a => a.synthetic ? "합성 자료 승인 (실제 검증 아님)" : a.review.owner ? "사용자 승인" : "승인됨 (작성자·원본 확인 안 됨)";
 const CHECK = { unverified: "독립 검증 안 됨", supported: "근거 확인됨", disputed: "반대 근거 있음" };
 const CERTAINTY = { stated: "이름이 나옴", likely: "불확실", unknown: "누구인지 모름" };
 const WHY = {
   schema: "파일의 형식이 맞지 않아 저장하지 않았습니다.", not_json: "JSON 형식이 아닙니다.", unknown_schema: "이 프로그램이 아는 형식이 아닙니다.",
   too_large: "파일이 너무 큽니다.", url: "영상 주소를 확인해 주세요.", duration: "영상 길이를 확인해 주세요.", busy: "이미 분석하고 있습니다.",
   stale: "검수한 뒤에 분석이 바뀌었습니다. 새 분석으로 다시 검수해 주세요.", no_url: "원본 영상 주소가 없어 등록할 수 없습니다.",
+  no_original: "화면과 음성을 모두 분석하지 않은 구간이 있어 승인할 수 없습니다. 다시 분석해 주세요.",
+  reviewer: "파일로 넣는 검수에는 '사용자'라는 이름을 쓸 수 없습니다.", not_review: "검수 결과 파일이 아닙니다.",
   no_source: "근거 주소가 없는 주장 확인 결과가 있어 저장하지 않았습니다.", not_found: "기록을 찾을 수 없습니다.", has_url: "이미 원본 주소가 있습니다.",
   no_analysis: "아직 분석이 없습니다.", not_connected: "시험판은 예시 영상만 분석합니다. 이 영상은 목록에 두었고, 분석 결과 파일을 넣을 수 있습니다.",
   no_key: "Gemini API 키가 없어 분석을 요청하지 않았습니다.", no_sdk: "Gemini 프로그램(google-genai)이 설치되지 않았습니다.",
@@ -69,29 +73,31 @@ function save(name, text) {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
-async function take(text) {
+async function take(text, only) {
   let body;
   try { body = JSON.parse(text.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "")); } catch { throw new Error(WHY.not_json); }
+  // A backup may carry approvals, so it is not accepted where a review is expected.
+  if (only && body?.schema !== only) throw new Error(WHY.not_review);
   const got = await api("import", "POST", body);
   notice({ "video-review/1": "검수 결과를 저장했습니다.",
     "video-analysis/1": got.created ? "분석 결과를 넣었습니다. 검수를 기다립니다." : "이미 있는 분석이라 추가하지 않았습니다.",
-    "video-archive/1": `영상 ${got.total}개 중 새로운 ${got.created}개를 넣었습니다.` }[got.kind]);
+    "video-archive/1": `영상 ${got.total}개 중 새로운 ${got.created}개를 넣었습니다.${got.unapproved ? ` 조건에 맞지 않는 승인 ${got.unapproved}개는 검수 대기로 바꿨습니다.` : ""}` }[got.kind]);
   if (got.id && location.hash !== `#${got.id}`) location.hash = got.id; else await draw();
 }
 
-function importer(title, help) {
+function importer(title, help, only) {
   const text = el("textarea", { placeholder: "{ ... }", spellcheck: false });
   return el("details", { className: "importer" }, el("summary", {}, title), el("div", {}, el("p", { className: "soft" }, help),
     field("파일 고르기", el("input", { type: "file", accept: ".json,application/json", onchange: act(async e => {
       const [file] = e.target.files;
-      if (file) await take(await file.text());
+      if (file) await take(await file.text(), only);
     }) })),
-    field("또는 붙여넣기", text), button("넣기", act(() => take(text.value)), "main")));
+    field("또는 붙여넣기", text), button("넣기", act(() => take(text.value, only)), "main")));
 }
 
 function labels(v) {
   return el("div", { className: "row" },
-    v.job === "running" ? badge("분석 중", "pending") : null, badge(STATE[v.state], v.state),
+    v.job === "running" ? badge("분석 중", "pending") : null, badge(v.state === "approved" ? approval(v.analysis) : STATE[v.state], v.state),
     v.newer ? badge(`새 분석: ${STATE[v.newer]}`, v.newer) : null, v.job === "failed" ? badge("분석 오류", "bad") : null,
     v.analysis?.synthetic ? badge("합성 예시") : null, badge(v.category));
 }
@@ -186,7 +192,7 @@ function facts(v, a) {
     a.unverified.length ? part("확인하지 못한 것", el("ul", {}, a.unverified.map(u => el("li", {}, u)))) : null,
     part("출처", el("ul", { className: "soft" }, el("li", {}, `분석: ${a.provider} · ${a.model}`), el("li", {}, `분석 시각: ${when(a.analyzed_at)}`),
       el("li", {}, `지시문 버전: ${a.prompt}`), el("li", {}, `저장된 분석: ${v.versions}개`),
-      el("li", {}, a.review ? `검수: ${a.review.reviewer} · ${when(a.review.reviewed_at)} · ${STATE[a.review.decision]}` : "검수: 아직 없음")),
+      el("li", {}, a.review ? `검수: ${a.review.reviewer} · ${when(a.review.reviewed_at)} · ${a.review.decision === "approved" ? approval(a) : STATE.rejected}` : "검수: 아직 없음")),
       a.review?.notes ? el("p", {}, a.review.notes) : null),
   ];
 }
@@ -202,8 +208,8 @@ function review(v) {
       const text = JSON.stringify(await api(`videos/${v.id}/packet`), null, 1);
       try { await navigator.clipboard.writeText(text); notice("복사했습니다. GPT에 붙여넣어 주세요."); } catch { save(`review-${v.id}.json`, text); }
     })),
-    importer("GPT 검수 결과 넣기", "GPT가 돌려준 JSON을 그대로 넣습니다."),
-    v.url ? el("div", { className: "row" }, decide("내가 확인하고 등록", "approved", "main"), decide("반려", "rejected")) : null);
+    importer("GPT 검수 결과 넣기", "GPT가 돌려준 JSON을 그대로 넣습니다.", "video-review/1"),
+    v.url ? el("div", { className: "row" }, v.analysis.observed ? decide("내가 확인하고 등록", "approved", "main") : el("span", { className: "soft" }, WHY.no_original), decide("반려", "rejected")) : null);
 }
 
 function editor(v) {

@@ -19,6 +19,7 @@ SCHEMA = json.loads((HERE / "schema.json").read_text(encoding="utf-8"))
 CATEGORIES = SCHEMA["$defs"]["content"]["properties"]["category"]["enum"]
 YOUTUBE = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
            "youtube-nocookie.com", "www.youtube-nocookie.com"}
+OWNER = "사용자"
 TRACKING = re.compile(r"utm_.*|fbclid|gclid|si|feature", re.I)
 TABLES = """
 CREATE TABLE videos (id TEXT PRIMARY KEY, url TEXT UNIQUE, duration INTEGER, job TEXT NOT NULL DEFAULT 'idle',
@@ -150,6 +151,19 @@ def read_analysis(body):
     return body
 
 
+def observed(body):
+    """Whether the analysis says that every part came from picture or sound. The model's word, not proof."""
+    return all(any(p["content"]["basis"].values()) for p in body["parts"])
+
+
+def standing(review, body, key, url):
+    """The review if it may count. An approval needs a link, an observed video and this very record,
+    also when it came from a backup or was stored before this rule existed."""
+    if review and review["decision"] == "approved" and not (url and observed(body) and review["video"] == key):
+        return None
+    return review
+
+
 def folded(text):
     return unicodedata.normalize("NFKC", text).casefold()
 
@@ -274,11 +288,21 @@ class Archive:
             last = db.execute("SELECT * FROM analyses WHERE video = ? ORDER BY n DESC", (body["video"],)).fetchone()
             if not last or last["hash"] != body["analysis"]:
                 raise Bad("stale")  # The reviewer saw something else than what would be approved.
+            made = json.loads(last["body"])
             if body["decision"] == "approved" and not row["url"]:
                 raise Bad("no_url")
-            self.check_claims(json.loads(last["body"]), body)
+            if body["decision"] == "approved" and not observed(made):
+                raise Bad("no_original")  # Neither picture nor sound was analysed, so nothing can be confirmed.
+            self.check_claims(made, body)
             db.execute("UPDATE analyses SET review = ? WHERE n = ?", (json.dumps(body, ensure_ascii=False), last["n"]))
         return {"id": body["video"]}
+
+    def bring(self, body):
+        """A review from a file. Only the button on the screen may sign as the owner."""
+        check(body, "review")
+        if folded(body["reviewer"]).strip().startswith(OWNER):
+            raise Bad("reviewer")
+        return self.review(body)
 
     @staticmethod
     def check_claims(analysis, review):
@@ -316,7 +340,7 @@ class Archive:
         with self.db() as db:
             old = db.execute("SELECT review FROM analyses WHERE video = ? AND hash = ?", (key, form["analysis"])).fetchone()
         kept = json.loads(old["review"]) if old and old["review"] else form
-        return self.review({**form, "reviewer": "사용자", "decision": decision, "notes": kept["notes"], "claims": kept["claims"]})
+        return self.review({**form, "reviewer": OWNER, "decision": decision, "notes": kept["notes"], "claims": kept["claims"]})
 
     # Reading
 
@@ -333,7 +357,8 @@ class Archive:
 
     def view(self, db, row):
         rows = db.execute("SELECT * FROM analyses WHERE video = ? ORDER BY n DESC", (row["id"],)).fetchall()
-        reviews = [json.loads(r["review"]) if r["review"] else None for r in rows]
+        reviews = [standing(json.loads(r["review"]), json.loads(r["body"]), row["id"], row["url"]) if r["review"] else None
+                   for r in rows]
         # An approved analysis stays on screen until a newer one is approved as well.
         shown = next((i for i, r in enumerate(reviews) if r and r["decision"] == "approved"), 0)
         latest = reviews[0]["decision"] if rows and reviews[0] else "pending" if rows else None
@@ -389,8 +414,9 @@ class Archive:
             "unverified": list(dict.fromkeys(u for _, _, c in parts for u in c["unverified"])),
             "frames": all(c["basis"]["frames"] for _, _, c in parts),
             "audio": all(c["basis"]["audio"] for _, _, c in parts),
-            "missing": gaps(duration, body["parts"]),
-            "review": review and {k: review[k] for k in ("reviewer", "reviewed_at", "decision", "notes")}}
+            "observed": observed(body), "missing": gaps(duration, body["parts"]),
+            "review": review and {**{k: review[k] for k in ("reviewer", "reviewed_at", "decision", "notes")},
+                                  "owner": review["reviewer"] == OWNER}}
 
     def latest(self, key):
         with self.db() as db:
@@ -440,22 +466,24 @@ class Archive:
                 identify(video["url"])
             elif not video["analyses"]:
                 raise Bad("schema", "$.videos")
-        created = 0
+        created = dropped = 0
         for video in body["videos"]:
             done = self.add(video["url"], video["duration"]) if video["url"] else None
             for item in video["analyses"]:
-                review = item["review"] and json.dumps(item["review"], ensure_ascii=False)
-                got = self.take({**item["analysis"], "url": video["url"]}, review)
+                key = identify(video["url"])[0] if video["url"] else None
+                review = standing(item["review"], item["analysis"], key, video["url"])
+                got = self.take({**item["analysis"], "url": video["url"]}, review and json.dumps(review, ensure_ascii=False))
+                dropped += bool(got["created"] and item["review"] and not review)
                 done = done or got
             if done["created"]:
                 created += 1
                 self.edit(done["id"], video["edit"])
-        return {"created": created, "total": len(body["videos"])}
+        return {"created": created, "total": len(body["videos"]), "unapproved": dropped}
 
     def load(self, body):
         """Any file this program understands, told apart by its schema name."""
         kind = body.get("schema") if type(body) is dict else None
-        kinds = {"video-analysis/1": self.take, "video-review/1": self.review, "video-archive/1": self.restore}
+        kinds = {"video-analysis/1": self.take, "video-review/1": self.bring, "video-archive/1": self.restore}
         if type(kind) is not str or kind not in kinds:
             raise Bad("unknown_schema")
         return {"kind": kind, **kinds[kind](body)}

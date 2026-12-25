@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Trades review requests and answers with another program through files. See docs/video-exchange.md.
 
-It uses no network. Whoever can write into the inbox can answer, so an answer never proves
+It uses no network. With --shared it also copies the request and answer files to and from a
+folder that another program, such as Google Drive for desktop, keeps in step. Whoever can write into the inbox can answer, so an answer never proves
 who wrote it or that the video was opened; what is stored says so.
 """
 import argparse
@@ -19,7 +20,7 @@ import tempfile
 import time
 
 import analyze
-from archive import Archive, Bad, check
+from archive import Archive, Bad, check, observed, standing
 
 LARGEST = 2_000_000
 SETTLE = 2  # seconds a file must have been left alone, for writers that cannot rename
@@ -43,21 +44,26 @@ ANSWER = {
 TABLE = """CREATE TABLE IF NOT EXISTS requests (n INTEGER PRIMARY KEY, request TEXT UNIQUE NOT NULL, video TEXT NOT NULL,
   analysis TEXT NOT NULL, issued REAL NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL DEFAULT 'waiting',
   answer TEXT, original TEXT, simulated INTEGER)"""
+TAKEN = "CREATE TABLE IF NOT EXISTS taken (name TEXT, hash TEXT, PRIMARY KEY (name, hash))"
 
 
 class Exchange:
-    def __init__(self, folder, store, clock=time.time):
+    def __init__(self, folder, store, clock=time.time, shared=None):
         folder = pathlib.Path(folder).expanduser().resolve()
+        shared = shared and pathlib.Path(shared).expanduser().resolve()
         # This repository is public; what someone watches must not be able to land in a checkout.
-        if any((p / ".git").exists() for p in (folder, *folder.parents)):
+        if any((p / ".git").exists() for f in (folder, shared) if f for p in (f, *f.parents)):
             raise PermissionError("the exchange folder may not be inside a git repository")
-        self.folder, self.store, self.clock = folder, store, clock
+        if shared and (shared == folder or folder in shared.parents or shared in folder.parents):
+            raise PermissionError("the shared folder must be separate: the private one holds more than requests")
+        self.folder, self.store, self.clock, self.shared = folder, store, clock, shared
         for path in (folder, *(folder / n for n in ("outbox", "inbox", "spool", "done", "refused"))):
             path.mkdir(mode=0o700, parents=True, exist_ok=True)
             path.chmod(0o700)
         (folder / "state.db").touch(mode=0o600)
         with self.db() as db:
             db.execute(TABLE)
+            db.execute(TAKEN)
 
     @contextlib.contextmanager
     def db(self):
@@ -75,9 +81,13 @@ class Exchange:
     def latest(self, video):
         """The newest analysis with its hash and review, or None."""
         with self.store.db() as db:
-            row = db.execute("SELECT * FROM analyses WHERE video = ? ORDER BY n DESC", (video,)).fetchone()
-        return row and {"hash": row["hash"], "body": json.loads(row["body"]),
-                        "review": json.loads(row["review"]) if row["review"] else None}
+            row = db.execute("SELECT a.*, v.url FROM analyses a JOIN videos v ON v.id = a.video WHERE video = ? ORDER BY n DESC",
+                             (video,)).fetchone()
+        if not row:
+            return None
+        body = json.loads(row["body"])
+        return {"hash": row["hash"], "body": body,
+                "review": standing(json.loads(row["review"]), body, video, row["url"]) if row["review"] else None}
 
     # Asking
 
@@ -89,7 +99,7 @@ class Exchange:
             raise Bad("no_analysis")
         if last["review"]:
             raise Bad("already_reviewed")
-        if not all(any(p["content"]["basis"].values()) for p in last["body"]["parts"]):
+        if not observed(last["body"]):
             raise Bad("no_original")  # The model saw neither picture nor sound, so there is nothing to confirm.
         self.tidy()
         with self.db() as db:
@@ -136,6 +146,55 @@ class Exchange:
                     path.unlink()
         return ended
 
+    # Passing on
+
+    def carry(self):
+        """Copies new answers in and open requests out. In the shared folder it only ever removes its own requests."""
+        inbox, outbox = self.shared / "inbox", self.shared / "outbox"
+        if not (inbox.is_dir() and outbox.is_dir()):
+            raise Bad("no_shared_folder")  # Not created here: the program that syncs it may just not be running.
+        for path in sorted(inbox.glob("*.json")):
+            with contextlib.suppress(FileNotFoundError):
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                with path.open("rb") as file:
+                    raw = file.read(LARGEST + 1)  # One byte too many, so that it is refused later on.
+                self.bring(path.name, raw, info.st_mtime)
+        with self.db() as db:
+            for row in db.execute("SELECT * FROM requests ORDER BY n").fetchall():
+                there, draft = outbox / self.outgoing(row).name, outbox / f"{row['request']}.part"
+                if row["state"] != "waiting":
+                    there.unlink(missing_ok=True)
+                    draft.unlink(missing_ok=True)
+                elif not there.exists() and self.outgoing(row).exists():
+                    write(draft, there, json.loads(self.outgoing(row).read_text(encoding="utf-8")))
+
+    def bring(self, name, raw, changed):
+        """The original stays where it is, so what was already taken is remembered by name and content."""
+        seen = (name, hashlib.sha256(raw).hexdigest())
+        with self.db() as db:
+            if db.execute("SELECT 1 FROM taken WHERE (name, hash) = (?, ?)", seen).fetchone():
+                return
+            draft = self.folder / "inbox" / f"{secrets.token_hex(16)}.part"
+            try:
+                draft.write_bytes(raw)
+                draft.chmod(0o600)
+                os.utime(draft, (changed, changed))  # When it was written decides whether it was in time.
+                draft.replace(draft.with_suffix(".json"))
+            finally:
+                draft.unlink(missing_ok=True)
+            db.execute("INSERT INTO taken VALUES (?, ?)", seen)
+
+    def turn(self):
+        """One complete pass: answers in, handled, and the shared requests brought up to date."""
+        if not self.shared:
+            return self.sync()
+        self.carry()
+        done = self.sync()
+        self.carry()
+        return done
+
     # Receiving
 
     def sync(self):
@@ -178,7 +237,9 @@ class Exchange:
         row = db.execute("SELECT * FROM requests WHERE request = ?", (body["request"],)).fetchone()
         if not row:
             raise Bad("unknown_request")
-        mark = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        # A reviewer asked again words its notes anew; the same verdict is still the same answer.
+        same = {**body, "review": {k: v for k, v in body["review"].items() if k not in ("reviewed_at", "notes")}}
+        mark = hashlib.sha256(json.dumps(same, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         if row["answer"] == mark:
             return "duplicate"
         if row["state"] != "waiting":
@@ -249,6 +310,28 @@ def read(path, size):
     return body
 
 
+def show(found):
+    for item in found:
+        print(json.dumps(item, ensure_ascii=False), flush=True)
+
+
+def watch(box, every, wait=time.sleep):
+    """Repeats until stopped. A folder that is away for a while is reported once and tried again."""
+    trouble = None
+    while True:
+        try:
+            show(box.turn())
+            now = None
+        except Bad as bad:
+            now = bad.code
+        except (OSError, sqlite3.OperationalError) as error:
+            now = type(error).__name__
+        if now != trouble:
+            show([{"request": None, "result": "trouble" if now else "recovered", "code": now}])
+        trouble = now
+        wait(every)
+
+
 def mock_review(folder):
     """Stands in for a reviewer, for made-up analyses only. It judges nothing."""
     folder = pathlib.Path(folder).expanduser()
@@ -286,9 +369,11 @@ def main():
     top = argparse.ArgumentParser(description=__doc__)
     top.add_argument("--store", default="~/.video-knowledge-archive/archive.db")
     top.add_argument("--folder", default="~/.video-knowledge-archive/exchange")
+    top.add_argument("--shared", help="folder with an inbox and an outbox that another program syncs; what is copied there leaves this computer")
     steps = top.add_subparsers(dest="step", required=True)
     steps.add_parser("send", help="ask for a review of one video").add_argument("video")
     steps.add_parser("sync", help="take in answers and end old requests")
+    steps.add_parser("watch", help="sync again and again until stopped").add_argument("--every", type=int, default=60, help="seconds")
     steps.add_parser("status", help="list all requests")
     steps.add_parser("mock-review", help="answer requests about made-up videos, for testing")
     steps.add_parser("demo", help="one complete round trip on made-up data")
@@ -297,13 +382,19 @@ def main():
         return demo()
     if args.step == "mock-review":
         return mock_review(args.folder)
-    box = Exchange(args.folder, Archive(args.store))
+    box = Exchange(args.folder, Archive(args.store), shared=args.shared)
     try:
-        found = [box.send(args.video)] if args.step == "send" else getattr(box, args.step)()
+        if args.step == "watch":
+            with contextlib.suppress(KeyboardInterrupt):
+                watch(box, max(args.every, 1))
+        elif args.step == "send":
+            show([box.send(args.video)])
+            if box.shared:
+                box.carry()
+        else:
+            show(box.turn() if args.step == "sync" else box.status())
     except Bad as bad:
         sys.exit(f"거부: {bad.code}")
-    for item in found:
-        print(json.dumps(item, ensure_ascii=False))
 
 
 if __name__ == "__main__":

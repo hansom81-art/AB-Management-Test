@@ -61,7 +61,7 @@ async function main() {
   await answer("{");
   await page.waitForSelector("#notice:has-text('JSON 형식이 아닙니다')");
   await answer("```json\n" + JSON.stringify(packet.answer) + "\n```");
-  await page.waitForSelector(".badge:has-text('검수 완료')");
+  await page.waitForSelector(".badge:has-text('합성 자료 승인 (실제 검증 아님)')");
   assert.match(await page.textContent("#view"), /반대 근거 있음.*GPT/s);
 
   // Jumps lead to the right second; a doubtful time is not a link.
@@ -116,6 +116,40 @@ async function main() {
   await page.waitForSelector("h2:has-text('<img')");
   assert.match(await page.textContent("#view"), /원본 영상 주소가 없어/);
   assert.equal(await page.locator("main img").count(), 0);
+  await page.click("text=삭제");
+  await page.waitForSelector("#count:has-text('3개 중 3개')");
+
+  // Neither picture nor sound was analysed: no way to approve, on screen or by a pasted review.
+  const blind = structuredClone(packet.analysis);
+  blind.url = "https://www.youtube.com/watch?v=SYNTH-blind";
+  blind.synthetic = false;
+  blind.parts[0].content.basis = { frames: false, audio: false };
+  const paste = async body => {
+    if (!await page.locator(".importer[open]").count()) await page.click(".importer summary");
+    await page.fill(".importer textarea", JSON.stringify(body));
+    await page.click(".importer >> text=넣기 >> nth=-1");
+  };
+  await paste(blind);
+  await page.waitForSelector("text=승인할 수 없습니다");
+  assert.equal(await page.locator("text=내가 확인하고 등록").count(), 0);
+  assert.ok(await page.isVisible("text=반려"));
+  const { answer: form } = await (await page.request.get(`${url}api/videos/yt-SYNTH-blind/packet`)).json();
+  await paste({ ...form, decision: "approved" });
+  await page.waitForSelector("#notice:has-text('승인할 수 없습니다')");
+  await paste(await (await page.request.get(`${url}api/export`)).json());
+  await page.waitForSelector("#notice:has-text('검수 결과 파일이 아닙니다')");
+  if (shots) await page.screenshot({ path: `${shots}/blind.png`, fullPage: true });
+  // An observed one can be approved, but a pasted approval is not called verified.
+  blind.parts[0].content.basis.audio = true;
+  await page.click("text=← 목록");
+  await page.waitForSelector("#items");
+  await paste(blind);
+  await page.waitForSelector("text=내가 확인하고 등록");
+  const { answer: next } = await (await page.request.get(`${url}api/videos/yt-SYNTH-blind/packet`)).json();
+  await paste({ ...next, decision: "approved" });
+  await page.waitForSelector(".badge:has-text('승인됨 (작성자·원본 확인 안 됨)')");
+  await page.click("text=내가 확인하고 등록");
+  await page.waitForSelector(".badge:has-text('사용자 승인')");
   await page.click("text=삭제");
   await page.waitForSelector("#count:has-text('3개 중 3개')");
 
