@@ -301,6 +301,19 @@ class AgentRunTest(unittest.TestCase):
         calls, sweep = self.missed([])
         self.assertEqual((sweep(), calls), ([], []))
 
+    def test_queued_record_that_loses_the_race_to_a_claim_starts_nothing(self):
+        self.gh.before_post = lambda: self.claim()  # the session posts first (#127)
+        ar.queue(self.led)
+        self.assertEqual([r["state"] for r in self.led.records()], ["queued", "accepted"])
+        self.assertGreater(*(r["comment_id"] for r in self.led.records()))
+        self.age_record(0, "created_at", ar.TIMER_LIMIT + 5)
+        calls, sweep = self.missed([])
+        self.assertEqual((sweep(), calls), ([], []))
+        ar.Ledger.move(self.led, self.led.records()[1], "failed", reason="x")
+        ar.retry(self.led)  # a real retry still waits for a new session
+        calls, sweep = self.missed([("s9", None)])
+        self.assertEqual((sweep(), len(calls)), ([], 1))
+
     def test_claude_cannot_keep_starting_itself(self):
         for number in range(4, 8):
             self.by_app("claude", number, number - 1)
