@@ -67,8 +67,9 @@ class BrandAssets(unittest.TestCase):
 
     def test_refuses_without_changing_anything(self):
         version = dashboard_version.digest(self.app)
+        used = next((self.app / "icons").glob("*-512.png")).name.split("-512")[0].removesuffix("-maskable")
         for box, name in (((150, 50, 450, 350), "test-1"), ((0, 0, 40, 40), "test-1"),
-                          ((0, 0, 9999, 10), "test-1"), (BOX, "nexus-2"), (BOX, "../x")):
+                          ((0, 0, 9999, 10), "test-1"), (BOX, used), (BOX, "../x")):
             with self.assertRaises(ValueError):
                 brand_assets.apply(self.source, box, name, self.app)
         self.assertEqual(dashboard_version.digest(self.app), version)

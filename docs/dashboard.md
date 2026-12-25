@@ -17,7 +17,7 @@ Claude 작업의 상태를 한 화면에서 보는 읽기 전용 웹 페이지�
 | `app.js`, `style.css` | 화면 |
 | `theme.js` | 밝게·어둡게 선택. 화면이 그려지기 전에 적용한다 |
 | `sw.js`, `manifest.webmanifest`, `icons/` | 홈 화면 설치 |
-| `icons/nexus.svg` | 아이콘 원본. 네 점을 이은 N 모양이며 PNG는 이 파일로 만들었다 |
+| `icons/nexus-3-*.png` | 확정 로고의 심벌. 원본과 교체 방법은 [brand.md](brand.md)에 있다 |
 | `scripts/dashboard_version.py` | 화면 버전 기록 |
 | `demo.js` | 합성 데이터. 주소 끝에 `?demo=1`을 붙이면 표시와 함께 보인다 |
 
