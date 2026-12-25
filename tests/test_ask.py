@@ -61,6 +61,31 @@ class AskTest(unittest.TestCase):
         self.assertIn("무료 등급입니다", shown["answer"])
         self.assertEqual(shown["answer_from"], "GPT")
 
+    def test_an_order_without_a_question_number_restarts_once(self):  # regression: #106
+        self.claim()
+        q = self.put()
+        order = "[GPT → Claude] 추가 요구"
+        self.reply(order)["created_at"] = ago(60)  # the live session could read this one
+        self.block(q)
+        self.reply(order, app="claude")["created_at"] = ago(-5)
+        self.reply(f"메모 {order}")["created_at"] = ago(-5)
+        self.assertEqual(ask.settle(self.gh), [])
+        for _ in range(2):
+            self.reply(order)["created_at"] = ago(-5)
+        self.assertEqual(ask.settle(self.gh), ["#7: GPT의 새 지시로 작업 재개 요청"])
+        self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked", "queued"]))
+        self.assertEqual(self.box.get(q["id"])["state"], "open")  # an order is not an answer
+
+    def test_an_order_does_not_restart_other_work(self):
+        self.claim()
+        ar.finish(self.led, "s1", "blocked", reason="x", needs="로그인", action="로그인한다")
+        self.reply("[GPT → Claude] 계속")["created_at"] = ago(-5)
+        self.assertEqual(ask.settle(self.gh), [])  # only the user can unblock this
+        self.led.create("blocked", run_id="s2", attempt=2, waits="Q-7-1")
+        self.led.create("blocked", run_id="s3", attempt=3, waits="Q-7-1")
+        self.reply("[GPT → Claude] 계속")["created_at"] = ago(-5)
+        self.assertEqual(ask.settle(self.gh), [])  # attempts are used up
+
     def test_a_live_session_reads_the_answer_itself(self):
         self.claim()
         q = self.put()
