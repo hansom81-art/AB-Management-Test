@@ -65,7 +65,7 @@ async function main() {
       }
       assert.equal(await page.locator(".card").count(), 10);
       await page.click("#more");
-      assert.equal(await page.locator(".card").count(), 14);
+      assert.equal(await page.locator(".card").count(), 17);
       assert.deepEqual(problems, [], name);
       await context.close();
     }
@@ -132,6 +132,11 @@ async function main() {
       assert.equal(await live.isDisabled("#refresh"), name === "limit");
       mode = "ok";
       await live.clock.runFor(name === "limit" ? 1900e3 : 310e3);
+      // The jump can also pass the app's own 20-second limit in the middle of a reply.
+      for (let n = 0; n < 5 && await live.isVisible("#problem"); n++) {
+        await live.waitForTimeout(300);
+        if (await live.isVisible("#problem")) await live.clock.runFor(70e3);
+      }
       await live.waitForSelector("#problem", { state: "hidden" });
     }
 

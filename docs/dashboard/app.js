@@ -2,10 +2,10 @@ import { ago, build } from "./model.js";
 import { Feed, UNREACHED } from "./feed.js";
 import { demo } from "./demo.js";
 
-const TABS = [["active", "진행 중"], ["trouble", "장애"], ["decide", "승인 필요"], ["done", "완료"], ["all", "전체"]];
+const TABS = [["active", "AI 처리 중"], ["trouble", "미해결"], ["decide", "내 조치 필요"], ["done", "완료"], ["all", "전체"]];
 const EMPTY = {
-  active: "지금 진행 중인 작업이 없습니다.", decide: "승인이 필요한 작업이 없습니다.",
-  trouble: "실패하거나 멈춘 작업이 없습니다.",
+  active: "지금 진행 중인 작업이 없습니다.", decide: "사용자가 할 일이 없습니다.",
+  trouble: "AI가 해결하지 못한 작업이 없습니다.",
   done: "완료된 작업이 없습니다.", all: "등록된 작업이 없습니다.",
 };
 const PULL = { open: "병합 전", merged: "병합됨", closed: "병합 없이 닫힘", unknown: "상태 확인 불가" };
@@ -59,16 +59,16 @@ const row = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, .
 function actions(c) {
   const links = {
     issue: [c.url, "이슈 열기"],
-    session: c.session && [c.session, "Claude 세션"],
+    question: c.question && [c.question.url, "GPT 질문"],
     pull: c.pull && [c.pull.url, `PR #${c.pull.number}`],
     evidence: c.evidence && [c.evidence.url, c.evidence.tested ? "검증 결과" : "결과 댓글"],
     child: c.child && [c.child.url, `후속 #${c.child.number}`],
   };
   const first = links[c.next.to] ? c.next.to : "issue";
-  const strong = { session: "Claude 세션 열기", evidence: `${links.evidence?.[1]} 보기`,
+  const strong = { question: "질문과 답변 보기", evidence: `${links.evidence?.[1]} 보기`,
     pull: c.pull?.state === "open" ? `PR #${c.pull.number} 검토하기` : `PR #${c.pull?.number} 보기`,
     child: `후속 #${c.child?.number} 열기`,
-    issue: c.status.tab === "decide" ? "이슈에서 사유 확인하기" : "이슈 열기" };
+    issue: c.status.tab === "decide" ? "이슈에서 조치하기" : "이슈 열기" };
   const make = (name, className) => {
     const a = link(links[name][0], className ? strong[name] : links[name][1]);
     a.className = className;
@@ -90,6 +90,9 @@ function card(c, now) {
     el("dl", {},
       row("지시", `${c.from}${c.request ? ` · ${c.request}` : ""}`),
       c.pull ? row("PR", `#${c.pull.number} ${PULL[c.pull.state]}`) : null,
+      c.question ? row("GPT에게 질문", c.question.text) : null,
+      c.question?.answer ? row("GPT 답변", link(c.question.answer, c.question.name)) : null,
+      c.session ? row("작업 기록", link(c.session, "Claude 세션 (근거 확인용)")) : null,
       c.parent ? row("이전 이슈", `#${c.parent}`) : null,
       c.attempts > 1 ? row("시도", `${c.attempts}회 (마지막 시도를 표시)`) : null));
   details.addEventListener("toggle", () => {
@@ -104,7 +107,7 @@ function card(c, now) {
       c.reason && c.status.tab !== "done" ? row("사유", c.reason) : null,
       c.lastStep ? row("최근 진척", el("span", { className: c.lastStep.failed ? "failed" : "" },
         c.lastStep.text), el("time", {}, ` · ${ago(c.lastStep.at, now)}`)) : null,
-      c.next.text ? row("다음", c.next.text) : null),
+      c.next.text ? row(c.status.tab === "decide" ? "할 일" : "다음", c.next.text) : null),
     ...c.warnings.map(w => el("p", { className: "warn" }, w)),
     c.status.tab === "active" && c.beat
       ? el("p", { className: "small" }, `작동 신호 ${ago(c.beat, now)}`) : null,
