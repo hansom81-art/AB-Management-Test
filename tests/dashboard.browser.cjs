@@ -9,6 +9,7 @@ const { chromium } = require("playwright");
 
 const APP = path.join(__dirname, "../docs/dashboard");
 const VERSION = /\d{8}-[0-9a-f]{8}/g;
+const LIGHT = "rgb(245, 245, 247)", DARK = "rgb(13, 17, 23)";
 const NEXT = "20991231-ffffffff";
 const { SHOTS: shots, OLD: old } = process.env;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
@@ -41,9 +42,9 @@ async function main() {
   const { server, url } = await serve(site);
   const browser = await chromium.launch();
   try {
-    // Every tab at each size, also on a phone in light mode.
+    // Every tab at each size. A phone in dark mode still starts light.
     for (const [name, width, height, extra] of [["folded", 344, 882], ["unfolded", 690, 829], ["pc", 1280, 800],
-      ["light-phone", 344, 882, { colorScheme: "light" }]]) {
+      ["wide-folded", 430, 932], ["wide-unfolded", 960, 829], ["night-phone", 344, 882, { colorScheme: "dark" }]]) {
       const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
         deviceScaleFactor: shots ? 2 : 1, ...extra });
       const page = await context.newPage(), problems = [];
@@ -51,9 +52,12 @@ async function main() {
       page.on("console", m => problems.push(m.text()));
       await page.goto(`${url}?demo=1`);
       await page.waitForSelector(".card");
-      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(13, 17, 23)");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgba(0, 0, 0, 0)");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), LIGHT);
       const first = await page.locator(".card h2").first().boundingBox();
-      assert.ok(first.y + first.height < height * .6, `${name}: the first title is at ${first.y}`);
+      const banner = await page.locator("#demo").boundingBox(); // the real page does not have it
+      const top = first.y - banner.height - 8;
+      assert.ok(top + first.height < height * .6, `${name}: the first title is at ${top}`);
       for (const tab of ["active", "trouble", "decide", "done", "past"]) {
         await page.click(`#tab-${tab}`);
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -86,6 +90,51 @@ async function main() {
       if (!await parallel.locator("textarea").count()) await page.click("#more-923");
       if (shots) await parallel.screenshot({ path: `${shots}/${name}-detail.png` });
       assert.deepEqual(problems, [], name);
+      await context.close();
+    }
+
+    // The first screen, the chosen theme, enlarged text and the keyboard.
+    {
+      const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR" });
+      const page = await context.newPage();
+      page.setDefaultTimeout(10000);
+      const back = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+      await page.goto(`${url}?demo=1`);
+      await page.waitForSelector(".card");
+      assert.match(await page.textContent("#checked"), /^연결됨 · .*기준/);
+      assert.equal(await page.textContent("#need-title"), `할 일 ${await page.textContent("#tab-decide b")}건`);
+      const end = await page.locator("#tabs").boundingBox();
+      assert.ok(end.y + end.height < 882 * .6, "the action and the counts fit on the first screen");
+      // Keyboard only: refresh, the action, then its card is open and has the focus.
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "refresh");
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector("#tab-decide[aria-pressed=true]");
+      await page.waitForSelector("#words-907");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "more-907");
+      // Dark is kept for the next start and is there before the page is drawn.
+      await page.click("#theme-dark");
+      assert.equal(await back(), DARK);
+      await page.reload();
+      assert.equal(await back(), DARK);
+      assert.equal(await page.getAttribute('meta[name="theme-color"]', "content"), "#0d1117");
+      await page.waitForSelector("#theme-dark[aria-pressed=true]");
+      await page.click("#theme-light");
+      assert.equal(await back(), LIGHT);
+      // Text at 200%, and the 320px that a 400% zoom leaves on a PC.
+      for (const [width, size] of [[344, "200%"], [320, "100%"]]) {
+        await page.setViewportSize({ width, height: 882 });
+        await page.evaluate(s => { document.documentElement.style.fontSize = s; }, size);
+        for (const tab of ["active", "trouble", "decide", "done", "past"]) {
+          await page.click(`#tab-${tab}`);
+          const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth,
+            ...[...document.querySelectorAll("nav button, .card, #need")].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id || b.className)]);
+          assert.deepEqual([Math.max(0, over[0]), ...over.slice(1)], [0], `${width}px ${size} ${tab}`);
+        }
+        if (shots) await page.screenshot({ path: `${shots}/text-${width}.png` });
+      }
       await context.close();
     }
 
@@ -199,6 +248,7 @@ async function main() {
       assert.match(text, words);
       assert.match(text, /이전 정보입니다.*자동으로 다시 조회합니다/);
       assert.match(await live.textContent("#checked"), /^이전 정보/);
+      assert.equal(await live.textContent("#need-title"), "최신 상태 미확인"); // never "nothing to do"
       if (shots) await live.screenshot({ path: `${shots}/error-${name}.png` });
       assert.equal(await live.isDisabled("#refresh"), name === "limit");
       mode = "ok";
