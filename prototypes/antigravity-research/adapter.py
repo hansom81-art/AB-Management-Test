@@ -211,12 +211,12 @@ def _tools(events):
             continue
         output = info.get("output")
         output = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False) if output else ""
-        if step.get("state") != "DONE" or info.get("error") or not output.strip():
+        if step.get("state") != "DONE" or info.get("error"):
             continue
-        if key in SEARCH:
+        if key in SEARCH:  # 1.6.4 logs a finished search without its output
             searches += 1
             seen |= {page(u) for u in URL.findall(output)}
-        else:
+        elif output.strip():
             # Only the requested address counts as opened, not the links on the page.
             given = info.get("parameters")
             given = given if isinstance(given, dict) else {}
@@ -299,7 +299,7 @@ def _grade(content, request, opened, seen):
             design["commercial_use"] = "unknown"
             weak.append({"id": design["name"]})
     notes = []
-    for state, text in (("seen", "검색에만 나오고 원문을 연 기록이 없는 출처"), ("none", "실행 기록에 없는 출처(지어낸 주소일 수 있음)")):
+    for state, text in (("seen", "검색에만 나오고 원문을 연 기록이 없는 출처"), ("none", "실행 기록으로 확인되지 않는 출처(지어낸 주소일 수도 있음)")):
         found = [i for i in ids if evidence[i] == state]
         if found:
             notes.append(f"{text}: {', '.join(found)}"[:1000])

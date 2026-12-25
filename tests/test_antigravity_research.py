@@ -74,6 +74,14 @@ class Results(unittest.TestCase):
         items.insert(3, {"event": "step_update", "step_update": {"step_index": 4, "state": "DONE", "step_type": "checkpoint"}})
         self.assertEqual(run(items), run(events()))
 
+    def test_real_search_step_has_no_output(self):
+        items = events("search-only")
+        del items[1]["tool_info"]["output"]  # the shape 1.6.4 gave on 2026-12-25
+        out = run(items)
+        self.assertEqual((out["state"], out["evidence"]["searches"]), ("completed", 1))
+        self.assertEqual(set(out["evidence"]["sources"].values()), {"none"})
+        self.assertEqual({c["confidence"] for c in out["result"]["claims"]}, {"unknown"})
+
     def test_uncertainties_stay_within_the_limit(self):
         items = events("search-only")
         items[-1]["structured_output"]["uncertainties"] = ["합성"] * 50
