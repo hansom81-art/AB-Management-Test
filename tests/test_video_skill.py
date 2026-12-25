@@ -1,4 +1,4 @@
-"""shorts 스킬이 안내하는 명령이 Gemini에 링크만 보내는지 가짜 응답으로 확인한다 (#85)."""
+"""video 스킬이 안내하는 명령이 Gemini에 링크만 보내는지 가짜 응답으로 확인한다 (#85)."""
 import contextlib
 import io
 import json
@@ -12,12 +12,12 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILL = ROOT / ".claude/skills/shorts/SKILL.md"
+SKILL = ROOT / ".claude/skills/video/SKILL.md"
 SCRIPTS = ROOT / ".claude/skills/watch/scripts"
 LINK = "https://m.youtube.com/shorts/abcdefghijk"
 
 
-class ShortsSkill(unittest.TestCase):
+class VideoSkill(unittest.TestCase):
     def command(self):
         line = re.search(r"GEMINI_API_KEY=network-secret python3 (\S+watch\.py .*)", SKILL.read_text(encoding="utf-8")).group(1)
         path, *args = shlex.split(line.replace("<링크>", LINK))
