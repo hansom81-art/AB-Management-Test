@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
+<meta name="theme-color" content="#1f3a5f">
+<title>업무 관제판</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <h1>업무 관제판</h1>
+  <button id="install" type="button" hidden>홈 화면에 설치</button>
+  <button id="refresh" type="button">새로고침</button>
+  <p id="checked" role="status">불러오는 중입니다.</p>
+</header>
+<p id="demo" class="notice" hidden>시험용 합성 데이터입니다. 실제 업무가 아닙니다.</p>
+<p id="problem" class="notice bad" role="alert" hidden></p>
+<p id="missing" class="notice" hidden></p>
+<nav id="tabs" aria-label="상태별 보기"></nav>
+<main id="cards"></main>
+<footer>
+  <p>공개 시험 저장소의 실행 기록을 읽기만 합니다. 작동 신호는 세션이 살아 있다는 뜻이며, 일이 진척된다는 뜻은 아닙니다.</p>
+</footer>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>

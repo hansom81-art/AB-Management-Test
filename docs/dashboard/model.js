@@ -1,0 +1,209 @@
+// Turns public issues, PRs and agent-run:v1 comments into what the screen shows.
+// Pure functions: no DOM, no network. State names follow scripts/agent-run/agent_run.py.
+
+export const REPO = "hansom81-art/AB-Management-Test";
+export const WEB = `https://github.com/${REPO}`;
+const OWNER = REPO.split("/")[0];
+const BOT = "github-actions[bot]";
+const MARK = "<!-- agent-run:v1 ";
+const STATES = ["queued", "accepted", "running", "blocked", "succeeded", "failed"];
+const ACTIVE = ["accepted", "running"];
+const MIN = 60e3;
+export const LIMIT = {
+  start: 3 * MIN, beat: 10 * MIN, dead: 60 * MIN, total: 180 * MIN, quiet: 15 * MIN,
+};
+
+const KOREAN = {
+  queued: "접수됨 (세션 대기)", accepted: "Claude 세션이 수신함", running: "실행 시작",
+  blocked: "승인·조치 대기로 멈춤", succeeded: "완료로 기록됨", failed: "실패로 기록됨",
+};
+const APPS = { "chatgpt-codex-connector": "GPT", claude: "Claude" };
+
+const text = (value, max = 300) => typeof value === "string" ? value.slice(0, max) : null;
+const count = value => Number.isInteger(value) && value > 0 ? value : null;
+const time = value => {
+  const at = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isNaN(at) ? null : at;
+};
+
+/** Everything here comes from comments, so only known addresses become links. */
+export function evidenceLink(value) {
+  try {
+    const url = new URL(value);
+    const path = url.pathname.toLowerCase();
+    return url.origin === "https://github.com" && !url.username
+      && path.startsWith(`/${REPO.toLowerCase()}/`) ? url.href : null;
+  } catch { return null; }
+}
+export const sessionLink = id =>
+  /^session_[A-Za-z0-9]{8,64}$/.test(id || "") ? `https://claude.ai/code/${id}` : null;
+
+/** null: not a record. {broken: true}: a trusted record that cannot be read. */
+export function readComment(raw) {
+  if (![OWNER, BOT].includes(raw?.user?.login)) return null;
+  const body = raw.body || "", from = body.indexOf(MARK);
+  if (from < 0) return null;
+  const issue = Number(/\/issues\/(\d+)$/.exec(raw.issue_url || "")?.[1]);
+  const broken = { id: raw.id, issue, broken: true };
+  const end = body.indexOf(" -->", from);
+  if (end < 0) return broken;
+  let rec;
+  try { rec = JSON.parse(body.slice(from + MARK.length, end)); } catch { return broken; }
+  if (!STATES.includes(rec?.state) || !Array.isArray(rec.history)
+      || !time(rec.created_at) || !time(rec.heartbeat_at)) return broken;
+  return {
+    id: raw.id, issue, url: `${WEB}/issues/${issue}#issuecomment-${Number(raw.id)}`,
+    state: rec.state, created: time(rec.created_at), beat: time(rec.heartbeat_at),
+    resumed: time(rec.resumed_at), attempt: count(rec.attempt), retry: rec.retry === true,
+    runId: text(rec.run_id, 100), reason: text(rec.reason, 500), pr: count(rec.pr),
+    verified: rec.evidence_kind === "GitHub Actions", evidence: evidenceLink(rec.evidence_url),
+    history: rec.history.filter(h => time(h?.at) && typeof h.event === "string")
+      .map(h => ({ at: time(h.at), event: text(h.event) })),
+  };
+}
+
+/** Same fields as read_issue() in scripts/agent-run/work.py. */
+export function readIssue(raw) {
+  const body = (raw.body || "").replaceAll("\r\n", "\n"), fields = {};
+  const line = /^[ \t]*(업무|후속|별칭|요청|구분|등록)[ \t]*[:：][ \t]*(.*?)[ \t]*$/gm;
+  for (const [, key, value] of body.matchAll(line)) fields[key] ??= value;
+  const parent = "후속" in fields ? /^#(\d+)/.exec(fields["후속"])
+    : "업무" in fields ? /^W-(\d+)/i.exec(fields["업무"]) : /^\s*#(\d+)의 후속/.exec(body);
+  return {
+    number: raw.number, title: text(raw.title, 200) || "(제목 없음)", open: raw.state === "open",
+    created: time(raw.created_at), parent: parent && +parent[1] < raw.number ? +parent[1] : null,
+    request: text(fields["요청"], 100), scope: fields["구분"] || "시험",
+    from: APPS[raw.performed_via_github_app?.slug] || "직접 등록",
+  };
+}
+
+const readPull = raw => ({
+  number: raw.number, title: raw.title || "", created: time(raw.created_at),
+  state: raw.pull_request.merged_at ? "merged" : raw.state === "open" ? "open" : "closed",
+});
+
+function currentRecord(records) {
+  const last = records.at(-1);
+  // Actions may write "queued" just after a fast session already claimed the issue.
+  if (last?.state === "queued" && !last.retry) return records.findLast(r => r.attempt) || last;
+  return last;
+}
+
+/** Which tab, and the words for it. `child` is a later issue that took the work over. */
+function judge(issue, rec, pull, child, now) {
+  const as = (tab, tone, label) => ({ tab, tone, label });
+  if (!rec) {
+    return issue.open && now - issue.created < 30 * MIN
+      ? as("active", "wait", "접수 기록 없음") : as("past", "off", "실행 기록 없음");
+  }
+  if (rec.state === "queued") {
+    if (!issue.open) return as("past", "off", "시작 전에 닫힘");
+    return now - rec.created > LIMIT.start
+      ? as("attention", "bad", "세션이 시작되지 않음") : as("active", "wait", "수신 대기");
+  }
+  if (ACTIVE.includes(rec.state)) {
+    if (now - rec.beat > LIMIT.dead) return as("attention", "bad", "중단된 것으로 보임");
+    if (now - (rec.resumed || rec.created) > LIMIT.total) return as("attention", "bad", "제한 시간 초과");
+    return as("active", "go", rec.state === "running" ? "실행 중" : "수신함");
+  }
+  // A record is never rewritten after a merge, so the PR decides from here on.
+  if (rec.pr && rec.state !== "failed") {
+    if (!pull) return as("attention", "wait", "PR 상태 확인 불가");
+    if (pull.state === "open") return as("attention", "ask", "병합 승인 필요");
+    if (pull.state === "merged") return as("done", "ok", rec.state === "succeeded"
+      ? "완료 · 병합됨" : "PR 병합됨 (완료 기록은 없음)");
+    if (rec.state === "succeeded") return as("done", "off", "PR이 병합 없이 닫힘");
+  }
+  if (rec.state === "succeeded") return as("done", "ok", "완료 · 결과 댓글");
+  if (rec.state === "failed" && /^중복/.test(rec.reason || "")) return as("past", "off", "중복 지시");
+  if (!issue.open) return as("past", "off", rec.state === "failed" ? "실패 후 닫힘" : "멈춘 뒤 닫힘");
+  if (child) return as("past", "off", `후속 #${child}에서 계속`);
+  return rec.state === "failed" ? as("attention", "bad", "실패")
+    : as("attention", "ask", "승인·조치 필요");
+}
+
+/** Six stages. "done" needs evidence; "none" means the work ended without recording it. */
+function stagesOf(rec, pull) {
+  const ended = ["succeeded", "failed"].includes(rec?.state);
+  const step = (name, done, skipped) =>
+    ({ name, state: done ? "done" : skipped ? "none" : "todo" });
+  const noPull = rec?.state === "succeeded" && !rec.pr;
+  return [
+    step("등록", true),
+    step("수신", rec?.attempt),
+    step("실행", rec?.history.some(h => !STATES.includes(h.event) || h.event === "running"), ended),
+    step("결과 제출", pull || rec?.pr || (noPull && rec.evidence), ended),
+    step("검증", rec?.verified && rec.state === "succeeded", ended),
+    step("병합", pull?.state === "merged", noPull || rec?.state === "failed"),
+  ];
+}
+
+function warningsOf(rec, status, now) {
+  if (status.tab !== "active" || !ACTIVE.includes(rec?.state)) return [];
+  const out = [], last = rec.history.at(-1);
+  if (now - rec.beat > LIMIT.beat) out.push("작동 신호가 늦어지고 있습니다.");
+  if (last && now - last.at > LIMIT.quiet) {
+    out.push("새로 기록된 단계가 없습니다. 지금 무엇을 하는지 이 화면으로는 알 수 없습니다.");
+  }
+  return out;
+}
+
+export function build(rawIssues, comments, now) {
+  const issues = new Map(), pulls = new Map(), records = new Map();
+  for (const raw of rawIssues) {
+    if (raw?.user?.login !== OWNER) continue;
+    if (raw.pull_request) pulls.set(raw.number, readPull(raw));
+    else issues.set(raw.number, readIssue(raw));
+  }
+  for (const rec of [...comments].sort((a, b) => a.id - b.id)) {
+    if (!rec.broken) records.set(rec.issue, [...(records.get(rec.issue) || []), rec]);
+  }
+  const root = number => {
+    let at = number;
+    while (issues.get(at)?.parent) at = issues.get(at).parent;
+    return at;
+  };
+  const cards = [...issues.values()].map(issue => {
+    const all = records.get(issue.number) || [], rec = currentRecord(all);
+    const pull = rec?.pr ? pulls.get(rec.pr) : [...pulls.values()].find(p => rec?.attempt
+      && p.created >= rec.created && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
+    const child = [...issues.values()].filter(i => i.parent === issue.number && currentRecord(
+      records.get(i.number) || [])?.attempt).at(-1)?.number;
+    const status = judge(issue, rec, pull, child, now);
+    const hidden = !["시험", "개발"].includes(issue.scope);
+    const last = rec?.history.at(-1);
+    return {
+      number: issue.number, url: `${WEB}/issues/${issue.number}`, work: `W-${root(issue.number)}`,
+      parent: issue.parent, from: issue.from, status,
+      title: hidden ? "(이 화면에 표시하지 않는 구분의 업무)" : issue.title,
+      request: hidden ? null : issue.request, reason: hidden ? null : rec?.reason ?? null,
+      session: sessionLink(rec?.runId), attempts: all.filter(r => r.attempt).length,
+      record: rec?.url ?? null, beat: rec?.attempt ? rec.beat : null,
+      lastStep: last ? { at: last.at, ...describe(last.event, hidden) } : null,
+      steps: (rec?.history || []).map(h => ({ at: h.at, ...describe(h.event, hidden) })),
+      stages: stagesOf(rec, pull), warnings: warningsOf(rec, status, now),
+      pull: pull ? { number: pull.number, state: pull.state, url: `${WEB}/pull/${pull.number}` }
+        : rec?.pr ? { number: rec.pr, state: "unknown", url: `${WEB}/pull/${rec.pr}` } : null,
+      evidence: rec?.evidence ? { url: rec.evidence, tested: rec.verified } : null,
+      changed: Math.max(issue.created, last?.at || 0),
+    };
+  });
+  return {
+    cards: cards.sort((a, b) => b.changed - a.changed || b.number - a.number),
+    broken: [...comments].filter(c => c.broken).length,
+  };
+}
+
+function describe(event, hidden) {
+  if (KOREAN[event]) return { text: KOREAN[event], failed: event === "failed" };
+  const code = /: 종료 코드 (\d+)/.exec(event);
+  return { text: hidden ? "단계 기록" : event, failed: Boolean(code && code[1] !== "0") };
+}
+
+export function ago(at, now) {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 60) return "방금 전";
+  if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+  return `${Math.floor(s / 86400)}일 전`;
+}

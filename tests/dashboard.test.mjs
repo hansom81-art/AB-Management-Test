@@ -1,0 +1,158 @@
+// Run by tests/test_dashboard.py. Synthetic data only.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { build, evidenceLink, readComment, REPO, sessionLink } from "../docs/dashboard/model.js";
+import { Feed } from "../docs/dashboard/feed.js";
+import { demo } from "../docs/dashboard/demo.js";
+
+const NOW = Date.parse("2026-12-25T06:00:00Z");
+const view = (change = () => {}) => {
+  const data = demo(NOW);
+  change(data);
+  return build(data.issues, data.comments.map(readComment).filter(Boolean), NOW);
+};
+const card = (number, change) => view(change).cards.find(c => c.number === number);
+const stages = c => c.stages.map(s => s.state).join(" ");
+
+test("each state lands in the right tab", () => {
+  const seen = Object.fromEntries(view().cards.map(c => [c.number, `${c.status.tab}: ${c.status.label}`]));
+  assert.deepEqual(seen, {
+    901: "active: 수신 대기", 903: "past: 후속 #904에서 계속", 904: "active: 실행 중",
+    905: "active: 수신함", 906: "attention: 중단된 것으로 보임", 907: "attention: 승인·조치 필요",
+    908: "attention: 병합 승인 필요", 910: "done: PR 병합됨 (완료 기록은 없음)",
+    912: "done: 완료 · 병합됨", 914: "done: 완료 · 결과 댓글", 915: "past: 중복 지시",
+    916: "attention: 실패", 917: "attention: 승인·조치 필요", 918: "attention: 승인·조치 필요",
+  });
+});
+
+test("stages need evidence", () => {
+  assert.equal(stages(card(901)), "done todo todo todo todo todo");
+  assert.equal(stages(card(904)), "done done done todo todo todo");
+  assert.equal(stages(card(908)), "done done done done done todo");
+  assert.equal(stages(card(912)), "done done done done done done");
+  assert.equal(stages(card(914)), "done done none done none none");
+});
+
+test("a heartbeat alone is reported as no visible progress", () => {
+  assert.match(card(905).warnings.join(), /알 수 없습니다/);
+  assert.deepEqual(card(904).warnings, []);
+});
+
+test("an unstarted session, a retry and a late queued record", () => {
+  assert.equal(card(901, d => { d.comments[0].body = d.comments[0].body.replaceAll("05:59", "05:50"); })
+    .status.label, "세션이 시작되지 않음");
+  assert.equal(card(916).attempts, 2);
+  assert.equal(card(916).reason, "합성 오류 2");
+  const late = card(904, d => { d.comments.find(c => c.body.includes('"AB-904"')).id = 99999; });
+  assert.equal(late.status.label, "실행 중");
+});
+
+test("a PR that is missing from the list is not guessed", () => {
+  const c = card(912, d => { d.issues = d.issues.filter(i => i.number !== 913); });
+  assert.equal(c.status.label, "PR 상태 확인 불가");
+  assert.equal(c.pull.state, "unknown");
+});
+
+test("an open PR still needs approval even when a later issue exists", () => {
+  const c = card(903, d => {
+    const body = d.comments.find(x => x.body.includes('"AB-903"'));
+    body.body = body.body.replace('"reason"', '"pr": 909, "reason"');
+  });
+  assert.equal(c.status.label, "병합 승인 필요");
+});
+
+test("untrusted input", () => {
+  assert.equal(card(907).status.label, "승인·조치 필요"); // someone else's forged success
+  assert.equal(view().broken, 1);
+  assert.equal(card(917).session, null);
+  assert.equal(card(917).evidence, null);
+  assert.equal(sessionLink("session_abc12345/../x"), null);
+  for (const bad of ["javascript:alert(1)", "https://github.com.evil.test/x", "https://evil.test/",
+    `https://github.com/${REPO}/../../evil/x`, `https://a@github.com/${REPO}/x`, null, {}]) {
+    assert.equal(evidenceLink(bad), null);
+  }
+  assert.ok(evidenceLink(`https://github.com/${REPO}/actions/runs/1`));
+});
+
+test("work of another kind shows no title, reason or steps", () => {
+  const shown = JSON.stringify(card(918));
+  for (const secret of ["표시하면 안 되는 제목", "비공개 단계", "비공개 사유"]) {
+    assert.ok(!shown.includes(secret));
+  }
+});
+
+function server(replies) {
+  const calls = [];
+  const clock = { now: NOW };
+  const feed = new Feed({ now: () => clock.now, fetch: async (url, options) => {
+    calls.push({ url, options });
+    const r = replies(url, calls.length);
+    if (r instanceof Error) throw r;
+    return new Response(r.body ?? JSON.stringify(r.items ?? []), {
+      status: r.status ?? 200, headers: r.headers ?? {} });
+  } });
+  return { feed, calls, clock };
+}
+const reset = ms => String((NOW + ms) / 1000);
+const good = url => ({ items: url.includes("/comments") ? demo(NOW).comments : demo(NOW).issues });
+
+test("later reads ask only for changes, without a token", async () => {
+  const { feed, calls } = server(good);
+  assert.equal(await feed.read(), null);
+  await feed.read();
+  assert.equal(calls.length, 3);
+  assert.match(calls[2].url, /since=/);
+  assert.ok(calls.every(c => !("Authorization" in c.options.headers) && c.options.credentials === "omit"));
+  await feed.read({ manual: true });
+  assert.equal(calls.length, 5);
+});
+
+test("pages are followed and a cut list is reported", async () => {
+  const { feed, calls } = server(url => ({ ...good(url), headers: { link: '<x>; rel="next"' } }));
+  await feed.read();
+  assert.equal(calls.length, 10);
+  assert.equal(feed.truncated, true);
+});
+
+test("automatic reads stay inside 60 requests an hour", async () => {
+  let left = 60;
+  const { feed, clock, calls } = server(url => ({ ...good(url),
+    headers: { "x-ratelimit-remaining": String(--left), "x-ratelimit-reset": reset(3600e3) } }));
+  while (clock.now < NOW + 3600e3) {
+    assert.equal(await feed.read(), null);
+    clock.now += feed.wait();
+  }
+  assert.ok(left >= 0 && calls.length > 30, `${calls.length} requests`);
+});
+
+test("a limit waits for the reset and keeps the previous data", async () => {
+  let limited = false;
+  const { feed } = server(url => limited ? { status: 403, body: "{}", headers: {
+    "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset(1200e3) } } : good(url));
+  await feed.read();
+  const before = feed.comments.size;
+  limited = true;
+  assert.equal((await feed.read()).kind, "limit");
+  assert.equal(feed.comments.size, before);
+  assert.equal(feed.readAt, NOW);
+  assert.ok(feed.wait() >= 1200e3);
+});
+
+test("retry-after, backoff and recovery", async () => {
+  let reply = { status: 429, body: "{}", headers: { "retry-after": "300" } };
+  const { feed } = server(url => reply ?? good(url));
+  await feed.read();
+  assert.ok(feed.wait() >= 300e3);
+  reply = new TypeError("offline");
+  assert.equal((await feed.read()).kind, "network");
+  assert.equal(feed.wait(), 120e3);
+  for (let i = 0; i < 9; i++) await feed.read();
+  assert.equal(feed.wait(), 1800e3);
+  reply = { status: 500, body: "" };
+  assert.equal((await feed.read()).kind, "http 500");
+  reply = { body: "<html>" };
+  assert.equal((await feed.read()).kind, "data");
+  reply = null;
+  assert.equal(await feed.read(), null);
+  assert.equal(feed.wait(), 60e3);
+});
