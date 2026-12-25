@@ -12,7 +12,7 @@
 |---|---|
 | 링크 받기, 중복 확인 | 사용 가능 |
 | 영상 파일 보기 | 화면과 자막만 가능. 파일은 외부로 보내지 않음. 자막 없는 음성은 알 수 없음 |
-| YouTube 영상 전체 보기 | **Gemini 연결이 필요함.** 클라우드 환경에서 YouTube는 차단되지만 Gemini 서버에는 접속된다. GitHub Actions에서는 실제 분석을 확인했고 세션에서는 미검증 |
+| YouTube 영상 전체 보기 | **Gemini 연결이 필요함.** 클라우드 환경에서 YouTube는 차단되지만 Gemini 서버에는 접속된다. 쇼츠 1개 분석 성공(아래) |
 | 연결 전의 대안 | 웹 검색으로 일부만 확인. #85에서 5개 중 3개 확인 |
 | 검증, 실행, 브리핑 | 기존 저장소 규칙을 사용 |
 
@@ -38,8 +38,14 @@
 
 저장소 시크릿 `GEMINI_API_KEY`는 GitHub Actions에서만 쓰인다. **Claude 세션에는 전달되지 않으므로** 위의 Network secrets 연결을 대신하지 않는다. 세션에서 확인 명령이 `400`이고 내용이 `API_KEY_INVALID`이면 세션 쪽에 유효한 키가 연결되지 않은 것이다.
 
-`.github/workflows/gemini-check.yml`은 모델 목록, 토큰 계산, 짧은 텍스트 응답 1회를 호출한다. 사용자가 AI Studio에서 이 키의 프로젝트가 무료 등급이라고 확인했으므로(#89) `--free-tier-confirmed`를 붙였다. 이 프로젝트에 결제를 연결하면 과금될 수 있으니 **먼저 이 옵션을 지운다.** 영상 분석은 `--skip-video`로 생략한다.
+`.github/workflows/gemini-check.yml`은 모델 목록, 토큰 계산, 짧은 텍스트 응답 1회를 호출한다. 사용자가 AI Studio에서 이 키의 프로젝트가 무료 등급이라고 확인했으므로(#89) `--free-tier-confirmed`를 붙였다. 이 프로젝트에 결제를 연결하면 과금될 수 있으니 **먼저 이 옵션을 지운다.** `gemini-3.5-flash-lite`가 정해진 문장에 맞게 답하는 것을 확인했다. 영상 분석은 `--skip-video`로 생략한다.
 
-공개 영상 `WP6g1zump_o` 분석은 [Actions 실행 51792789416](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51792789416)에서 확인했다. `gemini-3.7-flash`는 503(과부하)으로 실패했고 `gemini-3.5-flash-lite`는 5,026 토큰으로 답했다.
+## 실제 분석 기록
 
-**미검증:** 자리표시 헤더가 있는 요청에 실제 키가 붙는지, 긴 영상을 나눈 분석, 분석 품질.
+2026-12-25, #85의 49초 쇼츠를 이 스킬의 명령 그대로 분석했다. 세션에 키가 없어 GitHub Actions의 시크릿으로 [한 번 실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51792789416)했고, 쓰고 난 workflow는 지웠다.
+
+- `gemini-3.7-flash`는 두 번 모두 서버 과부하(503)로 실패했다. `gemini-3.5-flash-lite`가 바로 성공했다(5,026 토큰). 그래서 스킬에 모델 전환을 넣었다.
+- 소개한 항목 5개를 모두 찾았다. 웹 검색으로는 3개까지만 알 수 있었다.
+- 이 저장소의 Actions 기록은 공개된다. 계속 쓰는 방법으로는 위의 Network secrets를 쓴다.
+
+**미검증:** 세션에서 자리표시 헤더에 실제 키가 붙는지, 긴 영상을 나눈 분석, 원본 영상과 직접 대조한 정확도.
