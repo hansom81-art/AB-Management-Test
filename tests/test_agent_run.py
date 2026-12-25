@@ -267,6 +267,11 @@ class AgentRunTest(unittest.TestCase):
         self.claim("s9")
         self.assertEqual((sweep(), len(calls)), ([], 1))
 
+    def test_api_start_is_recognised_despite_the_id_prefix(self):
+        records = [{}, {"fires": [{"result": "HTTP 500"}, {"result": "cse_a1"}]}]
+        self.assertTrue(ar.started_by_api(records, "session_a1"))
+        self.assertFalse(ar.started_by_api(records, "session_b2"))
+
     def test_api_starts_are_bounded_and_the_failure_is_reported(self):
         ar.queue(self.led)
         self.age_record(0, "created_at", ar.START_LIMIT + 5)
