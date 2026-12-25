@@ -403,7 +403,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       : verdict?.evidence ? { url: verdict.evidence, tested: false } : null;
     const hidden = !["시험", "개발"].includes(issue.scope);
     const last = rec?.history.at(-1), warnings = warningsOf(rec, status, now);
-    const next = nextOf(status, rec, pull, child, mail, warnings.length > 0, evidence);
+    const next = nextOf(status, hidden && rec?.action ? { ...rec, action: "이슈에서 할 일 확인하기" } : rec, pull, child, mail, warnings.length > 0, evidence);
     const lastStep = last ? { at: last.at, ...describe(last.event, hidden) } : null;
     const moved = new Set([...issues.values()].filter(i => i.parent === issue.number).flatMap(i => i.refs));
     const facts = { issue, rec, all, moved, status, warnings, next, hidden, now,

@@ -1,5 +1,6 @@
 import { ago, build } from "./model.js";
-import { Feed, UNREACHED } from "./feed.js";
+import { Feed, SPENT, UNREACHED } from "./feed.js";
+import { ofDevice, readOnce, Share } from "./share.js";
 import { demo } from "./demo.js";
 import { entries, message } from "./help.js";
 
@@ -16,12 +17,16 @@ const WHY = {
   network: ["네트워크 오류", "GitHub 서버까지 연결되지 않았습니다."],
   timeout: ["응답 시간 초과", "20초 안에 GitHub의 응답이 오지 않았습니다."],
   cors: ["브라우저가 응답을 차단함 (CORS)", "GitHub 서버에는 연결되지만 화면이 응답을 읽지 못했습니다."],
-  limit: ["조회 한도 도달", "GitHub가 정한 조회 횟수를 다 썼습니다. 정해진 시각까지 쉽니다."],
+  limit: ["조회 한도 도달", "이 인터넷 주소에 GitHub가 허용한 1시간 조회 횟수를 다 썼습니다. 정해진 시각까지 쉽니다."],
+  saving: ["조회 횟수를 다 씀", "한도를 넘기지 않으려고 횟수가 다시 찰 때까지 조회하지 않습니다."],
+  slow: ["잠시 조회 제한", "짧은 시간에 요청이 몰려 GitHub가 쉬라고 했습니다. 1시간 한도와는 다릅니다."],
+  denied: ["접근 거부", "조회 횟수와 관계없이 GitHub가 접근을 거부했습니다."],
   data: ["응답 내용 오류", "GitHub의 응답을 해석하지 못했습니다."],
   http: ["GitHub 오류 응답", "GitHub가 요청을 처리하지 못했습니다."],
 };
 const OLD = 5 * 60e3;
 const FRESH = 15e3; // read this recently counts as checked just before an action
+const TWICE = 5e3; // a second press or a second window this soon gets the same answer
 const PAGE = 10; // cards shown before "더 보기"
 const VERSION = document.querySelector('meta[name="version"]').content;
 
@@ -29,6 +34,7 @@ const $ = id => document.getElementById(id);
 const isDemo = new URLSearchParams(location.search).has("demo");
 const feed = new Feed({ fetch: isDemo ? demoFetch : (...args) => fetch(...args),
   online: () => navigator.onLine });
+const share = isDemo ? new Share() : ofDevice();
 const saved = history.state || {}; // survives the reload after an update
 let tab = saved.tab in EMPTY ? saved.tab : null, shown = PAGE, timer = null, busy = null, nextAt = null;
 const opened = new Set(saved.opened), marked = new Set(saved.marked);
@@ -101,7 +107,7 @@ async function verified(c) {
   if (busy) await busy;
   // While a limit is in force nothing may be asked; the card is then already shown as unverified.
   if (!(feed.error?.until > Date.now()) && (feed.error || Date.now() - feed.readAt > FRESH)) {
-    await load({ check: c.pull?.number });
+    await load({ check: c.pull?.number, gap: FRESH });
   }
   const now = cards().cards.find(x => x.number === c.number);
   if (now?.ask?.key === c.ask.key) return true;
@@ -236,7 +242,7 @@ function card(c, now) {
   return el("article", { className: `card ${c.status.tone}` }, box);
 }
 
-const code = () => feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
+const code = () => feed.error?.kind === "saving" ? "초기화 대기" : feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
 
 /** [heading, text] of what is wrong with the data on screen, or null. */
 function problemText(now) {
@@ -245,7 +251,9 @@ function problemText(now) {
     const [name, why] = WHY[feed.error.kind] || WHY.http;
     return [`${name} · ${code()}`, ` ${why} ${old} 자동으로 다시 조회합니다.`];
   }
-  return feed.readAt && now - feed.readAt > OLD ? ["오래된 정보", ` ${old}`] : null;
+  if (!feed.readAt || now - feed.readAt <= OLD) return null;
+  return ["오래된 정보", ` ${busy ? "새로 조회하고 있습니다." : nextAt - now > OLD
+    ? "남은 조회 횟수가 적어 간격을 늘렸습니다." : ""} ${old}`];
 }
 
 function facts() {
@@ -256,10 +264,12 @@ function facts() {
     row("GitHub 응답", isDemo ? "합성 데이터" : feed.error ? `${(WHY[feed.error.kind] || WHY.http)[0]} · ${code()}`
       : feed.status ? `정상 · ${code()}` : "조회 전"),
     row("남은 조회", left),
+    row("다른 곳에서 사용", feed.remaining === null ? "확인 안 됨"
+      : `약 ${feed.others}회 (같은 인터넷 주소의 다른 기기나 사람)`),
     row("마지막 성공", feed.readAt ? clock(feed.readAt) : "없음"),
     row("화면 버전", VERSION),
     row("새 버전 확인", `${update.text}${update.at ? ` · ${clock(update.at)}` : ""}`),
-    row("저장된 정보", "화면 파일만 저장하고 작업 상태는 저장하지 않습니다."));
+    row("저장된 정보", "화면 파일과, 조회를 줄이기 위한 마지막 공개 기록(이 기기에만, 24시간까지)"));
 }
 
 function show(id, message) { $(id).hidden = !message; $(id).textContent = message || ""; }
@@ -340,15 +350,16 @@ function plan() {
   clearTimeout(timer);
   const active = cards().cards.some(c => ["go", "wait"].includes(c.status.tone));
   nextAt = document.hidden ? null : Date.now() + feed.wait(active);
-  if (nextAt) timer = setTimeout(() => load(), nextAt - Date.now());
+  if (nextAt) timer = setTimeout(() => load({ gap: FRESH }), nextAt - Date.now());
 }
 
 /** One read at a time. Whoever asks meanwhile waits for the same one. */
 function load(options) {
   if (busy) return busy;
   clearTimeout(timer);
-  busy = feed.read(options).then(() => {
+  busy = readOnce(feed, share, options).then(asked => {
     busy = null;
+    if (options?.manual && !asked && !feed.error) say("방금 조회한 정보입니다.");
     plan();
     render();
   });
@@ -357,18 +368,30 @@ function load(options) {
 }
 
 $("tab-past").addEventListener("click", () => go("past"));
-$("refresh").addEventListener("click", () => { checkUpdate(); load(); });
+$("refresh").addEventListener("click", () => { checkUpdate(); load({ gap: TWICE, manual: true }); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(timer); nextAt = null; return; }
   checkUpdate();
   if (busy) return;
   // Returning to the app must not get around the pause that a limit asked for.
   // Someone who comes back from GitHub may just have done what a card still asks for.
+  feed.adopt(share.load()); // another window may have read meanwhile
   const now = feed.error ? UNREACHED.includes(feed.error.kind) : feed.readAt
     && Date.now() - feed.readAt > (cards().cards.some(c => c.status.tab === "decide") ? 3e3 : 60e3);
-  if (now) load(); else { plan(); render(); }
+  if (now) load({ gap: 3e3 }); else { plan(); render(); resume(); }
 });
-window.addEventListener("online", () => { if (UNREACHED.includes(feed.error?.kind)) load(); });
+/** Another network has its own limit. Asking for it costs nothing. */
+async function resume() {
+  if (!SPENT.includes(feed.error?.kind) || busy || !await feed.recheck() || busy) return;
+  feed.at = Date.now(); // newer than the limit that other windows wrote down
+  load();
+}
+window.addEventListener("online", () => { if (UNREACHED.includes(feed.error?.kind)) load(); else resume(); });
+window.addEventListener("storage", event => {
+  if (busy || !share.owns(event) || !feed.adopt(share.load())) return;
+  plan();
+  render();
+});
 setInterval(() => { if (!document.hidden && !busy) render(); }, 30e3);
 
 let prompt = null;
@@ -412,4 +435,5 @@ for (const t of themes) $(`theme-${t}`).addEventListener("click", () => { window
 showTheme();
 
 $("demo").hidden = !isDemo;
-load();
+if (feed.adopt(share.load())) plan(); // shown at once, with its real time, while the new read runs
+load({ gap: FRESH }).then(resume);

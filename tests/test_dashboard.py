@@ -120,7 +120,8 @@ class Dashboard(unittest.TestCase):
             code = path.read_text()
             self.assertNotRegex(code, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(")
             self.assertNotRegex(code, r"(?i)authorization|bearer|gh[pousr]_|github_pat_|sessionStorage")
-            if path.name != "theme.js":
+            # theme.js keeps the color choice, share.js the public records that Feed.pack() lets through (#127).
+            if path.name not in ("theme.js", "share.js"):
                 self.assertNotIn("localStorage", code)
 
 

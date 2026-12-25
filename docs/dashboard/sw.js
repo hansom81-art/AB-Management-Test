@@ -1,11 +1,11 @@
 // Opens the installed app without a connection and replaces old screens after a deployment.
-// Work status is never stored here: requests to api.github.com are not handled.
+// Work status is never stored here (share.js keeps the last public records): requests to api.github.com are not handled.
 // VERSION is written by scripts/dashboard_version.py. A new value is what makes browsers
 // install this file again, so a change without it would not reach installed apps.
-const VERSION = "20261225-03ca169b";
+const VERSION = "20261225-af8d0e02";
 const PREFIX = "ab-dashboard-";
 const CACHE = PREFIX + VERSION;
-const SHELL = ["./", "style.css", "theme.js", "app.js", "model.js", "feed.js", "demo.js", "help.js", "flow.js",
+const SHELL = ["./", "style.css", "theme.js", "app.js", "model.js", "feed.js", "share.js", "demo.js", "help.js", "flow.js",
   "icons/nexus.svg"].map(p => new URL(p, self.location).href);
 
 self.addEventListener("install", event => event.waitUntil((async () => {
