@@ -61,7 +61,8 @@ class Dashboard(unittest.TestCase):
             for back in ("bg", "card"):  # "card" on "go" is also the filled button
                 for name in ("text", "soft", "go", "ok", "ask", "bad", "off"):
                     self.assertGreaterEqual(contrast(color[name], color[back]), 4.5, (name, color[back]))
-                self.assertGreaterEqual(contrast(color["edge"], color[back]), 3, color[back])  # outlines
+                for name in ("edge", "warm"):  # outlines and the icon of "조치 필요"
+                    self.assertGreaterEqual(contrast(color[name], color[back]), 3, (name, color[back]))
         self.assertNotIn("prefers-color-scheme", css)
         self.assertNotIn("opacity", css)  # fading old data would undo the contrast above
 

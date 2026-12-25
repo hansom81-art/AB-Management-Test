@@ -4,10 +4,16 @@ import { ofDevice, readOnce, Share } from "./share.js";
 import { demo } from "./demo.js";
 import { entries, message } from "./help.js";
 
-const TABS = [["active", "진행 중"], ["trouble", "해결 중"], ["decide", "주인님, 도와주세요"], ["done", "완료"]];
+// The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
+const TABS = [["active", "진행 중", "play"], ["done", "완료", "check"], ["decide", "조치 필요", "alert"], ["verify", "검증 중", "shield"]];
+const TITLE = {
+  active: "진행 중인 프로젝트", done: "완료된 프로젝트", decide: "조치가 필요한 프로젝트",
+  verify: "검증 중인 프로젝트", trouble: "해결 중인 프로젝트", past: "정리된 기록",
+};
+const TONE = { go: "play", ok: "check", ask: "alert", wait: "clock", bad: "stop", off: "archive" };
 const EMPTY = {
   active: "지금 진행 중인 작업이 없습니다.", decide: "사용자가 할 일이 없습니다.",
-  trouble: "장애가 있는 작업이 없습니다.", done: "완료된 작업이 없습니다.",
+  trouble: "장애가 있는 작업이 없습니다.", verify: "검증 중인 작업이 없습니다.", done: "완료된 작업이 없습니다.",
   past: "정리된 기록이 없습니다.",
 };
 const PULL = { open: "병합 전", merged: "병합됨", closed: "병합 없이 닫힘", unknown: "상태 확인 불가" };
@@ -57,6 +63,17 @@ function el(tag, props = {}, ...children) {
   }
   node.append(...children.filter(c => c !== null && c !== undefined));
   return node;
+}
+/** A line icon from the sprite in index.html. The words next to it carry the meaning. */
+function icon(name) {
+  const make = (tag, props) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(props)) node.setAttribute(key, value);
+    return node;
+  };
+  const svg = make("svg", { "aria-hidden": "true" });
+  svg.append(make("use", { href: `#i-${name}` }));
+  return svg;
 }
 const link = (href, label) =>
   el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
@@ -195,10 +212,11 @@ function role(r, now) {
 function details(c, now) {
   const done = c.stages.filter(s => s.state === "done").length;
   return [
+    ...c.flow.filter(f => !f.bad).map(flow),
     c.ask ? section("필요한 조치", asked(c, now)) : null,
     el("p", {}, `다음 담당: ${c.next.who || "없음"}${c.next.text ? ` · ${c.next.text}` : ""}`),
     ...c.warnings.map(w => el("p", { className: "warn" }, w)),
-    c.status.tab === "active" && c.beat ? el("p", { className: "small" }, `작동 신호 ${ago(c.beat, now)}`) : null,
+    ["active", "verify"].includes(c.status.tab) && c.beat ? el("p", { className: "small" }, `작동 신호 ${ago(c.beat, now)}`) : null,
     actions(c),
     ...c.roles.map(r => role(r, now)),
     section("오간 요청", el("ul", { className: "requests" }, ...c.requests.map(r => el("li", {},
@@ -222,15 +240,19 @@ function details(c, now) {
   ].filter(Boolean);
 }
 
+const flow = f => el("p", { className: f.bad ? "flow failed" : "flow" }, `${f.from} → ${f.to} ${f.text}`);
 const heading = c => c.title.replace(/^\[GPT[^\]]*\]\s*/, "");
 
 function card(c, now) {
   const open = opened.has(c.number);
-  const box = el("details", { open }, el("summary", { id: `more-${c.number}` }, el("div", {},
-    el("p", { className: "top" }, el("strong", { className: "badge" }, c.status.label),
-      el("span", {}, `${c.next.who ? `담당 ${c.next.who} · ` : ""}#${c.number}`)),
-    el("h2", {}, heading(c)),
-    ...c.flow.map(f => el("p", { className: f.bad ? "flow failed" : "flow" }, `${f.from} → ${f.to} ${f.text}`)))),
+  const box = el("details", { open }, el("summary", { id: `more-${c.number}` },
+    el("span", { className: "tile" }, icon(TONE[c.status.tone])), el("div", {},
+      el("h2", {}, heading(c)),
+      el("p", { className: "about" }, el("strong", { className: "badge" }, c.status.label),
+        ` · ${c.next.who ? `담당 ${c.next.who} · ` : ""}#${c.number}`),
+      ...c.flow.filter(f => f.bad).map(flow), // a lost request must be seen without opening the row
+      c.progress ? el("p", { className: "progress" }, el("progress", { max: c.progress.of, value: c.progress.done,
+        "aria-label": "기록된 단계" }), `단계 ${c.progress.done}/${c.progress.of}`) : null)),
   ...(open ? details(c, now) : []));
   box.addEventListener("toggle", () => {
     if (box.open === opened.has(c.number)) return; // also fires when a card is drawn already open
@@ -274,21 +296,38 @@ function facts() {
 
 function show(id, message) { $(id).hidden = !message; $(id).textContent = message || ""; }
 
-/** The first thing on the screen: what the user has to do, taken from the same list as the tab. */
+/** The bell: what the user has to do, taken from the same list as the card. */
 function need(list, old) {
-  const [first] = list;
-  $("need").hidden = false;
-  $("need").classList.toggle("some", Boolean(first));
-  $("need-title").textContent = old ? "최신 상태 미확인" : first ? `할 일 ${list.length}건` : "할 일이 없습니다";
+  const bell = $("open-alerts"), number = $("alerts-count");
+  number.hidden = !list.length;
+  number.textContent = String(list.length);
+  $("need-title").textContent = old ? "최신 상태 미확인" : list.length ? `할 일 ${list.length}건` : "할 일이 없습니다";
   $("need-text").textContent = old ? "다시 연결되면 할 일이 있는지 확인합니다."
-    : first ? heading(first) : "필요한 조치가 생기면 여기에 표시됩니다.";
-  $("need-open").hidden = !first;
-  $("need-open").onclick = () => {
-    opened.add(first.number);
-    go("decide");
-    $(`more-${first.number}`)?.focus();
-    verified(first); // the same check as opening the card by hand
-  };
+    : list.length ? "누르면 이유와 할 일이 나옵니다." : "필요한 조치가 생기면 여기에 표시됩니다.";
+  bell.setAttribute("aria-label", `알림 · ${$("need-title").textContent}`);
+  $("need-list").replaceChildren(...list.map(c => {
+    const button = el("button", { type: "button", id: `need-${c.number}` }, heading(c));
+    button.addEventListener("click", () => {
+      $("alerts").close();
+      opened.add(c.number);
+      if (tab === "decide") render(); else go("decide");
+      $(`more-${c.number}`)?.focus();
+      verified(c); // the same check as opening the card by hand
+    });
+    return el("li", {}, button);
+  }));
+}
+
+/** The four cards. A number that is not known is a dash, never 0. */
+function counts(all, old) {
+  $("tabs").replaceChildren(...TABS.map(([name, label, sign]) => {
+    const unknown = !all || (old && name === "decide");
+    const button = el("button", { type: "button", id: `tab-${name}`, "aria-pressed": String(name === tab), className: name },
+      icon(sign), el("b", {}, unknown ? "–" : String(all.filter(c => c.status.tab === name).length)),
+      el("span", {}, unknown ? `${label} · 미확인` : label));
+    button.addEventListener("click", () => go(name));
+    return button;
+  }));
 }
 
 function render() {
@@ -307,25 +346,26 @@ function render() {
     ? `${problem ? "이전 정보 · " : "연결됨 · "}${clock(feed.readAt)} 기준${busy ? " · 조회 중"
       : nextAt ? ` · 다음 ${clock(nextAt).split(" ").slice(-2).join(" ")}` : ""}`
     : busy ? "조회 중입니다." : `조회하지 못했습니다.${nextAt ? ` 다음 ${clock(nextAt)}` : ""}`;
-  if (!feed.readAt) return;
+  tab ??= "active";
+  $("list-title").textContent = TITLE[tab];
+  const focused = document.activeElement?.id;
+  if (!feed.readAt) {
+    counts(null);
+    need([], true);
+    return;
+  }
 
   const { cards: all, broken } = cards();
   show("missing", [broken ? `읽지 못한 실행 기록이 ${broken}건 있습니다.` : "",
     feed.truncated ? "기록이 많아 오래된 일부는 표시하지 않았습니다." : ""].join(" ").trim());
   const of = name => all.filter(c => c.status.tab === name);
-  tab ??= TABS.map(([name]) => name).find(name => of(name).length) || "active";
   need(of("decide"), Boolean(problem));
-  const focused = document.activeElement?.id;
-  $("tabs").replaceChildren(...TABS.map(([name, label]) => {
-    const button = el("button", { type: "button", id: `tab-${name}`, "aria-pressed": String(name === tab),
-      className: of(name).length ? name : "" },
-    el("b", {}, String(of(name).length)), el("span", {}, label));
-    button.addEventListener("click", () => go(name));
-    return button;
-  }));
-  // Not one of the four: work that was replaced by a later issue, repeated or closed.
+  counts(all, Boolean(problem));
+  // Not among the four: work that stopped or waits for an answer, and work that was replaced, repeated or closed.
+  $("tab-trouble").hidden = !of("trouble").length && tab !== "trouble";
+  $("tab-trouble").textContent = `해결 중 ${of("trouble").length}건 (멈춤 · 답변 대기)`;
   $("tab-past").textContent = `정리된 기록 ${of("past").length}건 (중복 · 후속으로 이어짐 · 닫힘)`;
-  $("tab-past").setAttribute("aria-pressed", String(tab === "past"));
+  for (const name of ["trouble", "past"]) $(`tab-${name}`).setAttribute("aria-pressed", String(tab === name));
   // Redrawing would move the cursor or drop the selection of someone who is writing.
   if (document.activeElement?.matches("#cards textarea")) return;
   const list = of(tab), more = list.length - shown;
@@ -367,7 +407,12 @@ function load(options) {
   return busy;
 }
 
-$("tab-past").addEventListener("click", () => go("past"));
+for (const name of ["trouble", "past"]) $(`tab-${name}`).addEventListener("click", () => go(name));
+for (const name of ["alerts", "settings"]) {
+  const box = $(name);
+  $(`open-${name}`).addEventListener("click", () => box.showModal());
+  box.addEventListener("click", event => { if (event.target === box) box.close(); }); // outside the panel
+}
 $("refresh").addEventListener("click", () => { checkUpdate(); load({ gap: TWICE, manual: true }); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(timer); nextAt = null; return; }

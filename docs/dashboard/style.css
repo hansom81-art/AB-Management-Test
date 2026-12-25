@@ -1,8 +1,8 @@
-/* Design tokens (#116). What each one is for: docs/nexus-design.md. Light unless the user picks dark. */
+/* Design tokens (#116, #134). What each one is for: docs/nexus-design.md. Light unless the user picks dark. */
 :root {
   color-scheme: only light;
   --bg: #f5f5f7; --card: #ffffff; --text: #1d1d1f; --soft: #6e6e73; --line: #e5e5ea; --edge: #86868b;
-  --go: #0066cc; --ok: #1e7535; --ask: #8f5600; --bad: #c4231c; --off: #6e6e73;
+  --go: #0066cc; --ok: #1e7535; --ask: #a84c00; --warm: #d95f00; --bad: #c4231c; --off: #6e6e73;
   --shadow: 0 1px 3px rgb(0 0 0 / 6%);
   --s1: 8px; --s2: 16px; --s3: 24px; --s4: 32px; --round: 20px;
   --title: 1.75rem; --number: 2rem; --head: 1.0625rem; --body: 1rem; --sub: .875rem; --tiny: .8125rem;
@@ -10,7 +10,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0d1117; --card: #161b22; --text: #e6edf3; --soft: #9aa5b1; --line: #2a313b; --edge: #727d8a;
-  --go: #6cb6ff; --ok: #57c785; --ask: #e3b341; --bad: #ff8a80; --off: #9aa5b1;
+  --go: #6cb6ff; --ok: #57c785; --ask: #e3b341; --warm: #f0a03c; --bad: #ff8a80; --off: #9aa5b1;
   --shadow: none;
 }
 @media (min-width: 640px) { :root { --title: 2.125rem; --number: 2.5rem; } }
@@ -28,12 +28,12 @@ body {
 p, h1, h2, h3, dl, dd, ul, ol { margin: 0; }
 a { color: var(--go); }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
-.small, footer, .top span, .flow, label { color: var(--soft); font-size: var(--sub); }
+.small, footer, .flow, label { color: var(--soft); font-size: var(--sub); }
 .warn { color: var(--ask); }
 .failed, .flow.failed { color: var(--bad); }
 
 /* Surface: every white block on the page. */
-.card, #need, nav, .notice { background: var(--card); border-radius: var(--round); box-shadow: var(--shadow); }
+.card, nav button, dialog, .notice { background: var(--card); border-radius: var(--round); box-shadow: var(--shadow); }
 
 /* Button: one filled button per group, the rest quiet. */
 button, .actions a {
@@ -42,11 +42,20 @@ button, .actions a {
   cursor: pointer; border: 1px solid var(--edge); border-radius: 24px; background: transparent; color: var(--text);
 }
 button:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
-.primary, .actions .main { background: var(--go); border-color: var(--go); color: var(--card); font-weight: 600; }
+.actions .main { background: var(--go); border-color: var(--go); color: var(--card); font-weight: 600; }
 
-header { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: center; min-height: 48px; }
-header img { border-radius: 9px; }
-h1 { flex: 1; font-size: 1.25rem; font-weight: 700; letter-spacing: .02em; }
+.sprite { position: absolute; width: 0; height: 0; }
+svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+header { display: flex; gap: 4px; align-items: center; min-height: 52px; }
+h1 { flex: 1; font-size: 1.375rem; font-weight: 800; letter-spacing: .02em; }
+.icon { position: relative; min-width: 44px; padding: 0; border-color: transparent; }
+#open-settings { margin-right: -10px; } /* the line, not the touch area, meets the edge of the cards */
+#alerts-count {
+  position: absolute; top: 2px; left: 24px; min-width: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--ask); color: var(--card); font-size: .75rem; font-weight: 700; line-height: 18px;
+}
+#read { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: center; }
+#read p { flex: 1 1 12rem; }
 #refresh { border-color: transparent; color: var(--go); padding: 8px; }
 #refresh:disabled { color: var(--soft); }
 #checked { color: var(--soft); font-size: var(--tiny); }
@@ -55,47 +64,51 @@ h1 { flex: 1; font-size: 1.25rem; font-weight: 700; letter-spacing: .02em; }
 .notice.bad { border-color: var(--bad); }
 .notice strong { color: var(--bad); }
 
-/* First screen: what the user has to do, then the four counts. */
-.overview { display: grid; gap: var(--s2); margin: var(--s1) 0 var(--s2); }
-#need { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: var(--s2) 20px; }
-#need > div { flex: 1 1 9rem; min-width: 0; }
-#need h2 { font-size: var(--title); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
-#need-text { margin-top: 4px; font-size: .9375rem; }
-#need.some #need-when { color: var(--ask); font-weight: 600; }
-
-/* Four in a row on a folded phone; fewer when the user enlarges the text. */
-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(50%, 4.25rem), 1fr)); align-content: center; padding: 6px; }
+/* First screen: the greeting, then four equal cards, two by two even on a folded phone. */
+#hello { margin: var(--s2) 0 var(--s3); color: var(--soft); }
+#hello h2 { margin: 4px 0; color: var(--text); font-size: var(--title); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
+#eyebrow { font-size: var(--tiny); font-weight: 600; letter-spacing: .08em; }
+nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 nav button {
-  flex-direction: column; justify-content: flex-start; min-width: 0; padding: 6px 0;
-  border-color: transparent; border-radius: 14px; color: var(--soft); font-size: var(--tiny);
+  flex-direction: column; align-items: flex-start; justify-content: flex-start; min-width: 0; padding: 18px;
+  border-color: transparent; border-radius: var(--round); color: var(--soft); font-size: var(--sub); text-align: left;
 }
-nav b { font-size: var(--number); font-weight: 600; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-nav .active b { color: var(--go); } nav .trouble b { color: var(--bad); } nav .decide b { color: var(--ask); }
-nav [aria-pressed="true"] { background: var(--bg); border-color: var(--edge); color: var(--text); font-weight: 600; }
-@media (min-width: 640px) {
-  .overview { grid-template-columns: 1fr 1fr; }
-  #need { padding: var(--s3); }
-}
-#tab-past { width: 100%; margin-top: var(--s2); border-color: transparent; color: var(--soft); }
-#tab-past[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
+nav b { margin-top: 10px; color: var(--text); font-size: var(--number); font-weight: 700; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+nav .active svg { color: var(--go); } nav .done svg { color: var(--ok); } nav .decide svg { color: var(--warm); }
+nav [aria-pressed="true"] span { color: var(--text); font-weight: 600; } /* the title of the list below says it too */
+@media (min-width: 640px) { nav { gap: var(--s2); } nav button { padding: 20px; } }
+@media (min-width: 900px) { nav { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.more { width: 100%; margin-top: var(--s1); border-color: transparent; color: var(--soft); font-size: var(--sub); }
+.more[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+#list-title { margin: var(--s3) 0 12px; font-size: 1.25rem; font-weight: 700; }
+.more:not([hidden]) + #list-title { margin-top: var(--s1); }
 
-/* Work card. The icon repeats the state, so colour is never the only sign. */
-main { display: grid; gap: var(--s2); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); }
-.card { min-width: 0; padding: 0 20px; border: 1px solid transparent; }
+/* Panels behind the bell and the settings icon. */
+dialog { width: min(100% - 32px, 440px); padding: var(--s3); border: 0; color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / 40%); }
+dialog h2 { font-size: 1.25rem; font-weight: 700; }
+dialog > * + * { margin-top: var(--s2); }
+dialog form { text-align: right; }
+#need-text { color: var(--soft); font-size: .9375rem; }
+#need-list { display: grid; gap: var(--s1); padding: 0; list-style: none; }
+#need-list:empty { display: none; }
+#need-list button { width: 100%; justify-content: flex-start; padding: 12px var(--s2); border-color: transparent; border-radius: 14px; background: var(--bg); text-align: left; }
+
+/* Project row. The words of the state stay next to its colour, so colour is never the only sign. */
+main { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); }
+.card { min-width: 0; padding: 0 18px; border: 1px solid transparent; }
 .old .card { background: transparent; border: 1px dashed var(--edge); box-shadow: none; }
-.top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; align-items: center; }
 h2 { font-size: var(--head); font-weight: 600; line-height: 1.4; letter-spacing: -.01em; }
-.badge { color: var(--off); font-size: var(--sub); font-weight: 600; }
-.badge::before {
-  content: "–" / ""; display: inline-block; width: 1.25em; margin-right: 6px; border-radius: 50%;
-  background: currentColor; font-size: .875em; font-weight: 700; line-height: 1.25em; text-align: center;
-  -webkit-text-fill-color: var(--card);
-}
-.go .badge { color: var(--go); } .go .badge::before { content: "›" / ""; }
-.ok .badge { color: var(--ok); } .ok .badge::before { content: "✓" / ""; }
+.badge { color: var(--off); font-weight: 600; }
+.go .badge { color: var(--go); } .ok .badge { color: var(--ok); } .bad .badge { color: var(--bad); }
 .ask .badge, .wait .badge { color: var(--ask); }
-.ask .badge::before { content: "!" / ""; } .wait .badge::before { content: "•" / ""; }
-.bad .badge { color: var(--bad); } .bad .badge::before { content: "×" / ""; }
+.about, .progress { color: var(--soft); font-size: var(--sub); }
+.tile { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--bg); color: var(--soft); }
+.progress { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; font-size: var(--tiny); }
+progress { flex: 1; width: 3rem; min-width: 3rem; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { border-radius: 3px; background: var(--go); }
+progress::-moz-progress-bar { border-radius: 3px; background: var(--go); }
 dl { display: grid; gap: var(--s1); font-size: .9375rem; }
 dl div { display: flex; flex-wrap: wrap; gap: 0 var(--s1); } /* the value moves below its name when the text is enlarged */
 dt { flex: 0 0 4.5em; }
@@ -126,8 +139,10 @@ summary { display: flex; align-items: center; min-height: 48px; cursor: pointer;
 summary::-webkit-details-marker { display: none; }
 summary::after { content: "+" / ""; margin-left: auto; color: var(--soft); font-size: 1.25rem; }
 [open] > summary::after { content: "−" / ""; }
-.card summary { gap: 12px; padding: var(--s2) 0; color: var(--text); }
-.card summary > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.card summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: 0 3px; border: solid var(--edge); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.card [open] > summary::after { content: ""; transform: rotate(135deg); }
+.card summary { gap: 14px; padding: var(--s2) 0; color: var(--text); }
+.card summary > div { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .card details[open] { padding-bottom: 20px; }
 details > * + * { margin-top: var(--s2); }
 .requests { padding-left: 0; list-style: none; font-size: .9375rem; }
@@ -139,10 +154,10 @@ details dd a { display: inline-flex; align-items: center; min-height: 44px; }
 #cards > button { justify-self: center; grid-column: 1 / -1; background: var(--card); }
 .empty { padding: var(--s4) 0; color: var(--soft); text-align: center; grid-column: 1 / -1; }
 
-footer { margin-top: var(--s4); padding-top: var(--s1); border-top: 1px solid var(--line); }
+footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid var(--line); }
 #themes { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: center; }
 #themes span { flex: 1; font-size: .9375rem; }
 #themes button { border-color: transparent; color: var(--soft); }
-#themes [aria-pressed="true"] { border-color: var(--edge); background: var(--card); color: var(--text); font-weight: 600; }
+#themes [aria-pressed="true"] { border-color: var(--edge); background: var(--bg); color: var(--text); font-weight: 600; }
 #facts { padding-bottom: 12px; }
 #facts dt { flex-basis: 7em; }
