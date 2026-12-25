@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="google" content="notranslate">
+<meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)">
+<title>업무 기록</title>
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<section id="locked">
+  <h1>업무 기록</h1>
+  <p id="why" role="status">잠겨 있습니다.</p>
+  <button id="login" type="button" class="main">시험용으로 열기</button>
+  <p class="soft">합성 데이터만 있는 시험판입니다. 실제 배포에서는 이 버튼 대신 본인 확인을 거칩니다.</p>
+</section>
+<div id="opened" hidden>
+  <header>
+    <h1>업무 기록</h1>
+    <button id="install" type="button" hidden>홈 화면에 설치</button>
+    <button id="logout" type="button">로그아웃</button>
+    <p class="soft">합성 데이터입니다. 실제 통화가 아닙니다.</p>
+    <div id="fresh"></div>
+  </header>
+  <nav id="tabs" aria-label="보기"></nav>
+  <main id="view" tabindex="-1"></main>
+</div>
+<p id="notice" role="alert" hidden></p>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>
