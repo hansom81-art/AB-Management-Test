@@ -9,7 +9,7 @@
 | 주소 입력, 저장, 검수 등록, 검색, 시간 링크, 수정, 재분석, 내보내기 | **작동.** 합성 예시로 확인 |
 | Gemini에 요청하는 코드 | 공식 SDK로 이 컴퓨터 안의 가짜 서버까지만 확인. **실제 Gemini는 호출한 적 없음** |
 | GPT 검수 | 자료를 복사하고 답을 붙여넣는 **수동 방식.** 실제 GPT와는 시험하지 않음 |
-| GPT와의 자동 왕복 | **만들지 않음.** 아래 후보와 검증 계획만 있음 |
+| GPT와의 자동 왕복 | 파일 교환까지 [합성 자료로 시험](video-exchange.md). **실제 GPT와는 연결한 적 없음** |
 | 휴대폰에서 사용 | 화면 크기만 확인. 이 프로그램은 실행한 컴퓨터에서만 열린다 |
 
 ## 실행
@@ -83,7 +83,7 @@ python3 prototypes/video-knowledge-archive/serve.py
 | 결과 형식 | JSON Schema의 일부만 지원. 길이 제한은 무시되고 복잡하면 400 오류(SDK 설명). 그래서 받은 뒤 다시 검사한다 ([문서](https://ai.google.dev/gemini-api/docs/structured-output)) |
 | 자료 이용 | **무료 등급은 입력과 결과가 Google 제품 개선에 쓰이고 사람이 읽을 수 있다.** 민감하거나 개인적인 내용을 넣지 말라고 안내 ([약관](https://ai.google.dev/gemini-api/terms)) |
 | 키 | AI Studio에서 결제 없이 만들 수 있으나 계정에 따라 무료 등급이 제한될 수 있음. 서버 쪽에만 두라고 안내 ([문서](https://ai.google.dev/gemini-api/docs/api-key)) |
-| 일반 Gemini 계정 | Google AI 구독과 API는 별개. 구독해도 무료 API 한도가 늘지 않음 ([문서](https://ai.google.dev/gemini-api/docs/google-ai-plans)) |
+| Google AI 구독 | 구독해도 무료 API 한도가 늘지는 않는다. 다만 **개인 AI Pro·Ultra의 주 구독자는 월 API 크레딧을 받을 수 있다**(Pro $10, Ultra $40 또는 $100). 유료 Cloud Billing 연결이 필요하고, 새 선불 계정은 보통 $5 이상을 먼저 결제해야 하므로 **추가 비용 0원이 보장되지 않는다.** 가족 구성원, AI Plus, Workspace는 대상이 아니다 ([문서](https://ai.google.dev/gemini-api/docs/google-ai-plans), #78). 결제를 연결하지 않은 무료 키를 먼저 쓴다. 이 계정의 구독, 모델, 할당량은 미확인 |
 
 **미확인:** 구간을 나눴을 때 시각이 전체 영상 기준으로 나오는지, 실제 무료 요청 횟수, 의료 관련 이용 제한, 한국어 분석 품질.
 
