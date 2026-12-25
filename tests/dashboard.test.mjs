@@ -21,7 +21,7 @@ test("each state lands in the right tab", () => {
     901: "active: 수신 대기", 903: "past: 후속 #904에서 계속", 904: "active: 실행 중",
     905: "active: 실행 미확인 · 작동 신호만 있음", 906: "trouble: 실행 미확인 · 작동 신호 끊김", 907: "decide: 내 조치 필요 · 권한",
     908: "decide: 내 조치 필요 · 병합 결정", 910: "done: PR 병합됨 (완료 기록은 없음)",
-    912: "done: 완료 · 병합됨", 914: "done: 완료 · 결과 댓글", 915: "past: 중복 지시",
+    912: "done: 검증 완료 · 병합됨", 914: "done: 완료 · 결과 댓글", 915: "past: 중복 지시",
     916: "trouble: 멈춤 · 실패", 917: "trouble: 멈춤 · 이유 확인 필요",
     918: "trouble: 멈춤 · 이유 확인 필요", 919: "trouble: GPT 답변 대기",
     920: "trouble: 작업 재개 대기", 921: "trouble: 정체 · GPT 답변 없음",
@@ -89,6 +89,73 @@ test("work of another kind shows no title, reason or steps", () => {
   for (const secret of ["표시하면 안 되는 제목", "비공개 단계", "비공개 사유"]) {
     assert.ok(!shown.includes(secret));
   }
+});
+
+// How work ended: verified, held back, or failed, also when a later issue finished it (#8, #11, #45).
+const bare = (...numbers) => d => { d.comments = d.comments.filter(c => !numbers.some(n => c.issue_url.endsWith(`/${n}`))); };
+const set = (number, change) => d => Object.assign(d.issues.find(i => i.number === number), change);
+const verdict = (number, outcome = "hold", min = 0, login = REPO.split("/")[0]) => d => d.comments.push({ id: 99980 + d.comments.length,
+  issue_url: `https://api.github.com/repos/${REPO}/issues/${number}`, user: { login },
+  created_at: new Date(NOW - 400 * 60e3).toISOString(), updated_at: new Date(NOW - min * 60e3).toISOString(),
+  body: `글\n<!-- work-verdict:v1 ${JSON.stringify({ outcome, evidence: `https://github.com/${REPO}/issues/1#issuecomment-1` })} -->` });
+const both = (...changes) => d => changes.forEach(f => f(d));
+const status = (number, ...changes) => { const { tab, label } = card(number, both(...changes)).status; return `${tab}: ${label}`; };
+
+test("verified, held back and failed are three different endings", () => {
+  assert.equal(status(914, verdict(914)), "done: 검증 완료 · 도입 보류");
+  assert.equal(status(906, bare(906), verdict(906, "verified")), "done: 검증 완료");
+  assert.equal(status(912), "done: 검증 완료 · 병합됨");
+  assert.equal(status(916), "trouble: 멈춤 · 실패");
+  assert.equal(status(916, set(916, { state: "closed" })), "past: 실패 후 닫힘");
+  const c = card(906, both(bare(906), verdict(906), set(906, { state: "closed", state_reason: "completed" })));
+  assert.equal(c.status.label, "검증 완료 · 도입 보류"); // #8 and #11 after they were closed
+  assert.equal(c.next.to, "evidence");
+  assert.equal(c.requests[0].state, "answered");
+  assert.ok(!c.stages.some(s => s.state === "todo"));
+});
+
+test("a verdict cannot be forged, hide an open PR or outlive a new attempt", () => {
+  assert.equal(status(906, bare(906), verdict(906, "hold", 0, "someone-else")), "trouble: 실행 미확인 · 기록 없음");
+  assert.equal(status(906, bare(906), verdict(906, "anything")), "trouble: 실행 미확인 · 기록 없음");
+  assert.equal(status(916, verdict(916, "hold", 325)), "trouble: 멈춤 · 실패"); // older than attempt 2
+  assert.equal(status(904, verdict(904)), "active: 실행 중");
+  const open = card(908, verdict(908));
+  assert.equal(open.status.label, "내 조치 필요 · 병합 결정");
+  assert.match(open.ask.cause, /도입 보류/); // the reader learns that closing is the likely answer
+  // #11 was closed with a verdict; a later PR (#118) that named it in its title asked for a decision again.
+  assert.equal(status(908, bare(908), verdict(908), set(908, { state: "closed" })), "done: 검증 완료 · 도입 보류");
+  const conflict = d => build(d.issues, d.comments.map(readComment).filter(Boolean), NOW, { checks: new Map(
+    [[909, { state: "open", hold: "conflict", updated: NOW }]]) }).cards.find(c => c.number === 908);
+  const data = demo(NOW);
+  assert.equal(conflict(data).status.label, "PR 충돌 · AI 수정 필요");
+  verdict(908)(data); // nobody has to repair a PR that will not be used
+  assert.match(conflict(data).ask.cause, /도입 보류\. PR을 병합할지 닫을지/);
+  assert.equal(status(908, verdict(908), set(909, { state: "closed" })), "done: 검증 완료 · 도입 보류");
+});
+
+test("the result of a follow-up reaches the original issue, however long the chain", () => {
+  const link = (from, to) => set(from, { body: `후속: #${to}` });
+  assert.equal(status(903, link(914, 903)), "done: 후속 #914 · 완료 · 결과 댓글"); // was "계속"
+  assert.equal(status(906, bare(906), link(914, 906), verdict(914)), "done: 후속 #914 · 검증 완료 · 도입 보류");
+  const chain = both(bare(906, 907), link(907, 906), link(914, 907)); // #6 -> #26 -> #31
+  assert.equal(status(906, chain), "done: 후속 #914 · 완료 · 결과 댓글");
+  assert.equal(card(906, chain).next.to, "child");
+  assert.equal(card(906, chain).child.number, 914);
+  assert.equal(status(906, bare(906), link(916, 906)), "past: 후속 #916에서 계속");
+  assert.equal(status(906, bare(906), link(916, 906), set(916, { state: "closed" })), "trouble: 실행 미확인 · 기록 없음");
+  assert.equal(status(912, link(916, 912)), "done: 검증 완료 · 병합됨"); // its own result stays
+  assert.equal(status(906, bare(906), set(906, { title: "#907 후속" }), set(907, { title: "#906 후속" })),
+    "past: 후속 #907에서 계속"); // two issues naming each other: only the newer one counts
+});
+
+test("closed work without a record says why it was closed", () => {
+  const closed = state_reason => status(906, bare(906), set(906, { state: "closed", state_reason }));
+  assert.equal(closed("completed"), "past: 완료로 닫힘 (실행 기록 없음)");
+  assert.equal(closed("not_planned"), "past: 진행하지 않고 닫힘");
+  assert.equal(closed("duplicate"), "past: 중복으로 닫힘");
+  const pull = (state, merged) => status(908, bare(908), set(909, { state, pull_request: { merged_at: merged } }));
+  assert.equal(pull("closed", null), "trouble: PR이 병합 없이 닫힘 · 결론 기록 없음");
+  assert.equal(pull("closed", "2026-12-25T05:00:00Z"), "done: PR 병합됨 (완료 기록은 없음)");
 });
 
 // Collaboration: who asked whom, and what is proven about it (#106).
@@ -491,7 +558,7 @@ test("a merge ends the request at the next read, although no comment changed", a
   for (const wait of [30e3, 30e3]) { clock.now += wait; await feed.read(); } // not only on every fourth read
   state.at = clock.now += 1e3;
   await feed.read();
-  assert.equal(show().status.label, "완료 · 병합됨");
+  assert.equal(show().status.label, "검증 완료 · 병합됨");
   assert.equal(show().ask, null);
 });
 
@@ -500,7 +567,7 @@ test("the direct answer wins over a list that is behind", async () => {
   await feed.read();
   state.at = clock.now += 1e3;
   await feed.read({ check: 909 });
-  assert.equal(show().status.label, "완료 · 병합됨");
+  assert.equal(show().status.label, "검증 완료 · 병합됨");
 });
 
 test("a conflict, a failed check, a draft and a closed PR are not the user's decision", async () => {
@@ -538,7 +605,7 @@ test("a failed read keeps no request alive, and recovery brings a real one back"
   assert.equal(off.filter(c => c.status.tab === "decide").length, 0); // logins and permissions too
   state.fail = null;
   await feed.read();
-  assert.equal(show().status.label, "완료 · 병합됨");
+  assert.equal(show().status.label, "검증 완료 · 병합됨");
 });
 
 test("a merge does not hide what is still open", () => {

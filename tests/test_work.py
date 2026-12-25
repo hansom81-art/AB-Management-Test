@@ -2,6 +2,7 @@
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-run"))
 import agent_run as ar  # noqa: E402
@@ -9,7 +10,7 @@ import work  # noqa: E402
 
 
 class FakeGitHub:
-    owner = "owner"
+    owner, repo = "owner", "owner/repo"
 
     def __init__(self):
         self.raw, self.comments, self.next_id, self.pulls = [], {}, 1, {}
@@ -32,7 +33,8 @@ class FakeGitHub:
         if path.startswith("pulls/"):
             return self.pulls[int(number)]
         if method == "POST":
-            made = {"id": self.next_id, "user": {"login": "owner"}, "body": body["body"]}
+            made = {"id": self.next_id, "user": {"login": "owner"}, "body": body["body"],
+                    "updated_at": ar.now()}
             self.next_id += 1
             self.comments.setdefault(int(number), []).append(made)
             return made
@@ -149,6 +151,67 @@ class WorkTest(unittest.TestCase):
         self.assertIn("현재 상태: blocked", cards[0]["body"])
         self.assertNotIn("@", cards[0]["body"])
         self.assertEqual(self.works().state(30), "blocked")
+
+    URL = "https://github.com/owner/repo/issues/32#issuecomment-1"
+
+    def test_result_reaches_every_unfinished_earlier_issue_once(self):
+        self.gh.add(31, "후속: #30\n둘째")
+        self.gh.add(32, "후속: #31\n셋째")
+        with self.assertRaises(ar.RunError):
+            self.works().reflect(32)  # nothing has ended yet
+        self.run_as(32, "succeeded", evidence_url=self.URL)
+        self.assertEqual(ar.report(self.gh, 32), [31, 30])
+        self.assertEqual(ar.report(self.gh, 32), [31, 30])
+        for number in (30, 31):
+            told = [c["body"] for c in self.gh.comments[number]]
+            self.assertEqual(len(told), 1)
+            self.assertIn("후속 #32 결과: **완료**", told[0])
+            self.assertIn(self.URL, told[0])
+
+    def test_result_stops_at_an_issue_that_succeeded_by_itself(self):
+        self.gh.add(31, "후속: #30\n둘째")
+        self.gh.add(32, "후속: #31\n셋째")
+        self.run_as(31, "succeeded")
+        self.run_as(32, "succeeded", evidence_url=self.URL)
+        self.assertEqual(self.works().reflect(32), [31])
+
+    def test_held_back_work_is_not_a_failure_and_not_a_plain_success(self):
+        self.gh.add(31, "후속: #30\n도입 검토")
+        self.run_as(31, "succeeded", evidence_url=self.URL)
+        ar.report(self.gh, 31, hold=True, evidence=self.URL)
+        self.assertEqual(self.works().label(31), "succeeded (검증 완료 · 도입 보류)")
+        self.assertIn("도입 보류", self.gh.comments[30][-1]["body"])
+        self.gh.raw[0]["state"] = "closed"  # an old issue without a run record (#8)
+        self.works().conclude(30, "hold", self.URL)
+        self.assertEqual(self.works().label(30), "closed (검증 완료 · 도입 보류)")
+
+    def test_finish_command_tells_the_earlier_issue(self):
+        self.gh.add(31, "후속: #30\n도입 검토")
+        ar.Ledger(self.gh, 31).create("accepted", run_id="session_x", trigger="t", attempt=1)
+        proof = {"evidence_kind": "결과 댓글", "evidence_url": self.URL}
+        args = ["--repo", "owner/repo", "finish", "--issue", "31"]
+        with (mock.patch.object(ar, "GitHub", return_value=self.gh), mock.patch("builtins.print"),
+              mock.patch.object(work, "RunError", ar.RunError),
+              mock.patch.object(ar, "comment_evidence", return_value=proof),
+              mock.patch.dict("os.environ", {"CLAUDE_CODE_REMOTE_SESSION_ID": "session_x"})):
+            self.assertEqual(ar.main([*args, "failed", "--reason", "오류", "--hold"]), 3)
+            self.assertNotIn(30, self.gh.comments)
+            self.assertEqual(ar.main([*args, "succeeded", "--result-comment", "1", "--hold"]), 0)
+        self.assertIn("후속 #31 결과: **검증 완료 · 도입 보류**", self.gh.comments[30][0]["body"])
+
+    def test_a_verdict_never_covers_up_unfinished_work(self):
+        for state in ("running", "blocked", "failed"):
+            self.gh.comments.clear()
+            self.run_as(30, state)
+            with self.assertRaises(ar.RunError):
+                self.works().conclude(30, "verified", self.URL)
+        self.gh.comments.clear()
+        with self.assertRaises(ar.RunError):
+            self.works().conclude(30, "hold", "https://example.com/x")
+        self.works().conclude(30, "hold", self.URL)
+        self.gh.comments[30][0]["updated_at"] = "2020-01-01T00:00:00Z"
+        self.run_as(30, "failed", reason="새 시도")
+        self.assertIsNone(self.works().verdict(30))
 
     def test_outsiders_and_pull_requests_are_not_work(self):
         self.gh.add(31, "후속: #30\n별칭: 가짜", login="stranger")
