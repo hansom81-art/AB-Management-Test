@@ -10,7 +10,7 @@ export default {
    "tries": 0,
    "tried_at": null,
    "duration": null,
-   "state": "pending",
+   "state": "rejected",
    "newer": null,
    "title": "클로드 코드 필수 스킬 5가지 소개",
    "category": "기술",
@@ -98,7 +98,7 @@ export default {
       "link": "https://www.youtube.com/watch?v=WP6g1zump_o&t=8s",
       "doubt": false,
       "check": "unverified",
-      "source": null
+      "source": "https://github.com/obra/superpowers"
      },
      {
       "text": "클로드 비디오는 영상 링크를 주면 직접 본다",
@@ -108,7 +108,7 @@ export default {
       "link": "https://www.youtube.com/watch?v=WP6g1zump_o&t=13s",
       "doubt": false,
       "check": "unverified",
-      "source": null
+      "source": "https://github.com/Gemi-Team/video-to-skill"
      },
      {
       "text": "휴머나이저는 AI 글에서 AI 티를 빼고 사람 말로 고쳐준다",
@@ -118,7 +118,7 @@ export default {
       "link": "https://www.youtube.com/watch?v=WP6g1zump_o&t=20s",
       "doubt": false,
       "check": "unverified",
-      "source": null
+      "source": "https://github.com/rmichak/claude-skills"
      },
      {
       "text": "하이퍼프레임은 말로 시키면 모션 그래픽 영상이 나온다",
@@ -127,8 +127,8 @@ export default {
       "health": false,
       "link": "https://www.youtube.com/watch?v=WP6g1zump_o&t=27s",
       "doubt": false,
-      "check": "unverified",
-      "source": null
+      "check": "supported",
+      "source": "https://github.com/heygen-com/hyperframes/blob/main/docs/guides/with-claude-code.mdx"
      },
      {
       "text": "GEO SEO 스킬은 블로그가 AI 검색에 잘 걸리는지 점수를 매긴다",
@@ -138,7 +138,7 @@ export default {
       "link": "https://www.youtube.com/watch?v=WP6g1zump_o&t=34s",
       "doubt": false,
       "check": "unverified",
-      "source": null
+      "source": "https://github.com/Didgeheads/geo-skill"
      }
     ],
     "health": false,
@@ -147,7 +147,15 @@ export default {
     "audio": false,
     "observed": true,
     "missing": null,
-    "review": null
+    "review": {
+     "reviewer": "GPT (파일로 받음, 작성자 미확인, 원본 미열람)",
+     "reviewed_at": "2026-12-25T16:36:21Z",
+     "decision": "rejected",
+     "notes": "원본 미열람 및 음성 증거 부족으로 승인 불가, 내용 전체가 틀렸다는 뜻 아님. 답변 전문: https://github.com/hansom81-art/AB-Management-Test/issues/108#issuecomment-8071267213",
+     "plain": "AI 개발 계획, 영상 이해, 문체 개선, 영상 제작, AI 검색 최적화를 돕는 도구들이다. 설치만으로 성능이 보장되지는 않는다.",
+     "use": "기존 Superpowers 검증과 연계하고 영상 분석은 실제 원본 증거를 확보한다. 나머지는 필요할 때 공식 저장소와 설치 조건을 확인한다.",
+     "owner": false
+    }
    }
   },
   {

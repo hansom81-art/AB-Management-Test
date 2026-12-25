@@ -1,6 +1,6 @@
 // Opens the installed demo without a connection. VERSION is written by scripts/archive_demo.py.
 // NEXUS and LOGOS share this origin, so only this app's folder and cache names are touched.
-const VERSION = "20261225-0aeaf93d";
+const VERSION = "20261225-237c357d";
 const PREFIX = "video-archive-demo-";
 const CACHE = PREFIX + VERSION;
 const SHELL = ["./", "style.css", "demo.css", "app.js", "api.js", "demo.js",

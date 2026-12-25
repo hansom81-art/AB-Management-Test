@@ -6,13 +6,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261225-95fadde9">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0d1117">
+<meta name="version" content="20261225-2daa9a52">
+<meta name="theme-color" content="#f5f5f7">
 <title>NEXUS</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/nexus.svg">
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -26,11 +26,26 @@
 <div id="problem" class="notice bad" role="alert" hidden></div>
 <p id="missing" class="notice" hidden></p>
 <p id="checked">불러오는 중입니다.</p>
-<nav id="tabs" aria-label="상태별 보기"></nav>
+<div class="overview">
+  <section id="need" aria-labelledby="need-title" hidden>
+    <div>
+      <p id="need-when" class="small">지금 필요한 조치</p>
+      <h2 id="need-title"></h2>
+      <p id="need-text"></p>
+    </div>
+    <button id="need-open" type="button" class="primary" hidden>조치 보기</button>
+  </section>
+  <nav id="tabs" aria-label="상태별 보기"></nav>
+</div>
 <main id="cards"></main>
 <button id="tab-past" type="button">정리된 기록</button>
 <p id="said" role="status"></p>
 <footer>
+  <div id="themes" role="group" aria-label="화면 밝기">
+    <span>화면 밝기</span>
+    <button id="theme-light" type="button">밝게</button>
+    <button id="theme-dark" type="button">어둡게</button>
+  </div>
   <details id="connection">
     <summary>연결과 화면 버전</summary>
     <dl id="facts"></dl>

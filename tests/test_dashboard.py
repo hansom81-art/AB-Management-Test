@@ -43,7 +43,11 @@ class Dashboard(unittest.TestCase):
 
     def test_colors_meet_wcag_aa(self):
         css = (APP / "style.css").read_text()
-        color = dict(re.findall(r"--(\w+): (#[0-9a-f]{3,6})", css))
+        # Light is the default (#116); dark is what the user may pick, never what the phone picks.
+        themes = [dict(re.findall(r"--(\w+): (#[0-9a-f]{3,6})", block)) for block in
+                  (css.split(":root {")[1].split("}")[0], css.split(':root[data-theme="dark"] {')[1].split("}")[0])]
+        self.assertEqual([t["bg"] for t in themes], ["#f5f5f7", "#0d1117"])
+        self.assertEqual(themes[0].keys(), themes[1].keys())
 
         def light(value):
             value = value[1:] if len(value) == 7 else "".join(c * 2 for c in value[1:])
@@ -53,11 +57,12 @@ class Dashboard(unittest.TestCase):
 
         def contrast(a, b):
             return max(light(a), light(b)) / min(light(a), light(b))
-        for back in ("bg", "card"):
-            for name in ("text", "soft", "go", "ok", "ask", "bad", "off"):
-                self.assertGreaterEqual(contrast(color[name], color[back]), 4.5, (name, back))
-            self.assertGreaterEqual(contrast(color["edge"], color[back]), 3, back)  # button outlines
-        self.assertNotIn("prefers-color-scheme", css)  # the user asked for one dark screen (#106)
+        for color in themes:
+            for back in ("bg", "card"):  # "card" on "go" is also the filled button
+                for name in ("text", "soft", "go", "ok", "ask", "bad", "off"):
+                    self.assertGreaterEqual(contrast(color[name], color[back]), 4.5, (name, color[back]))
+                self.assertGreaterEqual(contrast(color["edge"], color[back]), 3, color[back])  # outlines
+        self.assertNotIn("prefers-color-scheme", css)
         self.assertNotIn("opacity", css)  # fading old data would undo the contrast above
 
     def test_reads_what_agent_run_writes(self):
@@ -85,6 +90,11 @@ class Dashboard(unittest.TestCase):
         self.assertEqual([(r["parent"], r["scope"]) for r in read],
                          [(i["parent"], i["scope"]) for i in map(work.read_issue, raws)])
 
+    def test_stores_only_the_chosen_theme(self):
+        code = (APP / "theme.js").read_text()
+        self.assertEqual(re.findall(r"localStorage\.\w+\([^)]*\)", code),
+                         ["localStorage.getItem(THEME)", "localStorage.setItem(THEME, name)"])
+
     def test_installable_from_a_subfolder(self):
         manifest = json.loads((APP / "manifest.webmanifest").read_text())
         # The name the user chose in #56. PR #57 was merged without it.
@@ -109,7 +119,9 @@ class Dashboard(unittest.TestCase):
         for path in APP.glob("*.js"):
             code = path.read_text()
             self.assertNotRegex(code, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(")
-            self.assertNotRegex(code, r"(?i)authorization|bearer|gh[pousr]_|github_pat_|localStorage")
+            self.assertNotRegex(code, r"(?i)authorization|bearer|gh[pousr]_|github_pat_|sessionStorage")
+            if path.name != "theme.js":
+                self.assertNotIn("localStorage", code)
 
 
 if __name__ == "__main__":

@@ -42,6 +42,7 @@ FIRE_HOST = "https://api.anthropic.com/v1/claude_code/routines/"
 STALE_LIMIT = 60 * 60       # no heartbeat
 TOTAL_LIMIT = 3 * 60 * 60   # one attempt
 HEARTBEAT = 2 * 60
+TELL_LIMIT = 6 * 60 * 60  # the sweep passes on results this recent; older ones only to unfinished work
 NEEDS = ("로그인", "권한", "비용", "결정")  # the only reasons to ask the user
 
 
@@ -239,7 +240,9 @@ def claim(ledger, run_id, trigger):
     for rec in past:
         if rec["run_id"] == run_id:
             return rec
-    if any(r["state"] == "succeeded" for r in past):
+    round_ = current(ledger.records())
+    late = round_[0].get("late") if round_ else None
+    if any(r["state"] == "succeeded" for r in round_):
         raise RunError("이미 완료된 작업입니다")
     for rec in past:
         why = expired(rec)
@@ -250,7 +253,8 @@ def claim(ledger, run_id, trigger):
     if len(past) >= MAX_ATTEMPTS:
         raise RunError(f"최대 시도 횟수 {MAX_ATTEMPTS}회를 모두 사용했습니다")
     mine = ledger.create("accepted", run_id=run_id, trigger=trigger,
-                         attempt=len(past) + 1, **({"parent": parent} if parent else {}))
+                         attempt=len(past) + 1, **({"parent": parent} if parent else {}),
+                         **({"late": late} if late else {}))
     # Two sessions may have posted at once: the lowest comment ID wins.
     rivals = [r for r in ledger.attempts() if r["state"] in ACTIVE]
     if rivals and rivals[0]["comment_id"] != mine["comment_id"]:
@@ -369,6 +373,15 @@ def check_block(ledger, question, needs, action):
     return {"needs": needs, "action": " ".join(action.split()), "waits": None}
 
 
+def check_read(ledger, rec):
+    """Work is not finished while something GPT wrote on this issue is unread."""
+    from ask import unread
+    left = unread(ledger, rec)
+    if left:
+        raise RunError(f"아직 처리하지 않은 GPT의 글이 있습니다: {', '.join(left)}. C-번호는 읽고 처리한 뒤 "
+                       "'답변: C-번호' 댓글을, Q-번호는 ask.py wait를 실행한 뒤 다시 끝내세요")
+
+
 def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=None,
            question=None, needs=None, action=None):
     with ledger.locked():
@@ -382,6 +395,7 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
             else:
                 raise RunError("succeeded에는 --pr과 --evidence-run, "
                                "또는 PR이 없으면 --result-comment가 필요합니다")
+            check_read(ledger, rec)
             extra.setdefault("reason", None)  # Drops the reason of an earlier block.
         elif not reason:
             raise RunError(f"{state}에는 --reason이 필요합니다")
@@ -392,16 +406,46 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
         return ledger.move(rec, state, **extra)
 
 
+def report(gh, issue, hold=False, evidence=None):
+    """Marks a "do not adopt" result and passes the result on to the earlier issues."""
+    from work import Works  # work.py builds on this module
+    works = Works(gh)
+    if hold:
+        works.conclude(issue, "hold", evidence)
+    return works.reflect(issue)
+
+
+def report_missed(gh, done):
+    """Passes on results that the session itself did not, e.g. because it ran older code (#108)."""
+    if not done:
+        return
+    from work import Works
+    works = Works(gh)
+    for number, ended in done:
+        try:
+            parent = works.issue(number)["parent"]
+            if parent and (age(ended) < TELL_LIMIT or works.run(parent).get("state") != "succeeded"):
+                works.reflect(number)
+        except (RunError, subprocess.SubprocessError) as err:  # must not stop the other checks
+            print(f"#{number} 결과 전달 실패: {err}", file=sys.stderr)
+
+
 def waiting(rec, records):
     """True while no session has claimed this queued record."""
     return rec["state"] == "queued" and not any(
         r.get("attempt") and r["comment_id"] > rec["comment_id"] for r in records)
 
 
+def current(records):
+    """The records since Actions opened the issue again for messages that came after its end (ask.deliver)."""
+    starts = [n for n, r in enumerate(records) if r.get("late") and not r.get("attempt")]
+    return records[starts[-1]:] if starts else records
+
+
 def retry(ledger):
     """Queues an issue again after its session never started or failed."""
     records = ledger.records()
-    if any(r["state"] in ACTIVE | {"succeeded"} or waiting(r, records) for r in records):
+    if any(r["state"] in ACTIVE | {"succeeded"} or waiting(r, records) for r in current(records)):
         raise RunError("이미 대기, 실행 중이거나 완료된 작업입니다")
     return ledger.create("queued", retry=True)
 
@@ -478,7 +522,7 @@ def start_missing(gh, ledger, issue, rec, start):
 
 def sweep(gh, only=None, limit=START_LIMIT, start=None):
     """Starts missed issues, closes dead attempts and notifies the owner. Run by Actions."""
-    problems = []
+    problems, done = [], []
     issues = [gh.call(f"issues/{only}")] if only else gh.pages(
         f"issues?state=open&creator={gh.owner}")
     for issue in issues:
@@ -487,6 +531,8 @@ def sweep(gh, only=None, limit=START_LIMIT, start=None):
             continue
         ledger = Ledger(gh, issue["number"])
         records = ledger.records()
+        if records and records[-1]["state"] == "succeeded":
+            done.append((issue["number"], records[-1]["history"][-1]["at"]))
         for rec in records:
             why = expired(rec)
             if waiting(rec, records):
@@ -502,6 +548,8 @@ def sweep(gh, only=None, limit=START_LIMIT, start=None):
                         "사용자가 할 일은 없습니다. "
                         "재시도 방법: docs/agent-run.md의 '세션이 시작되지 않을 때'"})
             problems.append((issue["number"], why))
+    if not only:
+        report_missed(gh, done)
     return problems
 
 
@@ -539,6 +587,8 @@ def main(argv=None):
             cmd.add_argument("--question", help="blocked: 답변을 기다리는 질문 Q-번호")
             cmd.add_argument("--needs", choices=NEEDS, help="blocked: 사용자만 할 수 있는 일의 종류")
             cmd.add_argument("--action", help="blocked: 사용자가 할 일 한 가지")
+            cmd.add_argument("--hold", action="store_true",
+                             help="succeeded: 검증은 끝났지만 도입을 보류하기로 한 작업")
             cmd.add_argument("--result-comment", type=int, help="PR이 없는 작업의 결과 댓글 ID")
     sub.add_parser("sweep")
     args = top.parse_args(argv)
@@ -583,9 +633,17 @@ def main(argv=None):
                                    args.timeout, args.retries, args.log,
                                    lambda: start_beater(args.repo, args.issue))
             else:
+                if args.hold and args.state != "succeeded":
+                    raise RunError("--hold는 검증을 끝낸 succeeded에만 씁니다")
                 result = finish(ledger, run_id, args.state, args.reason, args.pr,
                                 args.evidence_run, args.result_comment,
                                 args.question, args.needs, args.action)
+                if args.state == "succeeded":
+                    try:
+                        report(gh, args.issue, args.hold, result["evidence_url"])
+                    except (RunError, subprocess.SubprocessError) as err:  # the finished record stands
+                        print(f"결과 전달 실패: {err}. work.py conclude --issue {args.issue}로 다시 남기세요",
+                              file=sys.stderr)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except RunError as err:

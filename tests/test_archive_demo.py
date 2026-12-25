@@ -29,8 +29,9 @@ class ArchiveDemo(unittest.TestCase):
         real = [v for v in videos if not v["analysis"]["synthetic"]]
         self.assertEqual([v["url"] for v in real], ["https://www.youtube.com/watch?v=WP6g1zump_o"])
         self.assertTrue(all("SYNTH-" in v["url"] for v in videos if v not in real))
-        # Nothing about the owner, and no claim that anyone reviewed it.
-        self.assertEqual([(v["state"], v["note"], v["interest"], v["analysis"]["review"]) for v in real], [("pending", "", None, None)])
+        # Nothing about the owner, and GPT's review as it was: not approved, original not opened.
+        self.assertEqual([(v["state"], v["note"], v["interest"], v["analysis"]["review"]["owner"]) for v in real], [("rejected", "", None, False)])
+        self.assertIn("원본 미열람", real[0]["analysis"]["review"]["reviewer"])
 
     def test_sends_and_keeps_nothing(self):
         page = (APP / "index.html").read_text()

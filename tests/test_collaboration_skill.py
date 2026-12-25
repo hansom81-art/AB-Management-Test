@@ -56,6 +56,14 @@ class CollaborationSkill(unittest.TestCase):
             self.assertIn(word, common)
         self.assertIn("확인: C-", TEXT)
 
+    def test_faults_are_fixed_without_an_order_and_the_principles_have_one_source(self):
+        common = (ROOT / "docs/collaboration.md").read_text(encoding="utf-8")
+        rule = (ROOT / ".claude/rules/problem-solving.md").read_text(encoding="utf-8")
+        for title in ("장애를 빨리 푸는 순서", "상태와 결론을 정확히 남기는 원칙"):
+            self.assertIn(f"## {title}\n", common)
+            for text in (TEXT, rule):
+                self.assertIn(title, text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 // Run by tests/test_dashboard.py. Synthetic data only.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { build, evidenceLink, readComment, REPO, sessionLink } from "../docs/dashboard/model.js";
+import { build, evidenceLink, readCheck, readComment, REPO, sessionLink } from "../docs/dashboard/model.js";
 import { Feed } from "../docs/dashboard/feed.js";
 import { demo } from "../docs/dashboard/demo.js";
 import { entries, mask, message } from "../docs/dashboard/help.js";
@@ -21,7 +21,7 @@ test("each state lands in the right tab", () => {
     901: "active: 수신 대기", 903: "past: 후속 #904에서 계속", 904: "active: 실행 중",
     905: "active: 실행 미확인 · 작동 신호만 있음", 906: "trouble: 실행 미확인 · 작동 신호 끊김", 907: "decide: 내 조치 필요 · 권한",
     908: "decide: 내 조치 필요 · 병합 결정", 910: "done: PR 병합됨 (완료 기록은 없음)",
-    912: "done: 완료 · 병합됨", 914: "done: 완료 · 결과 댓글", 915: "past: 중복 지시",
+    912: "done: 검증 완료 · 병합됨", 914: "done: 완료 · 결과 댓글", 915: "past: 중복 지시",
     916: "trouble: 멈춤 · 실패", 917: "trouble: 멈춤 · 이유 확인 필요",
     918: "trouble: 멈춤 · 이유 확인 필요", 919: "trouble: GPT 답변 대기",
     920: "trouble: 작업 재개 대기", 921: "trouble: 정체 · GPT 답변 없음",
@@ -89,6 +89,73 @@ test("work of another kind shows no title, reason or steps", () => {
   for (const secret of ["표시하면 안 되는 제목", "비공개 단계", "비공개 사유"]) {
     assert.ok(!shown.includes(secret));
   }
+});
+
+// How work ended: verified, held back, or failed, also when a later issue finished it (#8, #11, #45).
+const bare = (...numbers) => d => { d.comments = d.comments.filter(c => !numbers.some(n => c.issue_url.endsWith(`/${n}`))); };
+const set = (number, change) => d => Object.assign(d.issues.find(i => i.number === number), change);
+const verdict = (number, outcome = "hold", min = 0, login = REPO.split("/")[0]) => d => d.comments.push({ id: 99980 + d.comments.length,
+  issue_url: `https://api.github.com/repos/${REPO}/issues/${number}`, user: { login },
+  created_at: new Date(NOW - 400 * 60e3).toISOString(), updated_at: new Date(NOW - min * 60e3).toISOString(),
+  body: `글\n<!-- work-verdict:v1 ${JSON.stringify({ outcome, evidence: `https://github.com/${REPO}/issues/1#issuecomment-1` })} -->` });
+const both = (...changes) => d => changes.forEach(f => f(d));
+const status = (number, ...changes) => { const { tab, label } = card(number, both(...changes)).status; return `${tab}: ${label}`; };
+
+test("verified, held back and failed are three different endings", () => {
+  assert.equal(status(914, verdict(914)), "done: 검증 완료 · 도입 보류");
+  assert.equal(status(906, bare(906), verdict(906, "verified")), "done: 검증 완료");
+  assert.equal(status(912), "done: 검증 완료 · 병합됨");
+  assert.equal(status(916), "trouble: 멈춤 · 실패");
+  assert.equal(status(916, set(916, { state: "closed" })), "past: 실패 후 닫힘");
+  const c = card(906, both(bare(906), verdict(906), set(906, { state: "closed", state_reason: "completed" })));
+  assert.equal(c.status.label, "검증 완료 · 도입 보류"); // #8 and #11 after they were closed
+  assert.equal(c.next.to, "evidence");
+  assert.equal(c.requests[0].state, "answered");
+  assert.ok(!c.stages.some(s => s.state === "todo"));
+});
+
+test("a verdict cannot be forged, hide an open PR or outlive a new attempt", () => {
+  assert.equal(status(906, bare(906), verdict(906, "hold", 0, "someone-else")), "trouble: 실행 미확인 · 기록 없음");
+  assert.equal(status(906, bare(906), verdict(906, "anything")), "trouble: 실행 미확인 · 기록 없음");
+  assert.equal(status(916, verdict(916, "hold", 325)), "trouble: 멈춤 · 실패"); // older than attempt 2
+  assert.equal(status(904, verdict(904)), "active: 실행 중");
+  const open = card(908, verdict(908));
+  assert.equal(open.status.label, "내 조치 필요 · 병합 결정");
+  assert.match(open.ask.cause, /도입 보류/); // the reader learns that closing is the likely answer
+  // #11 was closed with a verdict; a later PR (#118) that named it in its title asked for a decision again.
+  assert.equal(status(908, bare(908), verdict(908), set(908, { state: "closed" })), "done: 검증 완료 · 도입 보류");
+  const conflict = d => build(d.issues, d.comments.map(readComment).filter(Boolean), NOW, { checks: new Map(
+    [[909, { state: "open", hold: "conflict", updated: NOW }]]) }).cards.find(c => c.number === 908);
+  const data = demo(NOW);
+  assert.equal(conflict(data).status.label, "PR 충돌 · AI 수정 필요");
+  verdict(908)(data); // nobody has to repair a PR that will not be used
+  assert.match(conflict(data).ask.cause, /도입 보류\. PR을 병합할지 닫을지/);
+  assert.equal(status(908, verdict(908), set(909, { state: "closed" })), "done: 검증 완료 · 도입 보류");
+});
+
+test("the result of a follow-up reaches the original issue, however long the chain", () => {
+  const link = (from, to) => set(from, { body: `후속: #${to}` });
+  assert.equal(status(903, link(914, 903)), "done: 후속 #914 · 완료 · 결과 댓글"); // was "계속"
+  assert.equal(status(906, bare(906), link(914, 906), verdict(914)), "done: 후속 #914 · 검증 완료 · 도입 보류");
+  const chain = both(bare(906, 907), link(907, 906), link(914, 907)); // #6 -> #26 -> #31
+  assert.equal(status(906, chain), "done: 후속 #914 · 완료 · 결과 댓글");
+  assert.equal(card(906, chain).next.to, "child");
+  assert.equal(card(906, chain).child.number, 914);
+  assert.equal(status(906, bare(906), link(916, 906)), "past: 후속 #916에서 계속");
+  assert.equal(status(906, bare(906), link(916, 906), set(916, { state: "closed" })), "trouble: 실행 미확인 · 기록 없음");
+  assert.equal(status(912, link(916, 912)), "done: 검증 완료 · 병합됨"); // its own result stays
+  assert.equal(status(906, bare(906), set(906, { title: "#907 후속" }), set(907, { title: "#906 후속" })),
+    "past: 후속 #907에서 계속"); // two issues naming each other: only the newer one counts
+});
+
+test("closed work without a record says why it was closed", () => {
+  const closed = state_reason => status(906, bare(906), set(906, { state: "closed", state_reason }));
+  assert.equal(closed("completed"), "past: 완료로 닫힘 (실행 기록 없음)");
+  assert.equal(closed("not_planned"), "past: 진행하지 않고 닫힘");
+  assert.equal(closed("duplicate"), "past: 중복으로 닫힘");
+  const pull = (state, merged) => status(908, bare(908), set(909, { state, pull_request: { merged_at: merged } }));
+  assert.equal(pull("closed", null), "trouble: PR이 병합 없이 닫힘 · 결론 기록 없음");
+  assert.equal(pull("closed", "2026-12-25T05:00:00Z"), "done: PR 병합됨 (완료 기록은 없음)");
 });
 
 // Collaboration: who asked whom, and what is proven about it (#106).
@@ -186,6 +253,68 @@ test("every card has a message, also finished ones, and hidden work stays out of
   assert.equal(masked.text, "#106 연락 [가림]");
 });
 
+// Issues #8, #11, #45 and PRs #9, #13 as they were on 2026-12-25, before and after closing (#115).
+const at = iso => ({ created_at: iso, user: { login: REPO.split("/")[0] }, performed_via_github_app: { slug: GPT } });
+const LATER = Date.parse("2026-12-25T21:10:00Z");
+const RESULT = `https://github.com/${REPO}/issues/45#issuecomment-8055273894`;
+function omni(change = () => {}, checks) {
+  const pr = (number, title, iso) => ({ number, title, body: "", state: "closed", pull_request: { merged_at: null }, ...at(iso) });
+  const data = { issues: [
+    { number: 8, title: "OmniRoute 독립 설치", body: "", state: "closed", ...at("2026-12-24T16:00:00Z") },
+    pr(9, "OmniRoute 격리 설치 (#8)", "2026-12-24T16:21:04Z"),
+    { number: 11, title: "OmniRoute 후속 검증", body: "이슈 #8 및 PR #9 후속입니다.", state: "closed", ...at("2026-12-24T16:25:00Z") },
+    pr(13, "OmniRoute 후속 검증 (#11)", "2026-12-24T16:38:32Z"),
+    { number: 45, title: "OmniRoute 미완료 후속", body: "후속: #11\n구분: 시험", state: "open", ...at("2026-12-25T03:52:47Z") },
+  ], comments: [{ id: 1, issue_url: `https://api.github.com/repos/${REPO}/issues/45`, ...at("2026-12-25T03:52:52Z"),
+    body: `<!-- agent-run:v1 ${JSON.stringify({ state: "succeeded", attempt: 1, created_at: "2026-12-25T03:52:52Z",
+      heartbeat_at: "2026-12-25T03:57:44Z", evidence_kind: "결과 댓글 (자동 테스트 없음)", evidence_url: RESULT,
+      history: [{ at: "2026-12-25T03:52:52Z", event: "accepted" }, { at: "2026-12-25T03:57:44Z", event: "succeeded" }] })} -->` }] };
+  change(data);
+  const { cards } = build(data.issues, data.comments.map(readComment).filter(Boolean), LATER, { checks });
+  return number => cards.find(c => c.number === number);
+}
+
+test("W-8 and W-11: open PRs ask for a decision, closed ones ask for nothing", () => {
+  const before = omni(d => d.issues.forEach(i => { i.state = "open"; }));
+  for (const [number, pull] of [[8, 9], [11, 13]]) {
+    assert.equal(before(number).status.tab, "decide");
+    assert.equal(before(number).pull.number, pull);
+  }
+  const after = omni();
+  for (const number of [8, 11]) {
+    const c = after(number);
+    assert.ok(["past", "done"].includes(c.status.tab));
+    assert.equal(c.ask, null);
+    assert.equal(c.pull.state, "closed");
+    // The issue itself never ran, and its PR was not merged. Closing it must not claim either.
+    for (const name of ["수신", "실행", "검증", "병합"]) assert.notEqual(c.stages.find(s => s.name === name).state, "done");
+    assert.doesNotMatch(c.status.label, /병합됨/);
+  }
+  assert.equal(after(11).child.number, 45);
+  assert.equal(after(45).status.tab, "done");
+  assert.equal(after(45).evidence.url, RESULT);
+});
+
+test("finished work does not hide another open PR", () => {
+  const extra = d => d.issues.push({ ...d.issues[1], number: 50, title: "남은 수정 (#45)", state: "open" });
+  const c = omni(extra)(45);
+  assert.equal(c.status.label, "내 조치 필요 · 남은 PR 병합 결정");
+  assert.equal(c.ask.link, `https://github.com/${REPO}/pull/50`);
+  assert.equal(omni(d => { extra(d); d.issues.at(-1).state = "closed"; })(45).ask, null);
+  const held = omni(extra, new Map([[50, { number: 50, state: "open", hold: "conflict", updated: LATER }]]))(45);
+  assert.equal(held.status.label, "남은 PR 충돌 · AI 수정 필요");
+  assert.equal(held.next.who, "GPT");
+});
+
+test("closing an issue ends the alarm of a dead session, and a finished issue has no stalled question", () => {
+  assert.equal(card(906, d => { d.issues.find(i => i.number === 906).state = "closed"; }).status.label,
+    "작업 중 닫힘 · 완료 기록 없음");
+  const c = card(921, d => { const r = d.comments.find(x => x.body.includes('"AB-921"'));
+    r.body = r.body.replace('"state":"blocked"', '"state":"succeeded"'); });
+  assert.equal(c.requests.find(r => r.id === "Q-921-1").state, "skipped");
+  assert.ok(c.flow.every(f => !f.bad));
+});
+
 function server(replies) {
   const calls = [];
   const clock = { now: NOW };
@@ -199,23 +328,25 @@ function server(replies) {
   return { feed, calls, clock };
 }
 const reset = ms => String((NOW + ms) / 1000);
-const good = url => ({ items: url.includes("/comments") ? demo(NOW).comments : demo(NOW).issues });
+const good = url => { const d = demo(NOW), pull = /\/pulls\/(\d+)$/.exec(url);
+  return { items: pull ? d.pulls.find(p => p.number === +pull[1]) : url.includes("/comments") ? d.comments : d.issues }; };
 
 test("later reads ask only for changes, without a token", async () => {
   const { feed, calls } = server(good);
   assert.equal(await feed.read(), null);
+  assert.match(calls[2].url, /\/pulls\/909$/); // the one open decision is checked at its source
   await feed.read();
-  assert.equal(calls.length, 3);
-  assert.match(calls[2].url, /since=/);
+  assert.equal(calls.length, 5); // and not again while nothing changed
+  assert.ok(calls.slice(3).every(c => /since=/.test(c.url)));
   assert.ok(calls.every(c => !("Authorization" in c.options.headers) && c.options.credentials === "omit"));
-  await feed.read({ manual: true });
-  assert.equal(calls.length, 5);
+  await feed.read({ check: 909 });
+  assert.equal(calls.length, 8);
 });
 
 test("pages are followed and a cut list is reported", async () => {
   const { feed, calls } = server(url => ({ ...good(url), headers: { link: '<x>; rel="next"' } }));
   await feed.read();
-  assert.equal(calls.length, 10);
+  assert.equal(calls.length, 11);
   assert.equal(feed.truncated, true);
 });
 
@@ -390,4 +521,105 @@ test("retry-after, backoff and recovery", async () => {
   reply = null;
   assert.equal(await feed.read(), null);
   assert.equal(feed.wait(), 60e3);
+});
+
+// Requests that are already settled (#113). The case is PR #110: merged, then still asked for.
+/** GitHub with one PR that changes at `at`. No comment changes with it, as in a real merge. */
+function github(change = {}, direct = change) {
+  const state = { at: Infinity, fail: null };
+  const s = server(url => {
+    if (state.fail) return state.fail;
+    const d = demo(NOW), later = s.clock.now >= state.at;
+    const pull = d.issues.find(i => i.number === 909), check = d.pulls.find(p => p.number === 909);
+    for (const c of d.comments) c.updated_at = "2026-12-25T05:00:00Z";
+    for (const i of d.issues) i.updated_at = "2026-12-25T05:00:00Z";
+    check.updated_at = pull.updated_at;
+    if (later) {
+      const updated_at = new Date(state.at).toISOString();
+      const { merged_at, ...rest } = { merged_at: null, ...change };
+      Object.assign(pull, rest, { updated_at, pull_request: { merged_at } });
+      Object.assign(check, direct, { updated_at });
+    }
+    if (/\/pulls\/909$/.test(url)) return { items: check };
+    const since = new URL(url).searchParams.get("since");
+    return { items: (url.includes("/comments") ? d.comments : d.issues).filter(x => !since || x.updated_at >= since) };
+  });
+  const show = stale => build(s.feed.issues, s.feed.comments.values(), NOW, { checks: s.feed.checks, stale })
+    .cards.find(c => c.number === 908);
+  return { ...s, state, show };
+}
+const MERGED = { state: "closed", merged_at: "2026-12-25T06:00:30Z" };
+
+test("a merge ends the request at the next read, although no comment changed", async () => {
+  const { feed, clock, state, show } = github(MERGED);
+  await feed.read();
+  assert.equal(show().status.label, "내 조치 필요 · 병합 결정");
+  assert.match(show().ask.cause, /충돌 없음을 확인함/);
+  for (const wait of [30e3, 30e3]) { clock.now += wait; await feed.read(); } // not only on every fourth read
+  state.at = clock.now += 1e3;
+  await feed.read();
+  assert.equal(show().status.label, "검증 완료 · 병합됨");
+  assert.equal(show().ask, null);
+});
+
+test("the direct answer wins over a list that is behind", async () => {
+  const { feed, clock, state, show } = github({}, MERGED);
+  await feed.read();
+  state.at = clock.now += 1e3;
+  await feed.read({ check: 909 });
+  assert.equal(show().status.label, "검증 완료 · 병합됨");
+});
+
+test("a conflict, a failed check, a draft and a closed PR are not the user's decision", async () => {
+  for (const [change, label] of [
+    [{ mergeable: false, mergeable_state: "dirty" }, "PR 충돌 · AI 수정 필요"],
+    [{ mergeable: true, mergeable_state: "unstable" }, "PR 검사 미통과 · AI 확인 필요"],
+    [{ draft: true, mergeable: true, mergeable_state: "draft" }, "PR 초안 · AI 작업 필요"],
+    [{ state: "closed", merged_at: null }, "PR이 병합 없이 닫힘"]]) {
+    const { feed, state, show } = github(change);
+    state.at = NOW - 60e3;
+    await feed.read();
+    assert.equal(show().status.label, label);
+    assert.equal(show().ask, null);
+    assert.notEqual(show().next.who, "사용자");
+  }
+  const { feed, state, show } = github({ mergeable: null, mergeable_state: "unknown" });
+  state.at = NOW - 60e3;
+  await feed.read();
+  assert.match(show().ask.cause, /확인하지 못함/); // GitHub is still working it out
+  assert.equal(readCheck({ message: "x" }), null);
+});
+
+test("a failed read keeps no request alive, and recovery brings a real one back", async () => {
+  const { feed, clock, state, show } = github(MERGED);
+  await feed.read();
+  state.at = clock.now += 1e3;
+  state.fail = { status: 502, body: "" };
+  assert.equal((await feed.read()).kind, "http");
+  assert.equal(feed.readAt, NOW); // the shown time stays that of the last complete read
+  assert.equal(show(true).status.label, "최신 상태 미확인");
+  assert.equal(show(true).ask, null);
+  assert.equal(view().cards.filter(c => c.status.tab === "decide").length, 2);
+  const d = demo(NOW);
+  const off = build(d.issues, d.comments.map(readComment).filter(Boolean), NOW, { stale: true }).cards;
+  assert.equal(off.filter(c => c.status.tab === "decide").length, 0); // logins and permissions too
+  state.fail = null;
+  await feed.read();
+  assert.equal(show().status.label, "검증 완료 · 병합됨");
+});
+
+test("a merge does not hide what is still open", () => {
+  const with_ = extra => card(910, d => { const c = d.comments.find(x => x.body.includes('"AB-910"'));
+    c.body = c.body.replace('"reason"', `${extra}, "reason"`); });
+  assert.equal(with_('"needs": "권한", "action": "저장소 설정에서 스위치를 켠다"').status.label, "내 조치 필요 · 권한");
+  assert.equal(with_('"needs": "결정", "action": "PR #911의 병합 여부를 정한다"').status.tab, "done");
+});
+
+test("an order after the end is on its way, and one that a follow-up names has moved", () => {
+  const after = say(5, ORDER, GPT);
+  const late = (...changes) => card(912, d => { after(d);
+    d.comments.at(-1).issue_url = d.comments.at(-1).issue_url.replace("907", "912"); changes.forEach(f => f(d)); });
+  const state = c => c.requests.find(r => r.id === "C-99990").state;
+  assert.equal(state(late()), "waiting");
+  assert.equal(state(late(d => { d.issues.find(i => i.number === 914).body = "후속: #912\nC-99990"; })), "moved");
 });

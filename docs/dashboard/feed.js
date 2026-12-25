@@ -1,5 +1,5 @@
 // Reads the public GitHub REST API without a token and decides when to ask again.
-import { REPO, readComment } from "./model.js";
+import { decisions, readCheck, REPO, readComment } from "./model.js";
 
 const API = `https://api.github.com/repos/${REPO}`;
 const MAX_PAGES = 5;
@@ -11,9 +11,10 @@ const QUICK = 15e3;          // first retry when the request did not get through
 const MAX_QUICK = 5 * 60e3;
 const PROBE = "https://api.github.com/rate_limit"; // does not use up the hourly limit
 export const UNREACHED = ["offline", "network", "timeout"];
-const COST = 1.5;            // average requests per automatic read
-const ISSUES_EVERY = 4;      // issues and PRs change less often than comments
+const COST = 2;              // requests per automatic read: changed comments, changed issues and PRs
 const FULL_EVERY = 30 * 60e3; // notices deleted comments
+const OVERLAP = 2 * 60e3;    // a merge may appear in the list later than a newer change
+const RECHECK = 5 * 60e3;    // a conflict or a failed check can end without a change to the PR
 
 export class FeedError extends Error {
   constructor(kind, until = null) { super(kind); this.kind = kind; this.until = until; }
@@ -21,8 +22,8 @@ export class FeedError extends Error {
 
 export class Feed {
   constructor({ fetch, now = Date.now, online = () => true }) {
-    Object.assign(this, { fetch, now, online, issues: [], comments: new Map(), since: null,
-      truncated: false, readAt: null, fullAt: 0, turn: 0, failures: 0, error: null,
+    Object.assign(this, { fetch, now, online, issues: [], comments: new Map(), checks: new Map(), since: null,
+      truncated: false, readAt: null, fullAt: 0, failures: 0, error: null,
       remaining: null, resetAt: null, limit: null, status: null });
   }
 
@@ -59,33 +60,55 @@ export class Feed {
         : this.remaining === 0 ? this.resetAt : null);
     }
     if (!reply.ok) throw new FeedError("http");
-    let items;
-    try { items = await reply.json(); } catch { throw new FeedError("data"); }
-    if (!Array.isArray(items)) throw new FeedError("data");
-    return { items, more: /rel="next"/.test(head("link") || "") };
+    let data;
+    try { data = await reply.json(); } catch { throw new FeedError("data"); }
+    return { data, more: /rel="next"/.test(head("link") || "") };
   }
 
   async pages(path) {
     const all = [];
     for (let n = 1; n <= MAX_PAGES; n++) {
-      const { items, more } = await this.page(`${API}/${path}&per_page=100&page=${n}`);
-      all.push(...items);
+      const { data, more } = await this.page(`${API}/${path}&per_page=100&page=${n}`);
+      if (!Array.isArray(data)) throw new FeedError("data");
+      all.push(...data);
       if (!more) return { all, cut: false };
     }
     return { all, cut: true };
   }
 
-  /** Nothing is stored unless every request of this read succeeded. */
-  async read({ manual = false } = {}) {
+  /** Asks GitHub about each PR that would become a request to the user: the list has no conflicts. */
+  async checkPulls(force) {
+    const pulls = new Map(this.issues.filter(i => i.pull_request).map(i => [i.number, i]));
+    // Any merge into main can create or remove a conflict in the others.
+    const merged = [...pulls.values()].map(p => p.pull_request.merged_at || "").sort().at(-1);
+    for (const number of decisions(this.issues, this.comments.values(), this.now())) {
+      const key = `${pulls.get(number).updated_at} ${merged}`, old = this.checks.get(number);
+      const age = old ? this.now() - old.at : Infinity;
+      if (force !== number && old?.key === key && age < (old.hold ? RECHECK : FULL_EVERY)
+        && old.hold !== "unknown") continue;
+      const { data } = await this.page(`${API}/pulls/${number}`);
+      const check = readCheck(data);
+      if (check?.number !== number) throw new FeedError("data");
+      this.checks.set(number, { ...check, key, at: this.now() });
+    }
+  }
+
+  /**
+   * `readAt` moves only when every request succeeded, so it is true for issues, PRs and comments alike.
+   * `check`: a PR to ask about again even if it was just checked.
+   */
+  async read({ check = null } = {}) {
     try {
       const full = !this.since || this.now() - this.fullAt > FULL_EVERY;
       const began = this.now();
       const notes = await this.pages(`issues/comments?sort=updated&direction=desc${
         full ? "" : `&since=${encodeURIComponent(this.since)}`}`);
-      const unknown = notes.all.some(c => !this.issues.some(
-        i => c.issue_url?.endsWith(`/issues/${i.number}`)));
-      const issues = full || manual || unknown || this.turn % ISSUES_EVERY === 0
-        ? await this.pages("issues?state=all&sort=created&direction=desc") : null;
+      // After the comments, so a PR is never older than the record that names it. A merge changes no
+      // comment: reading this list less often left finished requests on the screen (#113).
+      const seen = this.issues.map(i => i.updated_at || "").sort().at(-1);
+      const issues = await this.pages(full || !seen ? "issues?state=all&sort=created&direction=desc"
+        : `issues?state=all&sort=updated&direction=desc&since=${
+          encodeURIComponent(new Date(Date.parse(seen) - OVERLAP).toISOString())}`);
       if (full) { this.comments = new Map(); this.fullAt = began; this.truncated = notes.cut; }
       for (const raw of notes.all) {
         const rec = readComment(raw);
@@ -94,8 +117,12 @@ export class Feed {
       }
       // Too many changes for one catch-up: start over next time instead of missing some.
       if (!full && notes.cut) this.since = null;
-      if (issues) { this.issues = issues.all; this.truncated ||= issues.cut; }
-      Object.assign(this, { readAt: this.now(), turn: this.turn + 1, failures: 0, error: null });
+      const changed = new Set(issues.all.map(i => i.number));
+      this.issues = full || !seen ? issues.all
+        : [...issues.all, ...this.issues.filter(i => !changed.has(i.number))];
+      this.truncated ||= issues.cut;
+      await this.checkPulls(check);
+      Object.assign(this, { readAt: this.now(), failures: 0, error: null });
     } catch (err) {
       this.failures += 1;
       this.error = err instanceof FeedError ? err : new FeedError("data");

@@ -12,14 +12,16 @@ import re
 import sys
 import time
 
-from agent_run import (ACTIVE, FOOTER, MAX_ATTEMPTS, GitHub, Ledger, RunError, age,
-                       default_repo, expired, now, public_id, waiting)
+from agent_run import (ACTIVE, FOOTER, MAX_ATTEMPTS, GitHub, Ledger, RunError, age, current,
+                       default_repo, expired, now, parent_of, public_id, waiting)
 from work import squash
 
 MARK = "<!-- gpt-ask:v1 "
 GPT = "chatgpt-codex-connector"
-REPLY = re.compile(r"[\s*#>]*(확인|답변|불가|종료)[\s*]*[:：][\s*]*(Q-\d+-\d+)\b")
+REPLY = re.compile(r"[\s*#>]*(확인|답변|불가|종료)[\s*]*[:：][\s*]*(Q-\d+-\d+)(?!\d)")  # "Q-1-1입니다" counts
 ORDER = re.compile(r"\s*\[GPT\s*(→|->)\s*Claude\]")  # GPT writes this without a question number
+RECEIPT = re.compile(r"^[\s*#>]*(?:확인|답변|불가|종료)[\s*]*[:：][\s*]*((?:[CQ]-\d+(?:-\d+)?[\s,*]*)+)", re.M)
+PENDING = "새 세션 대기"
 SETTLED = {"답변": "answered", "불가": "declined", "종료": "stopped"}
 OPEN = {"open", "acked"}
 STATES = OPEN | set(SETTLED.values()) | {"expired"}
@@ -143,7 +145,7 @@ class Mailbox:
 
     def take(self, q, who):
         """Marks a settled question as handled, so it restarts the work at most once."""
-        if not q.get("taken"):
+        if q.get("taken") in (None, PENDING) and q.get("taken") != who:
             q["taken"] = who
             self.save(q)
         return q
@@ -192,7 +194,7 @@ def wait(box, name, run_id, seconds, every=30):
 def resume(box, q, records):
     """Queues the issue again for a settled question nobody is working on."""
     if any(r["state"] in ACTIVE and not expired(r) or r["state"] == "succeeded"
-           or waiting(r, records) for r in records):
+           or waiting(r, records) for r in current(records)):
         return None  # a live session reads the answer itself
     if q["state"] == "stopped" or q["state"] == "expired" and not q.get("fallback"):
         return None
@@ -203,21 +205,75 @@ def resume(box, q, records):
         if tries[-1]["state"] == "blocked":
             ledger.move(tries[-1], "failed", reason=f"{q['id']} 처리 전에 시도 {MAX_ATTEMPTS}회를 모두 사용함")
         return None
-    box.take(q, "새 세션 대기")  # first: a crash here must not start two sessions
+    box.take(q, PENDING)  # first: a crash here must not start two sessions
     ledger.create("queued", retry=True, resume=q["id"])
     return q["id"]
 
 
-def ordered(ledger, records, comments):
-    """Queues an issue that waits for GPT when GPT wrote new orders after the session ended (#106)."""
-    last, tries = records[-1] if records else {}, [r for r in records if r.get("attempt")]
-    if last.get("state") != "blocked" or not last.get("waits") or len(tries) >= MAX_ATTEMPTS:
-        return False
-    if not any(sender(c, ledger.gh.owner) == "GPT" and ORDER.match(c["body"] or "")
-               and c["created_at"] > last["heartbeat_at"] for c in comments):
-        return False
-    ledger.create("queued", retry=True)
-    return True
+def orders(comments, owner):
+    """GPT's instructions without a question number that no Claude comment has acknowledged, by ID."""
+    seen = {i for c in comments if c["user"]["login"] == owner
+            and (c.get("performed_via_github_app") or {}).get("slug") == "claude"
+            for ids in RECEIPT.findall(c["body"] or "") for i in re.findall(r"C-\d+", ids)}
+    return {f"C-{c['id']}": c["created_at"] for c in comments
+            if sender(c, owner) == "GPT" and ORDER.match(c["body"] or "") and f"C-{c['id']}" not in seen}
+
+
+def answers(questions):
+    return {q["id"]: q["answered_at"] for q in questions if q["state"] == "answered"}
+
+
+def unread(ledger, rec):
+    """Orders nobody acknowledged, and answers for this attempt that nobody read."""
+    box = Mailbox(ledger.gh, ledger.issue)
+    comments = box.comments()
+    found = box.questions(comments)
+    taken = {q["id"] for q in found if q.get("taken") not in (None, PENDING)}
+    came = [i for i, at in answers(found).items() if i not in taken
+            and (at >= rec["created_at"] or i in rec.get("late", []))]
+    return sorted([*orders(comments, ledger.gh.owner), *came])
+
+
+def moved(gh, issue):
+    """Messages that a follow-up issue names, so they are already on their way."""
+    found = set()
+    for i in gh.pages(f"issues?state=all&creator={gh.owner}"):
+        if "pull_request" not in i and parent_of(i["body"], i["number"]) == issue:
+            found.update(re.findall(r"(?<![\w-])(?:C-\d+|Q-\d+-\d+)(?!\d)", i["body"] or ""))
+    return found
+
+
+def deliver(ledger, records, questions):
+    """Queues an issue again when GPT wrote after the last session ended (#106, #108). A finished issue
+    opens only for these messages: Actions cannot register an issue that Claude would accept."""
+    gh, last = ledger.gh, records[-1] if records else {}
+    state = last.get("state")
+    if not (state in ("succeeded", "failed") or state == "blocked" and last.get("waits")):
+        return None
+    if (last.get("reason") or "").startswith("중복"):
+        return None
+    # "종료" also ends what was written before it.
+    since = max([last["heartbeat_at"], *(q["answered_at"] for q in questions if q["state"] == "stopped")])
+    comments = Mailbox(gh, ledger.issue).comments()
+    came = {**orders(comments, gh.owner), **answers(questions)}
+    queued = {i for r in records for i in r.get("late", [])}
+    late = sorted(i for i, at in came.items() if at > since and i not in queued)
+    late = late and sorted(set(late) - moved(gh, ledger.issue))
+    if not late:
+        return None
+    names = ", ".join(late)
+    if sum(bool(r.get("attempt")) for r in records) >= MAX_ATTEMPTS:
+        told = f"전달하지 못한 지시: {names}"
+        if any(told in (c["body"] or "") for c in comments):
+            return None
+        gh.call(f"issues/{ledger.issue}/comments", "POST", {
+            "body": f"{told}. 이 이슈의 시도 {MAX_ATTEMPTS}회를 모두 썼습니다. GPT가 본문 첫 줄이 "
+                    f"`후속: #{ledger.issue}`이고 위 번호를 적은 새 이슈를 등록하면 이어집니다. 사용자가 할 일은 없습니다."})
+        return f"{names} 전달 불가 (시도 횟수 소진)"
+    if len(ledger.records()) != len(records):
+        return None  # another run or a session was faster
+    ledger.create("queued", retry=True, late=late)
+    return f"{names} 전달을 위해 작업 재개 요청"
 
 
 def settle(gh, only=None):
@@ -244,8 +300,9 @@ def settle(gh, only=None):
                 done.append(f"{q['id']}: 작업 재개 요청")
                 break
         else:
-            if ordered(ledger, records, recent):
-                done.append(f"#{number}: GPT의 새 지시로 작업 재개 요청")
+            sent = deliver(ledger, records, questions)
+            if sent:
+                done.append(f"#{number}: {sent}")
                 continue
             last = records[-1] if records else None
             if (not last or last["state"] != "failed" or age(last["heartbeat_at"]) > FRESH
