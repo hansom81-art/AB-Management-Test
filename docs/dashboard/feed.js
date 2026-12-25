@@ -1,5 +1,5 @@
 // Reads the public GitHub REST API without a token and decides when to ask again.
-import { decisions, readCheck, REPO, readComment } from "./model.js";
+import { decisions, PASSING, readCheck, REPO, readComment } from "./model.js";
 
 const API = `https://api.github.com/repos/${REPO}`;
 const MAX_PAGES = 5;
@@ -81,13 +81,19 @@ export class Feed {
     const pulls = new Map(this.issues.filter(i => i.pull_request).map(i => [i.number, i]));
     // Any merge into main can create or remove a conflict in the others.
     const merged = [...pulls.values()].map(p => p.pull_request.merged_at || "").sort().at(-1);
-    for (const number of decisions(this.issues, this.comments.values(), this.now())) {
+    const asked = decisions(this.issues, this.comments.values(), this.now());
+    for (const number of this.checks.keys()) if (!asked.includes(number)) this.checks.delete(number);
+    for (const number of asked) {
       const key = `${pulls.get(number).updated_at} ${merged}`, old = this.checks.get(number);
       const age = old ? this.now() - old.at : Infinity;
       if (force !== number && old?.key === key && age < (old.hold ? RECHECK : FULL_EVERY)
-        && old.hold !== "unknown") continue;
+        && !PASSING.includes(old.hold)) continue;
       const { data } = await this.page(`${API}/pulls/${number}`);
-      const check = readCheck(data);
+      // Only these two states need the runs: the hourly limit is small.
+      const runs = data?.mergeable === true && ["unstable", "blocked"].includes(data.mergeable_state)
+        && /^[0-9a-f]{40}$/.test(data.head?.sha)
+        ? (await this.page(`${API}/commits/${data.head.sha}/check-runs?per_page=100`)).data?.check_runs : null;
+      const check = readCheck(data, runs);
       if (check?.number !== number) throw new FeedError("data");
       this.checks.set(number, { ...check, key, at: this.now() });
     }
@@ -140,7 +146,8 @@ export class Feed {
       return Math.max(backoff, this.error.until ? this.error.until - now + 1000 : 0);
     }
     if (this.remaining === null || !reset) return EVERY;
-    if (active && this.remaining > SPARE) return FAST;
+    const soon = active || [...this.checks.values()].some(c => PASSING.includes(c.hold));
+    if (soon && this.remaining > SPARE) return FAST;
     if (this.remaining < 3) return Math.max(EVERY, reset);
     return Math.max(EVERY, Math.ceil(reset / (this.remaining / COST)));
   }
