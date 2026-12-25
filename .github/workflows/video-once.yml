@@ -1,0 +1,19 @@
+name: video once
+# Temporary: first real run of the video skill's command (#85). Removed right after.
+on:
+  push:
+    branches: [claude/inspiring-goldberg-xvfb4r]
+    paths: [.github/workflows/video-once.yml]
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 .claude/skills/watch/scripts/watch.py "https://www.youtube.com/shorts/WP6g1zump_o" --engine gemini --question "이 영상을 처음부터 끝까지 시간순으로 정리해 줘. 화면에 나온 글자와 말한 내용을 구분하고, 소개한 도구·방법의 이름, 주소, 명령어를 화면에 적힌 그대로 모두 적어 줘. 추천한 항목의 개수와 실제로 나온 항목의 개수가 같은지도 확인해 줘."
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
