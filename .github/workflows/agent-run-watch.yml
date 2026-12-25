@@ -3,6 +3,8 @@ name: agent-run watch
 on:
   issues:
     types: [opened]
+  issue_comment:   # GPT's answers, see docs/gpt-mailbox.md
+    types: [created]
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
@@ -17,7 +19,16 @@ concurrency:
   group: agent-run-watch-${{ github.event.issue.number || inputs.issue || 'sweep' }}
 jobs:
   watch:
-    if: github.event_name != 'issues' || github.event.issue.user.login == github.repository_owner
+    # A comment counts only when the owner's account answers a question on an issue.
+    if: >-
+      (github.event_name != 'issues' && github.event_name != 'issue_comment')
+      || (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner)
+      || (github.event_name == 'issue_comment' && !github.event.issue.pull_request
+          && github.event.comment.user.login == github.repository_owner
+          && contains(github.event.comment.body, 'Q-')
+          && (contains(github.event.comment.body, '답변') || contains(github.event.comment.body, '확인')
+              || contains(github.event.comment.body, '불가') || contains(github.event.comment.body, '종료'))
+          && !contains(github.event.comment.body, '<!-- '))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -32,9 +43,15 @@ jobs:
           persist-credentials: false
       - if: github.event_name == 'issues'
         run: python3 scripts/agent-run/agent_run.py queue --issue "$ISSUE"
-      - if: github.event_name != 'issues' && env.ISSUE
+      - if: github.event_name == 'workflow_dispatch' && env.ISSUE
         run: python3 scripts/agent-run/agent_run.py retry --issue "$ISSUE"
+      # Applies GPT's answers and queues the work that was waiting for them.
+      - if: github.event_name == 'issue_comment' || !env.ISSUE
+        run: python3 scripts/agent-run/ask.py settle ${ISSUE:+--issue "$ISSUE"}
       - if: env.ISSUE
         run: python3 scripts/agent-run/agent_run.py watch --issue "$ISSUE"
       - if: "!env.ISSUE"
         run: python3 scripts/agent-run/agent_run.py sweep
+      # Hands failures found above to GPT instead of sending the user to Claude.
+      - if: always()
+        run: python3 scripts/agent-run/ask.py settle ${ISSUE:+--issue "$ISSUE"}
