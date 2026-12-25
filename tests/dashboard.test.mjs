@@ -26,7 +26,7 @@ test("each state lands in the right tab", () => {
     916: "trouble: 멈춤 · 실패", 917: "trouble: 멈춤 · 이유 확인 필요",
     918: "trouble: 멈춤 · 이유 확인 필요", 919: "trouble: GPT 답변 대기",
     920: "trouble: 작업 재개 대기", 921: "trouble: 정체 · GPT 답변 없음",
-    923: "trouble: GPT 답변 대기",
+    923: "trouble: GPT 답변 대기", 924: "verify: PR 제출 · 검증 중",
   });
 });
 
@@ -36,6 +36,22 @@ test("stages need evidence", () => {
   assert.equal(stages(card(908)), "done done done done done todo");
   assert.equal(stages(card(912)), "done done done done done done");
   assert.equal(stages(card(914)), "done done none done none none");
+});
+
+test("only evidence makes a progress bar", () => {
+  assert.deepEqual(card(904).progress, { done: 3, of: 6 });
+  assert.deepEqual(card(924).progress, { done: 4, of: 6 });
+  // Not started, no new step, stopped, waiting for the user, finished: no number is guessed.
+  for (const number of [901, 905, 906, 907, 908, 912]) assert.equal(card(number).progress, null, number);
+});
+
+test("an open PR of a running session is being verified, and is not yet the user's decision", () => {
+  assert.equal(card(924).ask, null);
+  assert.equal(card(924).next.who, "Claude");
+  const quiet = card(924, d => { const c = d.comments.find(x => x.body.includes('"AB-924"'));
+    c.body = c.body.replace(/05:54/g, "05:41"); });
+  assert.equal(quiet.status.label, "실행 미확인 · 작동 신호만 있음");
+  assert.equal(quiet.progress, null);
 });
 
 test("a heartbeat alone is reported as no visible progress", () => {
@@ -620,6 +636,7 @@ test("checks that are still running are not failed checks", async () => {
   state.runs = [{ status: "completed", conclusion: "success" }, { status: "in_progress", conclusion: null }];
   await feed.read();
   assert.equal(show().status.label, "PR 검사 대기 중");
+  assert.equal(show().status.tab, "verify");
   assert.equal(show().ask, null);
   assert.equal(show().next.who, null);
   state.runs = [{ status: "completed", conclusion: "failure" }, { status: "in_progress", conclusion: null }];

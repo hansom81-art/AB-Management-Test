@@ -181,7 +181,8 @@ const HOLD = { conflict: "PR 충돌 · AI 수정 필요", checks: "PR 검사 실
   pending: "PR 검사 대기 중", unknown: "PR 병합 가능 여부 미확인" };
 /** These end by themselves, so they are read again soon and nobody is asked for anything. */
 export const PASSING = ["pending", "unknown"];
-const heldAs = hold => PASSING.includes(hold) ? "wait" : "bad";
+/** Checks that are still running are verification, not trouble. */
+const heldAs = (hold, label) => PASSING.includes(hold) ? { tab: "verify", tone: "wait", label } : { tab: "trouble", tone: "bad", label };
 
 /** A merge ends the request to merge. It does not end another request or a question to GPT. */
 const unfinished = (rec, mail) => rec.state === "blocked"
@@ -198,7 +199,7 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
   // Only an open PR that GitHub would merge now is a decision. The rest is work for the AIs,
   // unless the work is already concluded: then nobody has to repair the PR, only close it.
   const held = pull?.state === "open" && HOLD[pull.hold] && !verdict
-    ? heir ? passed() : as("trouble", heldAs(pull.hold), HOLD[pull.hold]) : null;
+    ? heir ? passed() : heldAs(pull.hold, HOLD[pull.hold]) : null;
   if (!rec) {
     if (held) return held;
     if (pull?.state === "open") return as("decide", "ask", "내 조치 필요 · 병합 결정 (실행 기록 없음)");
@@ -221,6 +222,7 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
     if (now - (rec.resumed || rec.created) > LIMIT.total) return as("trouble", "bad", "정체 · 제한 시간 초과");
     if (mail === "waiting") return as("trouble", "wait", "GPT 답변 대기");
     if (quiet(rec, now)) return as("active", "wait", "실행 미확인 · 작동 신호만 있음");
+    if (pull?.state === "open") return as("verify", "go", "PR 제출 · 검증 중");
     return as("active", "go", rec.state === "running" ? "실행 중" : "수신함");
   }
   // A record is never rewritten after a merge, so the PR decides from here on.
@@ -252,11 +254,11 @@ const HAND_OVER = "GPT 대화창에서 아래 요청을 붙여넣으면 GPT가 �
 function nextOf(status, rec, pull, child, mail, warned, evidence) {
   const as = (text, to, who = null) => ({ text, to, who });
   const running = ACTIVE.includes(rec?.state);
-  if (["active", "trouble"].includes(status.tab) && status.tone !== "bad") {
+  if (["active", "verify", "trouble"].includes(status.tab) && status.tone !== "bad") {
     if (mail === "waiting") return as("GPT가 답하면 Claude가 이어서 작업합니다. 할 일은 없습니다.", "question", "GPT");
     if (mail === "resuming") return as("새 세션이 이어받기를 기다립니다. 할 일은 없습니다.", "question", "Claude");
   }
-  if (status.tab === "active") {
+  if (status.tab === "active" || (status.tab === "verify" && running)) {
     if (!running) return as("세션이 시작되기를 기다립니다. 할 일은 없습니다.", "issue", "Claude");
     return warned ? as("신호가 끊기면 자동 감시가 GPT에게 넘깁니다. 할 일은 없습니다.", "issue", "Claude")
       : as("Claude가 작업 중입니다. 할 일은 없습니다.", "issue", "Claude");
@@ -265,7 +267,7 @@ function nextOf(status, rec, pull, child, mail, warned, evidence) {
     return pull?.state === "open" ? as("PR을 검토하고 병합 여부를 정하세요.", "pull", "사용자")
       : as(rec.action, "issue", "사용자");
   }
-  if (status.tab === "trouble") {
+  if (["trouble", "verify"].includes(status.tab)) {
     if (running || rec?.state === "queued") {
       return as("자동 감시가 실패로 정리하고 GPT에게 넘깁니다. 할 일은 없습니다.", "issue", "자동 감시");
     }
@@ -337,13 +339,19 @@ function stagesOf(rec, pull, status) {
 }
 
 function warningsOf(rec, status, now) {
-  if (status.tab !== "active" || !ACTIVE.includes(rec?.state)) return [];
+  if (!["active", "verify"].includes(status.tab) || !ACTIVE.includes(rec?.state)) return [];
   const out = [];
   if (now - rec.beat > LIMIT.beat) out.push("작동 신호가 늦어지고 있습니다.");
   if (quiet(rec, now)) {
     out.push("새로 기록된 단계가 없습니다. 지금 무엇을 하는지 이 화면으로는 알 수 없습니다.");
   }
   return out;
+}
+
+/** How many stages have evidence. null when nobody can tell: no session, no signal, or no new step. */
+function progressOf(rec, status, stages, warnings) {
+  if (!["active", "verify"].includes(status.tab) || !rec?.attempt || warnings.length) return null;
+  return { done: stages.filter(s => s.state === "done").length, of: stages.length };
 }
 
 /** A request that could not be checked is not repeated as if it were still true. */
@@ -395,7 +403,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       p.state === "open" && !claimed.has(p.number) && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
     if (left) {
       pull = left;
-      status = HOLD[left.hold] ? { tab: "trouble", tone: heldAs(left.hold), label: `남은 ${HOLD[left.hold]}` }
+      status = HOLD[left.hold] ? heldAs(left.hold, `남은 ${HOLD[left.hold]}`)
         : { tab: "decide", tone: "ask", label: "내 조치 필요 · 남은 PR 병합 결정" };
     }
     judged.set(issue.number, { issue, rec, status, heir: /^후속 #/.test(status.label) ? heir : null });
@@ -408,7 +416,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
     const moved = new Set([...issues.values()].filter(i => i.parent === issue.number).flatMap(i => i.refs));
     const facts = { issue, rec, all, moved, status, warnings, next, hidden, now,
       questions: questions.get(issue.number) || [], notes: notes.get(issue.number) || [] };
-    const requests = requestsOf(facts);
+    const requests = requestsOf(facts), stages = stagesOf(rec, pull, status);
     return {
       requests, flow: flowOf(requests), timeline: timelineOf(facts, requests), stops: stopsOf(all),
       roles: rolesOf(facts, requests, lastStep),
@@ -421,7 +429,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       record: rec?.url ?? null, beat: rec?.attempt ? rec.beat : null,
       lastStep,
       steps: (rec?.history || []).map(h => ({ at: h.at, ...describe(h.event, hidden) })),
-      stages: stagesOf(rec, pull, status), warnings,
+      stages, progress: progressOf(rec, status, stages, warnings), warnings,
       next, ask: askOf(issue, status, rec, pull, next, asked, hidden,
         verdict?.verdict ?? (heir?.status.tab === "done" ? `후속 #${child} · ${heir.status.label}` : null)), talk: hidden ? null : issue.talk,
       question: asked && !hidden ? { name: asked.name, text: asked.question, url: asked.url,
