@@ -30,9 +30,10 @@ button:disabled { opacity: .55; }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
 .notice { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--ask); border-radius: 8px; background: var(--card); }
 .notice.bad { border-color: var(--bad); }
-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 12px 0; }
+nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 12px 0; }
 nav button { padding: 6px 2px; font-size: .875rem; }
 nav [aria-pressed="true"] { border-color: var(--brand); color: var(--brand); font-weight: 700; box-shadow: inset 0 0 0 1px var(--brand); }
+nav .active { color: var(--go); } nav .decide { color: var(--ask); } nav .trouble { color: var(--bad); }
 main { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); }
 .card { display: grid; gap: 8px; min-width: 0; padding: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
 .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; align-items: baseline; }

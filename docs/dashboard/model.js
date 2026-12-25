@@ -93,23 +93,24 @@ function currentRecord(records) {
 function judge(issue, rec, pull, child, now) {
   const as = (tab, tone, label) => ({ tab, tone, label });
   if (!rec) {
+    if (pull?.state === "open") return as("decide", "ask", "열린 PR 확인 필요 (실행 기록 없음)");
     return issue.open && now - issue.created < 30 * MIN
       ? as("active", "wait", "접수 기록 없음") : as("past", "off", "실행 기록 없음");
   }
   if (rec.state === "queued") {
     if (!issue.open) return as("past", "off", "시작 전에 닫힘");
     return now - rec.created > LIMIT.start
-      ? as("attention", "bad", "세션이 시작되지 않음") : as("active", "wait", "수신 대기");
+      ? as("trouble", "bad", "세션이 시작되지 않음") : as("active", "wait", "수신 대기");
   }
   if (ACTIVE.includes(rec.state)) {
-    if (now - rec.beat > LIMIT.dead) return as("attention", "bad", "중단된 것으로 보임");
-    if (now - (rec.resumed || rec.created) > LIMIT.total) return as("attention", "bad", "제한 시간 초과");
+    if (now - rec.beat > LIMIT.dead) return as("trouble", "bad", "중단된 것으로 보임");
+    if (now - (rec.resumed || rec.created) > LIMIT.total) return as("trouble", "bad", "제한 시간 초과");
     return as("active", "go", rec.state === "running" ? "실행 중" : "수신함");
   }
   // A record is never rewritten after a merge, so the PR decides from here on.
   if (rec.pr && rec.state !== "failed") {
-    if (!pull) return as("attention", "wait", "PR 상태 확인 불가");
-    if (pull.state === "open") return as("attention", "ask", "병합 승인 필요");
+    if (!pull) return as("trouble", "wait", "PR 상태 확인 불가");
+    if (pull.state === "open") return as("decide", "ask", "병합 승인 필요");
     if (pull.state === "merged") return as("done", "ok", rec.state === "succeeded"
       ? "완료 · 병합됨" : "PR 병합됨 (완료 기록은 없음)");
     if (rec.state === "succeeded") return as("done", "off", "PR이 병합 없이 닫힘");
@@ -118,8 +119,8 @@ function judge(issue, rec, pull, child, now) {
   if (rec.state === "failed" && /^중복/.test(rec.reason || "")) return as("past", "off", "중복 지시");
   if (!issue.open) return as("past", "off", rec.state === "failed" ? "실패 후 닫힘" : "멈춘 뒤 닫힘");
   if (child) return as("past", "off", `후속 #${child}에서 계속`);
-  return rec.state === "failed" ? as("attention", "bad", "실패")
-    : as("attention", "ask", "승인·조치 필요");
+  return rec.state === "failed" ? as("trouble", "bad", "실패")
+    : as("decide", "ask", "승인·조치 필요");
 }
 
 /** Six stages. "done" needs evidence; "none" means the work ended without recording it. */
@@ -165,8 +166,8 @@ export function build(rawIssues, comments, now) {
   };
   const cards = [...issues.values()].map(issue => {
     const all = records.get(issue.number) || [], rec = currentRecord(all);
-    const pull = rec?.pr ? pulls.get(rec.pr) : [...pulls.values()].find(p => rec?.attempt
-      && p.created >= rec.created && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
+    const pull = rec?.pr ? pulls.get(rec.pr) : [...pulls.values()].find(p => (!rec
+      || (rec.attempt && p.created >= rec.created)) && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
     const child = [...issues.values()].filter(i => i.parent === issue.number && currentRecord(
       records.get(i.number) || [])?.attempt).at(-1)?.number;
     const status = judge(issue, rec, pull, child, now);

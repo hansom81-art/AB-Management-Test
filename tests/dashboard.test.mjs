@@ -18,10 +18,10 @@ test("each state lands in the right tab", () => {
   const seen = Object.fromEntries(view().cards.map(c => [c.number, `${c.status.tab}: ${c.status.label}`]));
   assert.deepEqual(seen, {
     901: "active: 수신 대기", 903: "past: 후속 #904에서 계속", 904: "active: 실행 중",
-    905: "active: 수신함", 906: "attention: 중단된 것으로 보임", 907: "attention: 승인·조치 필요",
-    908: "attention: 병합 승인 필요", 910: "done: PR 병합됨 (완료 기록은 없음)",
+    905: "active: 수신함", 906: "trouble: 중단된 것으로 보임", 907: "decide: 승인·조치 필요",
+    908: "decide: 병합 승인 필요", 910: "done: PR 병합됨 (완료 기록은 없음)",
     912: "done: 완료 · 병합됨", 914: "done: 완료 · 결과 댓글", 915: "past: 중복 지시",
-    916: "attention: 실패", 917: "attention: 승인·조치 필요", 918: "attention: 승인·조치 필요",
+    916: "trouble: 실패", 917: "decide: 승인·조치 필요", 918: "decide: 승인·조치 필요",
   });
 });
 
@@ -51,6 +51,12 @@ test("a PR that is missing from the list is not guessed", () => {
   const c = card(912, d => { d.issues = d.issues.filter(i => i.number !== 913); });
   assert.equal(c.status.label, "PR 상태 확인 불가");
   assert.equal(c.pull.state, "unknown");
+});
+
+test("an open PR without a run record is not hidden", () => {
+  const old = d => { d.comments = d.comments.filter(c => !c.issue_url.endsWith("/908")); };
+  assert.equal(card(908, old).status.tab, "decide");
+  assert.equal(card(908, old).pull.number, 909);
 });
 
 test("an open PR still needs approval even when a later issue exists", () => {
@@ -114,15 +120,19 @@ test("pages are followed and a cut list is reported", async () => {
   assert.equal(feed.truncated, true);
 });
 
-test("automatic reads stay inside 60 requests an hour", async () => {
+for (const active of [false, true]) test(`automatic reads stay inside 60 requests an hour (active: ${active})`, async () => {
   let left = 60;
+  const waits = [];
   const { feed, clock, calls } = server(url => ({ ...good(url),
     headers: { "x-ratelimit-remaining": String(--left), "x-ratelimit-reset": reset(3600e3) } }));
   while (clock.now < NOW + 3600e3) {
     assert.equal(await feed.read(), null);
-    clock.now += feed.wait();
+    waits.push(feed.wait(active));
+    clock.now += waits.at(-1);
   }
   assert.ok(left >= 0 && calls.length > 30, `${calls.length} requests`);
+  assert.equal(waits[0] === 30e3, active);
+  assert.ok(Math.max(...waits) < 240e3, `longest pause ${Math.max(...waits)}`);
 });
 
 test("a limit waits for the reset and keeps the previous data", async () => {

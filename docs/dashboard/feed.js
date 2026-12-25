@@ -3,7 +3,9 @@ import { REPO, readComment } from "./model.js";
 
 const API = `https://api.github.com/repos/${REPO}`;
 const MAX_PAGES = 5;
-const EVERY = 60e3;          // shortest pause between automatic reads
+const EVERY = 60e3;          // shortest pause while nothing is running
+const FAST = 30e3;           // pause while work is running, until SPARE requests are left
+const SPARE = 30;            // half of the hourly limit, spread over the rest of the hour
 const MAX_WAIT = 30 * 60e3;
 const COST = 1.5;            // average requests per automatic read
 const ISSUES_EVERY = 4;      // issues and PRs change less often than comments
@@ -80,8 +82,8 @@ export class Feed {
     return this.error;
   }
 
-  /** Milliseconds until the next automatic read. */
-  wait() {
+  /** Milliseconds until the next automatic read. `active`: some work is running. */
+  wait(active = false) {
     const now = this.now();
     const reset = this.resetAt > now ? this.resetAt - now + 1000 : null;
     if (this.error) {
@@ -89,6 +91,7 @@ export class Feed {
       return Math.max(backoff, this.error.until ? this.error.until - now + 1000 : 0);
     }
     if (this.remaining === null || !reset) return EVERY;
+    if (active && this.remaining > SPARE) return FAST;
     if (this.remaining < 3) return Math.max(EVERY, reset);
     return Math.max(EVERY, Math.ceil(reset / (this.remaining / COST)));
   }
