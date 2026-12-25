@@ -23,7 +23,7 @@ YouTube 링크는 1번부터 시도하고, 확보한 범위를 기록한다. 영
    curl -s -o /dev/null -w '%{http_code}' -H 'x-goog-api-key: network-secret' 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1'
    ```
 
-   `200`이면 연결된 것이므로 아래를 실행한다. 다른 값이면 2번으로 간다. 실제 키는 세션 밖의 네트워크 시크릿에 있고 `network-secret`은 자리표시이다. 키를 찾거나 묻지 않는다.
+   `200`이면 연결된 것이므로 아래를 실행한다. 다른 값이면 GitHub Actions의 키를 쓴다: `python3 scripts/gemini-check/relay.py send video --url "<링크>" --question "<아래와 같은 질문>"`. 주소, 질문, 답이 공개되므로 이 저장소에 남겨도 되는 영상에만 쓴다. `state`가 `answered`일 때만 내용으로 쓰고, 아니면 `docs/gemini-relay.md`대로 한 번 더 시도한 뒤 2번으로 간다. 실제 키는 세션 밖의 네트워크 시크릿에 있고 `network-secret`은 자리표시이다. 키를 찾거나 묻지 않는다.
 
    ```
    GEMINI_API_KEY=network-secret python3 .claude/skills/watch/scripts/watch.py "<링크>" --engine gemini --question "이 영상을 처음부터 끝까지 시간순으로 정리해 줘. 화면에 나온 글자와 말한 내용을 구분하고, 소개한 도구·방법의 이름, 주소, 명령어를 화면에 적힌 그대로 모두 적어 줘. 추천한 항목의 개수와 실제로 나온 항목의 개수가 같은지도 확인해 줘."
