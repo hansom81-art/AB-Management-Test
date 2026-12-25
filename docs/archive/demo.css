@@ -1,0 +1,6 @@
+/* Loaded after style.css. */
+#fake {
+  position: sticky; top: 0; z-index: 2; text-align: center; font-size: .875rem; color: #5f4300; background: #fdf1d3;
+  padding: max(6px, env(safe-area-inset-top)) 12px 6px;
+}
+#fake strong { margin-right: 6px; }

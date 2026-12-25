@@ -1,0 +1,30 @@
+// Opens the installed demo without a connection. VERSION is written by scripts/archive_demo.py.
+// NEXUS and LOGOS share this origin, so only this app's folder and cache names are touched.
+const VERSION = "20261225-0aeaf93d";
+const PREFIX = "video-archive-demo-";
+const CACHE = PREFIX + VERSION;
+const SHELL = ["./", "style.css", "demo.css", "app.js", "api.js", "demo.js",
+  "manifest.webmanifest", "icons/icon-192.png"].map(p => new URL(p, self.location).href);
+
+// No skipWaiting: a new version starts after the app is closed, so one screen never mixes versions.
+self.addEventListener("install", event => event.waitUntil((async () => {
+  const cache = await caches.open(CACHE);
+  await cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" })));
+  // A half-finished deployment must not be kept. The next update check tries again.
+  if (!(await (await cache.match(SHELL[0])).text()).includes(VERSION)) {
+    await caches.delete(CACHE);
+    throw new Error("the page and the service worker differ");
+  }
+})()));
+
+self.addEventListener("activate", event => event.waitUntil((async () => {
+  const old = (await caches.keys()).filter(n => n.startsWith(PREFIX) && n !== CACHE);
+  await Promise.all(old.map(n => caches.delete(n)));
+})()));
+
+self.addEventListener("fetch", event => {
+  const url = event.request.url.split(/[?#]/)[0];
+  if (event.request.method !== "GET" || !SHELL.includes(url)) return;
+  event.respondWith(caches.open(CACHE).then(cache => cache.match(url))
+    .then(kept => kept || fetch(event.request)));
+});

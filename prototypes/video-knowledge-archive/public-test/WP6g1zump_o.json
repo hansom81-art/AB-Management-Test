@@ -1,0 +1,105 @@
+{
+ "schema": "video-analysis/1",
+ "synthetic": false,
+ "url": "https://www.youtube.com/watch?v=WP6g1zump_o",
+ "provider": "gemini-relay",
+ "model": "gemini-3.5-flash-lite",
+ "prompt": "video-prompt/1-73ec9303",
+ "analyzed_at": "2026-12-25T16:01:51+00:00",
+ "duration": null,
+ "parts": [
+  {
+   "start": 0,
+   "end": null,
+   "content": {
+    "title": "클로드 코드 필수 스킬 5가지 소개",
+    "summary": "클로드 코드 사용자들을 위해 반드시 설치해야 할 5가지 스킬(슈퍼파워즈, 클로드 비디오, 휴머나이저, 하이퍼프레임, GEO SEO)의 기능과 활용법을 소개하는 영상입니다.",
+    "category": "기술",
+    "tags": [
+     "클로드코드",
+     "AI스킬",
+     "유튜브자동화"
+    ],
+    "topics": [
+     {
+      "title": "클로드 코드 추천 스킬 5선",
+      "points": [
+       "슈퍼파워즈는 질문과 계획을 먼저 세우는 스킬입니다.",
+       "클로드 비디오는 영상 링크를 직접 보고 분석합니다.",
+       "휴머나이저는 AI 글투를 사람 말처럼 고쳐줍니다.",
+       "하이퍼프레임은 말로 모션 그래픽 영상을 만듭니다.",
+       "GEO SEO 스킬은 AI 검색 엔진 노출 점수를 매겨줍니다."
+      ]
+     }
+    ],
+    "moments": [
+     {
+      "at": "00:05",
+      "text": "첫 번째 스킬 슈퍼파워즈 소개"
+     },
+     {
+      "at": "00:12",
+      "text": "두 번째 스킬 클로드 비디오 소개"
+     },
+     {
+      "at": "00:19",
+      "text": "세 번째 스킬 휴머나이저 소개"
+     },
+     {
+      "at": "00:26",
+      "text": "네 번째 스킬 하이퍼프레임 소개"
+     },
+     {
+      "at": "00:32",
+      "text": "다섯 번째 스킬 GEO SEO 스킬 소개"
+     }
+    ],
+    "people": [
+     {
+      "name": "진행자",
+      "role": "나레이터",
+      "certainty": "unknown",
+      "basis": "화면이나 음성으로 이름이 언급되지 않음"
+     }
+    ],
+    "claims": [
+     {
+      "text": "슈퍼파워즈는 일을 시키면 질문하고 계획부터 세운다",
+      "by": "진행자",
+      "at": "00:08",
+      "health": false
+     },
+     {
+      "text": "클로드 비디오는 영상 링크를 주면 직접 본다",
+      "by": "진행자",
+      "at": "00:13",
+      "health": false
+     },
+     {
+      "text": "휴머나이저는 AI 글에서 AI 티를 빼고 사람 말로 고쳐준다",
+      "by": "진행자",
+      "at": "00:20",
+      "health": false
+     },
+     {
+      "text": "하이퍼프레임은 말로 시키면 모션 그래픽 영상이 나온다",
+      "by": "진행자",
+      "at": "00:27",
+      "health": false
+     },
+     {
+      "text": "GEO SEO 스킬은 블로그가 AI 검색에 잘 걸리는지 점수를 매긴다",
+      "by": "진행자",
+      "at": "00:34",
+      "health": false
+     }
+    ],
+    "unverified": [],
+    "basis": {
+     "frames": true,
+     "audio": false
+    }
+   }
+  }
+ ]
+}

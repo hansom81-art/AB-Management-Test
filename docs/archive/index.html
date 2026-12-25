@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no" data-version="20261225-0aeaf93d">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- connect-src 'none': this page cannot send anything anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f6f3f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#181418" media="(prefers-color-scheme: dark)">
+<title>영상 지식 보관함 시연</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="demo.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<p id="fake"><strong>공개 시연판</strong> 합성 예시와 공개 시험 영상 1개</p>
+<header>
+  <h1><a href="#">영상 지식 보관함</a></h1>
+  <button id="install" type="button" hidden>홈 화면에 설치</button>
+  <p id="mode" class="soft"></p>
+</header>
+<nav id="tabs" aria-label="화면"></nav>
+<main id="view" tabindex="-1"></main>
+<p id="notice" role="status" hidden></p>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>
