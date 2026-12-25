@@ -26,7 +26,7 @@ ACTIVE = {"accepted", "running"}
 VERIFY = ".github/workflows/agent-run-verify.yml"
 NEXT = {
     "queued": {"failed"},
-    "accepted": {"running", "blocked", "failed"},
+    "accepted": {"running", "blocked", "succeeded", "failed"},  # finish still demands evidence
     "running": {"running", "blocked", "succeeded", "failed"},
     "blocked": {"running", "failed"},
     "succeeded": set(),

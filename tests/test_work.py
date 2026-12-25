@@ -12,7 +12,7 @@ class FakeGitHub:
     owner = "owner"
 
     def __init__(self):
-        self.raw, self.comments, self.next_id = [], {}, 1
+        self.raw, self.comments, self.next_id, self.pulls = [], {}, 1, {}
 
     def add(self, number, body, title="제목", login="owner", state="open", reason=None, **extra):
         self.raw.append({"number": number, "title": title, "body": body, "state": state,
@@ -29,6 +29,8 @@ class FakeGitHub:
             self.add(number, body["body"], body["title"])
             return {"number": number, "html_url": f"url/{number}"}
         number = path.split("/")[1]
+        if path.startswith("pulls/"):
+            return self.pulls[int(number)]
         if method == "POST":
             made = {"id": self.next_id, "user": {"login": "owner"}, "body": body["body"]}
             self.next_id += 1
@@ -118,6 +120,25 @@ class WorkTest(unittest.TestCase):
         self.assertEqual([r["state"] for r in out["issues"]], ["running", "succeeded", "중복(#31)"])
         self.assertEqual(out["issues"][1]["pr"], 9)
         self.assertEqual(self.works().check(31)["also_running"], [30])
+
+    def test_closed_issue_that_never_started_does_not_set_the_status(self):
+        self.run_as(30, "succeeded")
+        for number, move in ((31, None), (32, "failed")):  # like #36 and #35
+            self.gh.add(number, f"후속: #30\n시험 {number}", state="closed", reason="completed")
+            led = ar.Ledger(self.gh, number)
+            rec = led.create("queued")
+            if move:
+                led.move(rec, move, reason="세션이 시작되지 않음")
+        out = self.works().show(30)
+        self.assertEqual((out["state"], out["latest_issue"]), ("succeeded", 30))
+        self.assertEqual([r["state"] for r in out["issues"]], ["succeeded", "closed", "failed"])
+
+    def test_blocked_record_shows_that_its_pr_was_merged(self):
+        self.run_as(30, "blocked", reason="병합 승인 대기", pr=9)
+        for merged, shown in ((None, "blocked"), (ar.now(), "blocked (PR 병합됨)")):
+            self.gh.pulls[9] = {"merged_at": merged}
+            self.assertEqual(self.works().show(30)["state"], shown)
+            self.assertEqual(self.works().state(30), "blocked")  # duplicate checks are unchanged
 
     def test_card_is_one_comment_and_is_refreshed(self):
         first = self.works().card(30)
