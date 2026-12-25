@@ -8,12 +8,15 @@ const FAIL = "합성 단위 테스트: 종료 코드 1, 4초, 1회차";
 
 export function demo(now) {
   const iso = min => new Date(now - min * 60e3).toISOString().replace(/\.\d+Z/, "Z");
-  const issues = [], comments = [];
+  const issues = [], comments = [], pulls = [];
   const issue = (number, title, min, body = "", extra = {}) => issues.push({
     number, title: `[합성] ${title}`, body, state: "open", user: OWNER, created_at: iso(min),
     performed_via_github_app: { slug: "chatgpt-codex-connector" }, ...extra });
-  const pull = (number, title, min, state, merged) => issue(number, title, min, "", {
-    state, pull_request: { merged_at: merged ? iso(1) : null } });
+  const pull = (number, title, min, state, merged) => {
+    issue(number, title, min, "", { state, updated_at: iso(1), pull_request: { merged_at: merged ? iso(1) : null } });
+    pulls.push({ number, state, updated_at: iso(1), merged_at: merged ? iso(1) : null, mergeable: true,
+      mergeable_state: "clean" });
+  };
   const post = (number, body, user = OWNER, min = 0, app = null) => comments.push({
     id: 9000 + comments.length, issue_url: `${API}/issues/${number}`, user, body, created_at: iso(min),
     updated_at: iso(0), performed_via_github_app: app && { slug: app } });
@@ -102,5 +105,5 @@ export function demo(now) {
   post(907, `<!-- agent-run:v1 ${JSON.stringify({ state: "succeeded", attempt: 9, history: [],
     created_at: iso(1), heartbeat_at: iso(1) })} -->`, { login: "someone-else" });
   post(914, "<!-- agent-run:v1 {잘린 기록 -->");
-  return { issues, comments };
+  return { issues, comments, pulls };
 }
