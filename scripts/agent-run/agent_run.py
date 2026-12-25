@@ -42,6 +42,7 @@ FIRE_HOST = "https://api.anthropic.com/v1/claude_code/routines/"
 STALE_LIMIT = 60 * 60       # no heartbeat
 TOTAL_LIMIT = 3 * 60 * 60   # one attempt
 HEARTBEAT = 2 * 60
+TELL_LIMIT = 6 * 60 * 60  # the sweep passes on results this recent; older ones only to unfinished work
 NEEDS = ("로그인", "권한", "비용", "결정")  # the only reasons to ask the user
 
 
@@ -414,6 +415,21 @@ def report(gh, issue, hold=False, evidence=None):
     return works.reflect(issue)
 
 
+def report_missed(gh, done):
+    """Passes on results that the session itself did not, e.g. because it ran older code (#108)."""
+    if not done:
+        return
+    from work import Works
+    works = Works(gh)
+    for number, ended in done:
+        try:
+            parent = works.issue(number)["parent"]
+            if parent and (age(ended) < TELL_LIMIT or works.run(parent).get("state") != "succeeded"):
+                works.reflect(number)
+        except (RunError, subprocess.SubprocessError) as err:  # must not stop the other checks
+            print(f"#{number} 결과 전달 실패: {err}", file=sys.stderr)
+
+
 def waiting(rec, records):
     """True while no session has claimed this queued record."""
     return rec["state"] == "queued" and not any(
@@ -506,7 +522,7 @@ def start_missing(gh, ledger, issue, rec, start):
 
 def sweep(gh, only=None, limit=START_LIMIT, start=None):
     """Starts missed issues, closes dead attempts and notifies the owner. Run by Actions."""
-    problems = []
+    problems, done = [], []
     issues = [gh.call(f"issues/{only}")] if only else gh.pages(
         f"issues?state=open&creator={gh.owner}")
     for issue in issues:
@@ -515,6 +531,8 @@ def sweep(gh, only=None, limit=START_LIMIT, start=None):
             continue
         ledger = Ledger(gh, issue["number"])
         records = ledger.records()
+        if records and records[-1]["state"] == "succeeded":
+            done.append((issue["number"], records[-1]["history"][-1]["at"]))
         for rec in records:
             why = expired(rec)
             if waiting(rec, records):
@@ -530,6 +548,8 @@ def sweep(gh, only=None, limit=START_LIMIT, start=None):
                         "사용자가 할 일은 없습니다. "
                         "재시도 방법: docs/agent-run.md의 '세션이 시작되지 않을 때'"})
             problems.append((issue["number"], why))
+    if not only:
+        report_missed(gh, done)
     return problems
 
 
