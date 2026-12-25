@@ -197,6 +197,7 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
       ? as("trouble", "bad", "미착수 · 세션이 시작되지 않음") : as("active", "wait", "수신 대기");
   }
   if (ACTIVE.includes(rec.state)) {
+    if (!issue.open && now - rec.beat > LIMIT.dead) return as("past", "off", "작업 중 닫힘 · 완료 기록 없음");
     if (now - rec.beat > LIMIT.dead) return as("trouble", "bad", "실행 미확인 · 작동 신호 끊김");
     if (now - (rec.resumed || rec.created) > LIMIT.total) return as("trouble", "bad", "정체 · 제한 시간 초과");
     if (mail === "waiting") return as("trouble", "wait", "GPT 답변 대기");
@@ -350,6 +351,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
     if (rec.broken) continue;
     add(rec.verdict ? verdicts : rec.note ? notes : rec.question !== undefined ? questions : records, rec);
   }
+  const claimed = new Set([...records.values()].flat().map(r => r.pr).filter(Boolean));
   const root = number => {
     let at = number;
     while (issues.get(at)?.parent) at = issues.get(at).parent;
@@ -358,7 +360,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
   const judged = new Map(); // follow-ups are newer, so they are judged before the issue they continue
   const cards = [...issues.values()].sort((a, b) => b.number - a.number).map(issue => {
     const all = records.get(issue.number) || [], rec = currentRecord(all);
-    const pull = rec?.pr ? pulls.get(rec.pr) : [...pulls.values()].find(p => (!rec
+    let pull = rec?.pr ? pulls.get(rec.pr) : [...pulls.values()].find(p => (!rec
       || (rec.attempt && p.created >= rec.created)) && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
     // The newest follow-up that was really worked on. One that was closed without a result took nothing over.
     const taker = [...judged.values()].filter(j => (j.issue.parent ?? j.issue.after) === issue.number
@@ -366,7 +368,15 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
     const heir = taker && (taker.heir ?? { number: taker.issue.number, status: taker.status }), child = heir?.number;
     const asked = questions.get(issue.number)?.at(-1), mail = mailOf(asked, rec, now);
     const verdict = verdicts.get(issue.number)?.findLast(v => !rec || v.at >= rec.created);
-    const status = judge(issue, rec, pull, heir, mail, now, verdict);
+    let status = judge(issue, rec, pull, heir, mail, now, verdict);
+    // Finished work must not hide another open PR that no run record mentions (#115).
+    const left = !(verdict && !issue.open) && ["done", "past"].includes(status.tab) && pull?.state !== "open" && [...pulls.values()].find(p =>
+      p.state === "open" && !claimed.has(p.number) && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
+    if (left) {
+      pull = left;
+      status = HOLD[left.hold] ? { tab: "trouble", tone: "bad", label: `남은 ${HOLD[left.hold]}` }
+        : { tab: "decide", tone: "ask", label: "내 조치 필요 · 남은 PR 병합 결정" };
+    }
     judged.set(issue.number, { issue, rec, status, heir: /^후속 #/.test(status.label) ? heir : null });
     const evidence = rec?.evidence ? { url: rec.evidence, tested: rec.verified }
       : verdict?.evidence ? { url: verdict.evidence, tested: false } : null;

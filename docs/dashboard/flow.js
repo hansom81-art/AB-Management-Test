@@ -48,7 +48,8 @@ export function requestsOf(facts) {
     || ["done", "past"].includes(status.tab) && !late(n) ? "unknown" : now - n.at > LIMIT.resume ? "stalled" : "waiting");
   const askState = q => q.state === "expired" && (q.taken && q.taken !== "새 세션 대기"
     || all.some(r => r.attempt && r.created > q.due)) ? "skipped"
-    : ["open", "acked"].includes(q.state) && now > q.due ? "stalled" : ASKED[q.state];
+    : q.state === "expired" || (["open", "acked"].includes(q.state) && now > q.due)
+      ? rec?.state === "succeeded" ? "skipped" : "stalled" : ASKED[q.state];
   return [
     { id: main, parent: issue.parent ? `#${issue.parent}` : null, to: "Claude", at: issue.created,
       from: issue.from === "직접 등록" ? "사용자" : issue.from, state: mainState(facts),
