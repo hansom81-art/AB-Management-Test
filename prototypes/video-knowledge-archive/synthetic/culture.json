@@ -1,0 +1,61 @@
+{
+ "url": "https://www.youtube.com/watch?v=SYNTH-demo3",
+ "duration": 4500,
+ "parts": [
+  {
+   "start": 0,
+   "end": 1800,
+   "content": {
+    "title": "[가상] 옛 지도로 읽는 도시의 물길",
+    "summary": "가상의 도시 지도를 비교하며 물길이 도로로 바뀐 과정을 설명한다.",
+    "category": "교양",
+    "tags": [
+     "지도",
+     "도시",
+     "역사"
+    ],
+    "topics": [
+     {
+      "title": "지도 비교",
+      "points": [
+       "지도 두 장에서 같은 다리를 찾아 위치를 맞춘다"
+      ]
+     }
+    ],
+    "moments": [
+     {
+      "at": "05:00",
+      "text": "첫 번째 지도"
+     },
+     {
+      "at": "17:20",
+      "text": "사라진 다리"
+     }
+    ],
+    "people": [
+     {
+      "name": "해설자",
+      "role": "목소리만 나오는 사람",
+      "certainty": "unknown",
+      "basis": "이름이 나오지 않음"
+     }
+    ],
+    "claims": [
+     {
+      "text": "도로의 굽은 모양은 옛 물길을 따른 것이다",
+      "by": "해설자",
+      "at": "18:05",
+      "health": false
+     }
+    ],
+    "unverified": [
+     "두 번째 지도의 제작 시기"
+    ],
+    "basis": {
+     "frames": true,
+     "audio": true
+    }
+   }
+  }
+ ]
+}

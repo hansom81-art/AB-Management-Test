@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "summary", "category", "tags", "topics", "moments", "people", "claims", "unverified", "basis"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 3000},
+        "category": {"type": "string", "enum": ["인터뷰", "건강", "교양", "시사", "기술", "취미", "기타"]},
+        "tags": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 40}},
+        "topics": {"type": "array", "maxItems": 30, "items": {
+          "type": "object", "additionalProperties": false, "required": ["title", "points"],
+          "properties": {
+            "title": {"type": "string", "minLength": 1, "maxLength": 200},
+            "points": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 500}}}}},
+        "moments": {"type": "array", "maxItems": 60, "items": {
+          "type": "object", "additionalProperties": false, "required": ["at", "text"],
+          "properties": {
+            "at": {"type": "string", "pattern": "^([0-9]{1,2}:[0-5][0-9]|[0-9]{1,3}):[0-5][0-9]$", "description": "MM:SS or H:MM:SS from the start of the whole video"},
+            "text": {"type": "string", "minLength": 1, "maxLength": 500}}}},
+        "people": {"type": "array", "maxItems": 30, "items": {
+          "type": "object", "additionalProperties": false, "required": ["name", "role", "certainty", "basis"],
+          "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 100},
+            "role": {"type": "string", "maxLength": 200},
+            "certainty": {"type": "string", "enum": ["stated", "likely", "unknown"], "description": "stated: named on screen or aloud"},
+            "basis": {"type": "string", "maxLength": 300}}}},
+        "claims": {"type": "array", "maxItems": 60, "items": {
+          "type": "object", "additionalProperties": false, "required": ["text", "by", "at", "health"],
+          "properties": {
+            "text": {"type": "string", "minLength": 1, "maxLength": 500},
+            "by": {"type": "string", "maxLength": 100},
+            "at": {"type": ["string", "null"], "pattern": "^([0-9]{1,2}:[0-5][0-9]|[0-9]{1,3}):[0-5][0-9]$"},
+            "health": {"type": "boolean"}}}},
+        "unverified": {"type": "array", "maxItems": 30, "items": {"type": "string", "minLength": 1, "maxLength": 500}},
+        "basis": {
+          "type": "object", "additionalProperties": false, "required": ["frames", "audio"],
+          "properties": {"frames": {"type": "boolean"}, "audio": {"type": "boolean"}}}
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "synthetic", "url", "provider", "model", "prompt", "analyzed_at", "duration", "parts"],
+      "properties": {
+        "schema": {"const": "video-analysis/1"},
+        "synthetic": {"type": "boolean"},
+        "url": {"type": ["string", "null"], "maxLength": 2000},
+        "provider": {"type": "string", "minLength": 1, "maxLength": 60},
+        "model": {"type": "string", "minLength": 1, "maxLength": 100},
+        "prompt": {"type": "string", "minLength": 1, "maxLength": 60},
+        "analyzed_at": {"type": "string", "maxLength": 40},
+        "duration": {"type": ["integer", "null"], "minimum": 1, "maximum": 86400},
+        "parts": {"type": "array", "minItems": 1, "maxItems": 100, "items": {
+          "type": "object", "additionalProperties": false, "required": ["start", "end", "content"],
+          "properties": {
+            "start": {"type": "integer", "minimum": 0},
+            "end": {"type": ["integer", "null"], "minimum": 1},
+            "content": {"$ref": "#/$defs/content"}}}}
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "video", "analysis", "reviewer", "reviewed_at", "decision", "notes", "claims"],
+      "properties": {
+        "schema": {"const": "video-review/1"},
+        "video": {"type": "string", "maxLength": 100},
+        "analysis": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "reviewer": {"type": "string", "minLength": 1, "maxLength": 60},
+        "reviewed_at": {"type": "string", "maxLength": 40},
+        "decision": {"type": "string", "enum": ["approved", "rejected"]},
+        "notes": {"type": "string", "maxLength": 2000},
+        "claims": {"type": "array", "maxItems": 6000, "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "check", "source"],
+          "properties": {
+            "id": {"type": "string", "pattern": "^[0-9]+-[0-9]+$"},
+            "check": {"type": "string", "enum": ["supported", "disputed", "unverified"]},
+            "source": {"type": ["string", "null"], "maxLength": 2000}}}}
+      }
+    },
+    "edit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"type": ["string", "null"], "maxLength": 200},
+        "category": {"enum": ["인터뷰", "건강", "교양", "시사", "기술", "취미", "기타", null]},
+        "tags": {"type": ["array", "null"], "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 40}},
+        "note": {"type": ["string", "null"], "maxLength": 5000}
+      }
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "exported_at", "videos"],
+      "properties": {
+        "schema": {"const": "video-archive/1"},
+        "exported_at": {"type": "string", "maxLength": 40},
+        "videos": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["url", "duration", "edit", "analyses"],
+          "properties": {
+            "url": {"type": ["string", "null"], "maxLength": 2000},
+            "duration": {"type": ["integer", "null"], "minimum": 1, "maximum": 86400},
+            "edit": {"$ref": "#/$defs/edit"},
+            "analyses": {"type": "array", "items": {
+              "type": "object", "additionalProperties": false, "required": ["analysis", "review"],
+              "properties": {
+                "analysis": {"$ref": "#/$defs/analysis"},
+                "review": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/review"}]}}}}}}}
+      }
+    }
+  }
+}
