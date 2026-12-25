@@ -59,6 +59,16 @@ time { white-space: nowrap; }
 .actions a { flex: 1 1 auto; padding: 0 12px; }
 .actions .main { flex: 1 0 100%; background: var(--text); border-color: var(--text); color: #fff; font-weight: 600; }
 .ok .actions .main, .off .actions .main { flex: 1 1 auto; background: transparent; color: var(--text); font-weight: 500; border-color: var(--edge); }
+.actions button { flex: 1 1 auto; }
+.actions .copy { flex: 1 0 100%; border-color: var(--go); color: var(--go); font-weight: 600; }
+#said:empty { display: none; }
+#said {
+  position: fixed; left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); margin: 0 auto;
+  max-width: 480px; padding: 12px 16px; border-radius: 14px; background: var(--text); color: #fff;
+}
+dialog { width: min(100% - 32px, 560px); padding: 18px; border: 1px solid var(--edge); border-radius: 18px; background: var(--card); color: var(--text); }
+dialog > * + * { margin-top: 12px; }
+textarea { width: 100%; padding: 12px; font: inherit; font-size: 1rem; border: 1px solid var(--edge); border-radius: 12px; background: var(--bg); color: var(--text); }
 summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--soft); font-size: .9375rem; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::after { content: "+"; margin-left: auto; font-size: 1.25rem; }

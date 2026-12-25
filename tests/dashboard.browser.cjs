@@ -70,6 +70,48 @@ async function main() {
       await context.close();
     }
 
+    // Copying, the fallback without a clipboard, both entries and the unverified "done" mark.
+    for (const [name, width, height] of [["folded", 344, 882], ["pc", 1280, 800]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
+        deviceScaleFactor: shots ? 2 : 1, permissions: ["clipboard-read", "clipboard-write"] });
+      const page = await context.newPage();
+      page.setDefaultTimeout(10000);
+      // The real services are not contacted: this checks which address a tap opens.
+      await context.route(/chatgpt\.com|claude\.ai/, route => route.fulfill({ body: "opened" }));
+      await page.goto(`${url}?demo=1`);
+      await page.click("#tab-decide");
+      const card = page.locator(".card:has(#copy-907)");
+      await page.click("#copy-907");
+      await page.waitForSelector("#said:has-text('복사했습니다')");
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      assert.match(copied, /#907[^]*합성 스위치[^]*후속: #907/);
+      for (const [label, address] of [["GPT 열기", "https://chatgpt.com/"],
+        ["Claude 세션 열기", "https://claude.ai/code/session_demo00000907"]]) {
+        const [popup] = await Promise.all([context.waitForEvent("page"), card.getByText(label, { exact: true }).click()]);
+        await popup.waitForURL(address);
+        await popup.close();
+      }
+      assert.match(await card.textContent(), /GPT: 관련 대화 주소가 기록되지 않아/);
+      const count = await page.textContent("#tab-decide b");
+      await page.click("#mark-907");
+      assert.match(await card.textContent(), /확인 대기.*확인 전입니다/);
+      await page.waitForTimeout(1100); // demo times move with the clock; the mark must not depend on them
+      await page.reload();
+      await page.waitForSelector("#mark-907[aria-pressed=true]");
+      assert.equal(await page.textContent("#tab-decide b"), count); // a mark never resolves anything
+      if (shots) await card.screenshot({ path: `${shots}/${name}-marked.png` });
+      await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("denied")); });
+      await page.click("#copy-907");
+      await page.waitForSelector("#manual[open]");
+      const [value, selected] = await page.$eval("#words", t => [t.value, t.selectionEnd - t.selectionStart]);
+      assert.match(value, /#907[^]*조치했다고 표시함/);
+      assert.equal(selected, value.length);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (shots) await page.screenshot({ path: `${shots}/${name}-manual.png` });
+      await page.click("#close");
+      await context.close();
+    }
+
     // An open app replaces itself after a deployment and keeps its place.
     const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR" });
     const page = await context.newPage();
