@@ -115,6 +115,33 @@ class GeminiRelay(unittest.TestCase):
         self.assertTrue(result["reused"])
         self.assertEqual(result["text"], "답")
 
+    def test_overloaded_model_is_replaced_once(self):
+        req = self.relay.request("video", "q", VIDEO)
+        busy = {"state": "failed", "reason": "HTTP 503: high demand", "run": "u1"}
+        quota = {"state": "failed", "reason": "HTTP 429: quota", "run": "u1"}
+        good = {"state": "answered", "text": "답", "run": "u2"}
+        for replies, state, models in (([busy, good], "answered", list(self.relay.MODELS)),
+                                       ([busy, busy], "failed", list(self.relay.MODELS)),
+                                       ([quota], "failed", [req["model"]]), ([good], "answered", [req["model"]])):
+            sent, left = [], list(replies)
+
+            def send(request, ref):
+                sent.append(request)
+                return left.pop(0)
+
+            with self.subTest(replies=len(replies), state=state):
+                result = self.relay.ask(req, "main", send=send)
+                self.assertEqual(result["state"], state)
+                self.assertEqual([r["model"] for r in sent], models)
+                self.assertEqual({(r["question"], r["url"]) for r in sent}, {("q", VIDEO)})
+                self.assertEqual("overloaded" in result, len(models) == 2)
+
+    def test_send_command_uses_the_replacement(self):
+        with mock.patch.object(self.relay, "ask", return_value={"state": "answered"}) as asked, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.relay.main(["send", "video", "--url", VIDEO, "--question", "q"]), 0)
+        self.assertEqual(asked.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
