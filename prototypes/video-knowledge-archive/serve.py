@@ -16,9 +16,11 @@ import analyze
 from archive import CATEGORIES, Archive, Bad, now
 
 WEB = pathlib.Path(__file__).parent / "web"
-TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
-FILES = {f"/{p.name}": p for p in WEB.iterdir()} | {"/": WEB / "index.html"}
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; "
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".png": "image/png", ".webmanifest": "application/manifest+json"}
+FILES = {f"/{p.relative_to(WEB).as_posix()}": p for p in WEB.rglob("*") if p.is_file()} | {"/": WEB / "index.html"}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+       "manifest-src 'self'; worker-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 LARGEST = 20_000_000
 STATUS = {"not_found": 404, "busy": 409, "stale": 409, "has_url": 409}
@@ -135,11 +137,18 @@ def main():
     top = argparse.ArgumentParser(description=__doc__)
     top.add_argument("--port", type=int, default=8068)
     top.add_argument("--store", default="~/.video-knowledge-archive/archive.db", help="where records are kept")
-    top.add_argument("--provider", choices=("mock", "gemini"), default="mock",
-                     help="gemini sends the link to Google and needs GEMINI_API_KEY; mock sends nothing")
+    top.add_argument("--provider", choices=("mock", "gemini", "relay"), default="mock",
+                     help="gemini sends the link to Google and needs GEMINI_API_KEY; mock sends nothing; "
+                          "relay takes public test videos only and leaves link and answer in a public log")
+    top.add_argument("--relay-ref", default="main", help="branch whose gemini-check workflow answers the relay")
     top.add_argument("--daily", type=int, default=20, help="most Gemini requests in one day (UTC)")
     args = top.parse_args()
-    server = Server(args.store, analyze.Gemini() if args.provider == "gemini" else analyze.Mock(), args.port, args.daily)
+    if args.provider == "relay":
+        import gemini_relay  # Needs scripts/gemini-check, so only this choice loads it.
+        provider = gemini_relay.Relay(args.relay_ref)
+    else:
+        provider = analyze.Gemini() if args.provider == "gemini" else analyze.Mock()
+    server = Server(args.store, provider, args.port, args.daily)
     print(f"http://localhost:{server.server_port}/", flush=True)
     try:
         server.serve_forever()

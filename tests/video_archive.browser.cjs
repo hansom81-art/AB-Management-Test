@@ -22,7 +22,7 @@ async function serve() {
 async function fits(page, name) {
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(wide <= 0, `${name}: ${wide}px too wide`);
-  const small = await page.$$eval("button, input, select, textarea, summary, .jump", all => all
+  const small = await page.$$eval("button, input, select, textarea, summary, .jump, nav a", all => all
     .filter(b => b.offsetParent && b.getBoundingClientRect().height < 43.5).map(b => b.textContent || b.outerHTML));
   assert.deepEqual(small, [], name);
   if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
@@ -39,8 +39,11 @@ async function main() {
   page.on("pageerror", e => problems.push(e.message));
   page.on("dialog", d => d.accept());
 
-  // One link: analysed, waiting for review.
+  const tab = name => page.click(`#tabs >> text="${name}"`);
+
+  // The first screen leads to registering. One link: analysed, waiting for review.
   await page.goto(url);
+  await page.click("text=첫 영상 등록하기");
   await page.fill("input[type=url]", "https://youtu.be/SYNTH-demo2?si=copied");
   await page.click("text=분석하기");
   await page.waitForSelector("h2:has-text('저녁 산책')");
@@ -69,11 +72,11 @@ async function main() {
   assert.match(await page.textContent(".moments li >> nth=-1"), /21:00시각 확인 필요/);
 
   // The same video again opens the same record.
-  await page.click("text=← 목록");
+  await tab("등록");
   await page.click("text=예시 2");
   await page.waitForSelector("#notice:has-text('이미 있는 영상')");
   for (const n of [1, 3]) {
-    await page.click("text=← 목록");
+    await tab("등록");
     await page.click(`text=예시 ${n}`);
     await page.waitForSelector(".moments");
   }
@@ -81,8 +84,9 @@ async function main() {
   assert.ok(await page.isVisible("text=빠진 구간만 분석"));
 
   // Edit, then find it by the new words, category and state.
-  await page.click("text=제목·분류·태그·메모 고치기");
+  await page.click("text=제목·분류·태그·채널·메모 고치기");
   await page.fill("details textarea >> nth=-1", "지도 전시와 같이 볼 것");
+  await page.fill("label:has-text('채널') input", "합성 채널");
   await page.click("text=저장 >> nth=-1");
   await page.waitForSelector("text=내 메모: 지도 전시와");
   await page.click("text=← 목록");
@@ -93,6 +97,27 @@ async function main() {
   await page.selectOption("select >> nth=2", "approved");
   await page.waitForSelector("#count:has-text('3개 중 1개')");
   await page.selectOption("select >> nth=2", "");
+  await page.waitForSelector("#count:has-text('3개 중 3개')");
+
+  // Interest is the owner's mark; the topics on the first screen follow it, also when it is taken away.
+  await page.fill("input[type=search]", "합성 채널");
+  await page.waitForSelector("#count:has-text('3개 중 1개')");
+  await page.click(".item");
+  await page.selectOption(".liking select", "3");
+  await page.waitForSelector("#notice:has-text('관심도')");
+  await tab("홈");
+  await page.click("button:has-text('#지도')");
+  await page.waitForSelector("#count:has-text('3개 중 1개')");
+  await page.click(".item");
+  await page.selectOption(".liking select", "0");
+  await page.waitForSelector("#notice:has-text('관심도')");
+  await tab("홈");
+  await page.waitForSelector("text=최근 등록");
+  assert.equal(await page.locator("text=내 관심 주제").count(), 0);
+  await page.fill("input[type=search]", "산책");
+  await page.click(".find button");
+  await page.waitForSelector("#count:has-text('3개 중 1개')");
+  await page.fill("input[type=search]", "");
   await page.waitForSelector("#count:has-text('3개 중 3개')");
 
   // A search still on its way must not stop another page from opening.
@@ -110,6 +135,7 @@ async function main() {
   const made = { ...packet.analysis, url: null };
   made.parts = structuredClone(made.parts);
   made.parts[0].content.title = "<img src=x onerror=alert(1)>";
+  await tab("등록");
   await page.click("text=분석 결과·검수 결과·백업 파일 넣기");
   await page.fill(".importer textarea", JSON.stringify(made));
   await page.click(".importer >> text=넣기 >> nth=-1");
@@ -129,6 +155,8 @@ async function main() {
     await page.fill(".importer textarea", JSON.stringify(body));
     await page.click(".importer >> text=넣기 >> nth=-1");
   };
+  await tab("등록");
+  await page.waitForSelector("h2:has-text('영상 등록')");
   await paste(blind);
   await page.waitForSelector("text=승인할 수 없습니다");
   assert.equal(await page.locator("text=내가 확인하고 등록").count(), 0);
@@ -141,8 +169,8 @@ async function main() {
   if (shots) await page.screenshot({ path: `${shots}/blind.png`, fullPage: true });
   // An observed one can be approved, but a pasted approval is not called verified.
   blind.parts[0].content.basis.audio = true;
-  await page.click("text=← 목록");
-  await page.waitForSelector("#items");
+  await tab("등록");
+  await page.waitForSelector("h2:has-text('영상 등록')");
   await paste(blind);
   await page.waitForSelector("text=내가 확인하고 등록");
   const { answer: next } = await (await page.request.get(`${url}api/videos/yt-SYNTH-blind/packet`)).json();
@@ -157,18 +185,56 @@ async function main() {
   server.kill();
   await new Promise(done => server.once("exit", done));
   url = await serve();
-  await page.goto(url);
+  await page.goto(`${url}#library`);
   await page.waitForSelector("#count:has-text('3개 중 3개')");
+  await tab("등록");
   const [file] = await Promise.all([page.waitForEvent("download"), page.click("text=전체 내보내기")]);
   assert.equal(JSON.parse(fs.readFileSync(await file.path(), "utf8")).videos.length, 3);
 
+  // Installable as an app of its own.
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const cdp = await context.newCDPSession(page);
+  const { errors, manifest } = await cdp.send("Page.getAppManifest");
+  assert.deepEqual(errors, []);
+  assert.deepEqual([manifest.id, manifest.scope], [`${url}video-archive`, url]);
+  const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
+  assert.deepEqual(installabilityErrors.filter(e => e.errorId !== "in-incognito"), []);
+
+  // A link shared from another app is filled in but not sent, and does not stay in the address.
+  const asked = [];
+  context.on("request", r => asked.push(`${r.method()} ${r.url()}`));
+  await page.goto(`${url}?title=x&text=${encodeURIComponent("보세요 https://youtu.be/AAAAAAAAAAA")}`);
+  await page.waitForSelector("h2:has-text('영상 등록')");
+  assert.equal(await page.inputValue("input[type=url]"), "https://youtu.be/AAAAAAAAAAA");
+  assert.equal(page.url(), `${url}#add`);
+  assert.deepEqual(asked.filter(r => r.startsWith("POST")), []);
+
+  // Records are never kept by the browser. Offline, only the empty screen opens.
+  const kept = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const files = (await Promise.all(names.map(async n => (await (await caches.open(n)).keys()).map(r => r.url)))).flat();
+    return { names, files, stores: [{ ...localStorage }, { ...sessionStorage }, await indexedDB.databases()] };
+  });
+  assert.deepEqual(kept.names, ["video-archive-app-v1"]);
+  assert.deepEqual(kept.files.filter(f => f.includes("/api/") || f.includes("?")), []);
+  assert.deepEqual(kept.stores, [{}, {}, []]);
+  server.kill();
+  await new Promise(done => server.once("exit", done));
+  await page.goto(`${url}#library`);
+  await page.reload();
+  await page.waitForSelector("text=프로그램에 연결하지 못했습니다");
+  assert.equal(await page.locator(".item").count(), 0);
+  url = await serve();
+
   // Every screen at each size: nothing cut off sideways, every control big enough to touch.
-  for (const [name, width, height, colorScheme] of [["phone", 344, 882, "light"], ["unfolded", 690, 829, "light"], ["pc", 1280, 900, "light"], ["dark", 344, 882, "dark"]]) {
+  for (const [name, width, height, colorScheme] of [["phone", 344, 882, "light"], ["unfolded", 690, 829, "light"], ["pc", 1280, 900, "light"], ["cover", 280, 653, "light"], ["dark", 344, 882, "dark"]]) {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme });
-    await page.goto(url);
-    await page.waitForSelector(".item");
-    await fits(page, `${name}-list`);
+    for (const [hash, wait] of [["", ".find ~ .pane .item"], ["library", "#items .item"], ["add", "input[type=url]"]]) {
+      await page.goto(`${url}#${hash}`);
+      await page.waitForSelector(wait);
+      await fits(page, `${name}-${hash || "home"}`);
+    }
     await page.goto(`${url}#yt-SYNTH-demo2`);
     await page.waitForSelector(".moments");
     for (const s of await page.locator("summary").all()) await s.click();

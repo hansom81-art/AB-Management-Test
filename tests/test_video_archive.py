@@ -21,6 +21,7 @@ APP = ROOT / "prototypes" / "video-knowledge-archive"
 sys.path.insert(0, str(APP))
 import analyze  # noqa: E402
 import archive  # noqa: E402
+import gemini_relay  # noqa: E402
 spec = importlib.util.spec_from_file_location("video_archive_serve", APP / "serve.py")
 serve = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(serve)
@@ -513,6 +514,109 @@ class ArchiveServer(Case):
             page, _ = self.call("GET", "/")
         self.assertEqual((out.getvalue(), reply.getheader("Cache-Control")), ("", "no-store"))
         self.assertIn("frame-ancestors 'none'", page.getheader("Content-Security-Policy"))
+
+
+class Knowledge(Case):
+    """Fields the owner controls, retries and what a reviewer explains (#108)."""
+
+    def test_interest_can_be_set_changed_and_removed(self):
+        one, two = self.analysed(1), self.analysed(2)
+        self.assertEqual(self.store.find()["interests"], [])
+        self.store.edit(one, {"interest": 1})
+        self.store.edit(two, {"interest": 3})
+        first = self.store.find()["interests"][0]
+        self.assertEqual((first["score"], first["tag"] in self.store.get(two)["tags"]), (3, True))
+        self.store.edit(two, {"interest": None})
+        self.store.delete(one)
+        self.assertEqual(self.store.find()["interests"], [])
+        for wrong in (0, 4, "높음"):
+            self.fails("schema", self.store.edit, two, {"interest": wrong})
+
+    def test_failures_are_counted_until_one_works(self):
+        key = self.store.add("https://youtu.be/AAAAAAAAAAA")["id"]
+        for n in (1, 2):
+            self.store.begin(key)
+            analyze.run(self.store, analyze.Mock(), key)
+            self.assertEqual((self.store.get(key)["tries"], self.store.get(key)["error"]), (n, "not_connected"))
+        self.store.begin(key)
+        self.store.finish(key)
+        self.assertEqual(self.store.get(key)["tries"], 0)
+
+    def test_store_from_before_these_columns_still_opens(self):
+        key = self.analysed()
+        with self.store.db() as db:
+            db.execute("ALTER TABLE videos DROP COLUMN tries")
+            db.execute("ALTER TABLE videos DROP COLUMN tried_at")
+        for _ in range(2):
+            view = archive.Archive(self.path).get(key)
+            self.assertEqual((view["tries"], view["state"]), (0, "pending"))
+
+    def test_backup_keeps_when_it_was_added_and_older_backups_load(self):
+        key = self.analysed()
+        with self.store.db() as db:
+            db.execute("UPDATE videos SET added = '2026-01-02T03:04:05+00:00'")
+        self.store.edit(key, {"interest": 2, "channel": "합성 채널", "language": "한국어"})
+        backup = self.store.export()
+        self.store.delete(key)
+        self.store.restore(backup)
+        view = self.store.get(key)
+        self.assertEqual((view["added"], view["interest"], view["channel"]), ("2026-01-02T03:04:05+00:00", 2, "합성 채널"))
+        self.store.delete(key)
+        old = copy.deepcopy(backup)
+        del old["videos"][0]["added"]
+        self.assertEqual(self.store.restore(old)["created"], 1)
+        backup["videos"][0]["added"] = "어제"
+        self.fails("schema", self.store.restore, backup)
+
+    def test_explanations_come_from_the_review_and_are_found(self):
+        key = self.analysed()
+        answer = {**self.store.packet(key)["answer"], "decision": "approved", "plain": "쉽게 말하면", "use": "주말에 해 본다"}
+        self.store.bring(answer)
+        self.store.decide(key, "approved")  # The owner's decision keeps them.
+        self.assertEqual(self.store.get(key)["analysis"]["review"]["use"], "주말에 해 본다")
+        self.assertEqual(len(self.store.find("주말에")["videos"]), 1)
+        old = {k: v for k, v in answer.items() if k not in ("plain", "use")}
+        self.assertEqual(self.store.bring(old)["id"], key)
+        self.assertEqual(self.store.get(key)["analysis"]["review"]["plain"], "")
+
+
+class PublicRelay(Case):
+    URL = "https://www.youtube.com/watch?v=WP6g1zump_o"
+
+    def ask(self, url=None, **change):
+        real = json.loads((APP / "public-test" / "WP6g1zump_o.json").read_text(encoding="utf-8"))
+        content = {**real["parts"][0]["content"], "basis": {"frames": True, "audio": True}}
+        got = {"state": "answered", "text": json.dumps(content), "evidence": {"tokens_by_modality": {"text": 9, "video": 9}}, **change}
+        sent = []
+        provider = gemini_relay.Relay(send=lambda request, ref: sent.append(request) or got)
+        key = self.store.add(url or self.URL)["id"]
+        self.store.begin(key)
+        return analyze.run(self.store, provider, key), sent, self.store.get(key)
+
+    def test_sound_counts_only_with_a_record_of_it(self):
+        error, sent, view = self.ask()
+        self.assertEqual((error, len(sent), view["state"]), (None, 1, "pending"))
+        self.assertEqual((view["analysis"]["frames"], view["analysis"]["audio"]), (True, False))
+        self.assertTrue(view["analysis"]["prompt"].startswith("video-relay/1-"))
+
+    def test_other_videos_are_never_sent(self):
+        for url in (DEMO % 1, "https://youtu.be/AAAAAAAAAAA"):
+            error, sent, view = self.ask(url)
+            self.assertEqual((error, sent, view["analysis"]), ("not_public_test", [], None))
+
+    def test_unproven_failed_or_broken_answers_are_not_stored(self):
+        for change, code in (({"state": "unproven"}, "incomplete"), ({"state": "failed", "reason": "HTTP 429"}, "rate_limit"),
+                             ({"state": "failed", "reason": "TimeoutError"}, "unreachable"), ({"text": "{"}, "bad_answer"),
+                             ({"text": '{"title": "가"}'}, "bad_answer")):
+            error, _, view = self.ask(**change)
+            self.assertEqual((error, view["analysis"]), (code, None))
+
+    def test_question_fits_the_relay(self):
+        gemini_relay.actions.request("video", gemini_relay.QUESTION, self.URL)
+
+    def test_only_the_agreed_video_is_in_the_repository(self):
+        files = [json.loads(p.read_text(encoding="utf-8")) for p in (APP / "public-test").iterdir()]
+        self.assertEqual({archive.read_analysis(f)["url"] for f in files}, gemini_relay.PUBLIC_TESTS)
 
 
 class Files(unittest.TestCase):
