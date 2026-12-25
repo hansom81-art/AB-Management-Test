@@ -223,7 +223,10 @@ class Exchange:
                 return None  # Another running copy took it.
             request = None
             try:
-                body = read(path, info.st_size)
+                try:
+                    body = read(path, info.st_size)
+                except FileNotFoundError:
+                    return None  # Another running copy finished it after we looked.
                 request = body["request"]
                 result, code = self.apply(db, body, info.st_mtime), None
                 if result == "held":
