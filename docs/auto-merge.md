@@ -20,7 +20,7 @@ python3 scripts/agent-run/merge.py --pr 번호
 | `.claude/settings*`, `.claude/hooks/`, `.mcp.json` | 이후 모든 세션에서 명령을 실행하거나 권한을 바꿀 수 있음 |
 | `scripts/agent-run/merge.py`, `tests/test_merge.py` | 이 병합 조건 자체를 바꿈 |
 
-비용 발생, 권한 확대, 민감자료가 관련된 변경은 파일과 관계없이 승인을 받는다. 도구는 이를 내용으로 알아내지 못하므로 Claude가 판단한다.
+비용 발생이나 새로운 외부 전송이 생기는 변경은 파일과 관계없이 승인을 받는다. 승인 기준 자체를 낮추거나 Claude의 권한을 넓히는 변경도 사용자가 직접 병합한다. 도구는 이를 내용으로 알아내지 못하므로 Claude가 판단한다. 전체 기준은 `.claude/rules/problem-solving.md` 6절에 있다.
 
 ## 한계
 
