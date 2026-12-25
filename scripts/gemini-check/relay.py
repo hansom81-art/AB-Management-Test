@@ -22,7 +22,7 @@ import gemini  # noqa: E402
 REPO = "hansom81-art/AB-Management-Test"
 WORKFLOW = "gemini-check.yml"
 MARK = "GEMINI_RELAY_RESULT "
-MODELS = ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite")
+MODELS = ("gemini-3.5-flash-lite", "gemini-3.7-flash")
 KINDS = ("video", "page", "search")
 LIMIT = 2000
 
@@ -66,23 +66,33 @@ def payload(req):
     return body
 
 
+def same_page(left, right):
+    a, b = urlsplit(left or ""), urlsplit(right)
+    return (a.hostname, a.path.rstrip("/")) == (b.hostname, b.path.rstrip("/"))
+
+
 def read(req, data):
     """Keeps the answer with the proof that Gemini really used the source."""
     steps = data.get("steps") or []
     parts = [p for s in steps if s.get("type") == "model_output" for p in s.get("content") or []]
     text = "\n".join(p["text"] for p in parts if p.get("type") == "text" and p.get("text")).strip()
     usage = data.get("usage") or {}
-    seen = {str(m.get("modality")).lower(): m.get("tokens") or 0 for m in usage.get("input_tokens_by_modality") or []}
+    # Agentic video processing reports the video under tool use, not under the input.
+    seen = {}
+    for m in (usage.get("input_tokens_by_modality") or []) + (usage.get("tool_use_tokens_by_modality") or []):
+        name = str(m.get("modality")).lower()
+        seen[name] = seen.get(name, 0) + (m.get("tokens") or 0)
     opened = [r for s in steps if s.get("type") == "url_context_result" for r in s.get("result") or []]
     searches = [q for s in steps if s.get("type") == "google_search_call"
                 for q in (s.get("arguments") or {}).get("queries") or []]
     cited = [{"title": a.get("title"), "url": a.get("url")} for p in parts for a in p.get("annotations") or []
              if a.get("type") == "url_citation"]
     used = {"video": seen.get("video", 0) > 0,
-            "page": any(r.get("status") == "success" for r in opened),
+            # Gemini may open another page when the requested one fails; that is not this page.
+            "page": any(r.get("status") == "success" and same_page(r.get("url"), req["url"]) for r in opened),
             "search": bool(searches)}[req["kind"]]
     return {"state": "answered" if text and used else "unproven", "text": text,
-            "evidence": {"interaction": data.get("id"), "input_tokens": seen, "total_tokens": usage.get("total_tokens"),
+            "evidence": {"interaction": data.get("id"), "tokens_by_modality": seen, "total_tokens": usage.get("total_tokens"),
                          "opened": opened, "searches": searches, "citations": cited,
                          "step_types": [s.get("type") for s in steps]}}
 

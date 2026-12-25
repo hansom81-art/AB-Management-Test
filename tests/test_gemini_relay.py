@@ -50,8 +50,11 @@ class GeminiRelay(unittest.TestCase):
         seen = [{"modality": "video", "tokens": 9}]
         opened = {"type": "url_context_result", "result": [{"status": "success", "url": "https://www.w3.org/a"}]}
         blocked = {"type": "url_context_result", "result": [{"status": "error", "url": "https://www.w3.org/a"}]}
+        other = {"type": "url_context_result", "result": [{"status": "success", "url": "https://www.w3.org/b"},
+                                                          {"status": "error", "url": "https://www.w3.org/a"}]}
         looked = {"type": "google_search_call", "arguments": {"queries": ["q"]}}
         cases = ((video, reply(input_tokens_by_modality=seen), "answered"), (video, reply(), "unproven"),
+                 (video, reply(tool_use_tokens_by_modality=seen), "answered"), (page, reply(steps=[other]), "unproven"),
                  (page, reply(steps=[opened]), "answered"), (page, reply(steps=[blocked]), "unproven"),
                  (search, reply(steps=[looked]), "answered"), (search, reply(), "unproven"),
                  (search, reply("", steps=[looked]), "unproven"))
