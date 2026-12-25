@@ -135,6 +135,39 @@ for (const active of [false, true]) test(`automatic reads stay inside 60 request
   assert.ok(Math.max(...waits) < 240e3, `longest pause ${Math.max(...waits)}`);
 });
 
+test("a request without an HTTP reply is traced to its cause", async () => {
+  const kind = async (answer, online = true) => {
+    const feed = new Feed({ online: () => online, fetch: async (url, options) => answer(url, options) });
+    return [(await feed.read())?.kind ?? null, feed.status];
+  };
+  const fail = () => { throw new TypeError("Failed to fetch"); };
+  const probe = options => options.mode === "no-cors";
+  assert.deepEqual(await kind(fail, false), ["offline", null]);
+  assert.deepEqual(await kind(fail), ["network", null]);
+  assert.deepEqual(await kind(() => { throw new DOMException("", "TimeoutError"); }), ["timeout", null]);
+  assert.deepEqual(await kind((_, o) => probe(o) ? new Response("") : fail()), ["cors", null]);
+  let first = true; // one lost request is repaired inside the same read
+  assert.deepEqual(await kind((url, o) => {
+    if (probe(o)) return new Response("");
+    if (first) { first = false; fail(); }
+    return new Response(JSON.stringify(good(url).items));
+  }), [null, 200]);
+});
+
+test("every card says what to do next and links to something that exists", () => {
+  const next = Object.fromEntries(view().cards.map(c => [c.number, `${c.next.to}: ${c.next.text ?? ""}`]));
+  assert.match(next[901], /^issue: 세션이 시작되기를/);
+  assert.match(next[904], /^session: .*지금 할 일은 없습니다/);
+  assert.match(next[905], /^session: 세션을 열어/); // heartbeat only: not reported as working
+  assert.match(next[906], /^session: 세션이 살아/);
+  assert.match(next[907], /^issue: 사유를/);
+  assert.match(next[908], /^pull: PR을 검토/);
+  assert.equal(next[912], "evidence: ");
+  assert.equal(next[910], "pull: ");
+  assert.match(next[916], /^issue: 사유를 확인하고 다시/);
+  assert.equal(next[903], "child: 후속 #904에서 이어집니다.");
+});
+
 test("a limit waits for the reset and keeps the previous data", async () => {
   let limited = false;
   const { feed } = server(url => limited ? { status: 403, body: "{}", headers: {
@@ -155,11 +188,13 @@ test("retry-after, backoff and recovery", async () => {
   assert.ok(feed.wait() >= 300e3);
   reply = new TypeError("offline");
   assert.equal((await feed.read()).kind, "network");
-  assert.equal(feed.wait(), 120e3);
+  assert.equal(feed.wait(), 30e3);
   for (let i = 0; i < 9; i++) await feed.read();
-  assert.equal(feed.wait(), 1800e3);
+  assert.equal(feed.wait(), 300e3);
   reply = { status: 500, body: "" };
-  assert.equal((await feed.read()).kind, "http 500");
+  assert.equal((await feed.read()).kind, "http");
+  assert.equal(feed.status, 500);
+  assert.equal(feed.wait(), 1800e3);
   reply = { body: "<html>" };
   assert.equal((await feed.read()).kind, "data");
   reply = null;

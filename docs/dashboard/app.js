@@ -1,8 +1,8 @@
 import { ago, build } from "./model.js";
-import { Feed } from "./feed.js";
+import { Feed, UNREACHED } from "./feed.js";
 import { demo } from "./demo.js";
 
-const TABS = [["active", "진행 중"], ["decide", "승인 필요"], ["trouble", "장애"], ["done", "완료"], ["all", "전체"]];
+const TABS = [["active", "진행 중"], ["trouble", "장애"], ["decide", "승인 필요"], ["done", "완료"], ["all", "전체"]];
 const EMPTY = {
   active: "지금 진행 중인 작업이 없습니다.", decide: "승인이 필요한 작업이 없습니다.",
   trouble: "실패하거나 멈춘 작업이 없습니다.",
@@ -10,13 +10,28 @@ const EMPTY = {
 };
 const PULL = { open: "병합 전", merged: "병합됨", closed: "병합 없이 닫힘", unknown: "상태 확인 불가" };
 const STAGE = { done: "확인됨", todo: "아직 기록 없음", none: "해당 없거나 기록 없음" };
+const WHY = {
+  offline: ["인터넷 연결 없음", "기기가 오프라인 상태입니다."],
+  network: ["네트워크 오류", "GitHub 서버까지 연결되지 않았습니다."],
+  timeout: ["응답 시간 초과", "20초 안에 GitHub의 응답이 오지 않았습니다."],
+  cors: ["브라우저가 응답을 차단함 (CORS)", "GitHub 서버에는 연결되지만 화면이 응답을 읽지 못했습니다."],
+  limit: ["조회 한도 도달", "GitHub가 정한 조회 횟수를 다 썼습니다. 정해진 시각까지 쉽니다."],
+  data: ["응답 내용 오류", "GitHub의 응답을 해석하지 못했습니다."],
+  http: ["GitHub 오류 응답", "GitHub가 요청을 처리하지 못했습니다."],
+};
 const OLD = 5 * 60e3;
+const PAGE = 10; // cards shown before "더 보기"
+const VERSION = document.querySelector('meta[name="version"]').content;
 
 const $ = id => document.getElementById(id);
 const isDemo = new URLSearchParams(location.search).has("demo");
-const feed = new Feed({ fetch: isDemo ? demoFetch : (...args) => fetch(...args) });
-let tab = null, timer = null, busy = false, nextAt = null;
-const opened = new Set();
+const feed = new Feed({ fetch: isDemo ? demoFetch : (...args) => fetch(...args),
+  online: () => navigator.onLine });
+const saved = history.state || {}; // survives the reload after an update
+let tab = saved.tab ?? null, shown = PAGE, timer = null, busy = false, nextAt = null;
+const opened = new Set(saved.opened);
+const update = { at: null, text: "확인 전" };
+const keep = extra => history.replaceState({ ...history.state, tab, opened: [...opened], ...extra }, "");
 
 async function demoFetch(url) {
   const data = demo(Date.now());
@@ -35,14 +50,38 @@ function el(tag, props = {}, ...children) {
 const link = (href, label) =>
   el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
 const clock = at => new Date(at).toLocaleString("ko-KR", {
-  month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+  month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit",
   second: "2-digit", timeZone: "Asia/Seoul" });
+
+const row = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, ...value));
+
+/** Links only: this page has no right to start or approve anything. */
+function actions(c) {
+  const links = {
+    issue: [c.url, "이슈 열기"],
+    session: c.session && [c.session, "Claude 세션"],
+    pull: c.pull && [c.pull.url, `PR #${c.pull.number}`],
+    evidence: c.evidence && [c.evidence.url, c.evidence.tested ? "검증 결과" : "결과 댓글"],
+    child: c.child && [c.child.url, `후속 #${c.child.number}`],
+  };
+  const first = links[c.next.to] ? c.next.to : "issue";
+  const strong = { session: "Claude 세션 열기", evidence: `${links.evidence?.[1]} 보기`,
+    pull: c.pull?.state === "open" ? `PR #${c.pull.number} 검토하기` : `PR #${c.pull?.number} 보기`,
+    child: `후속 #${c.child?.number} 열기`,
+    issue: c.status.tab === "decide" ? "이슈에서 사유 확인하기" : "이슈 열기" };
+  const make = (name, className) => {
+    const a = link(links[name][0], className ? strong[name] : links[name][1]);
+    a.className = className;
+    return a;
+  };
+  return el("p", { className: "actions" }, make(first, "main"),
+    ...Object.keys(links).filter(n => n !== first && links[n]).map(n => make(n, "")));
+}
 
 function card(c, now) {
   const done = c.stages.filter(s => s.state === "done").length;
-  const row = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, ...value));
   const details = el("details", { open: opened.has(c.number) },
-    el("summary", { id: `more-${c.number}` }, "단계와 근거"),
+    el("summary", { id: `more-${c.number}` }, `단계와 근거 · 기록 ${done}/${c.stages.length}`),
     el("ul", { className: "stages" }, ...c.stages.map(s =>
       el("li", { className: s.state }, `${s.name}: ${STAGE[s.state]}`))),
     c.steps.length ? el("ol", { className: "steps" }, ...c.steps.slice(-20).map(s =>
@@ -50,68 +89,95 @@ function card(c, now) {
         el("time", { dateTime: new Date(s.at).toISOString() }, clock(s.at)), ` ${s.text}`))) : null,
     el("dl", {},
       row("지시", `${c.from}${c.request ? ` · ${c.request}` : ""}`),
+      c.pull ? row("PR", `#${c.pull.number} ${PULL[c.pull.state]}`) : null,
       c.parent ? row("이전 이슈", `#${c.parent}`) : null,
       c.attempts > 1 ? row("시도", `${c.attempts}회 (마지막 시도를 표시)`) : null));
-  details.addEventListener("toggle", () =>
-    details.open ? opened.add(c.number) : opened.delete(c.number));
+  details.addEventListener("toggle", () => {
+    if (details.open) opened.add(c.number); else opened.delete(c.number);
+    keep();
+  });
   return el("article", { className: `card ${c.status.tone}` },
     el("p", { className: "top" }, el("strong", { className: "badge" }, c.status.label),
       el("span", {}, `${c.work} · #${c.number}`)),
-    el("h2", {}, c.title),
-    c.reason ? el("p", { className: "reason" }, `사유: ${c.reason}`) : null,
-    c.lastStep ? el("p", { className: c.lastStep.failed ? "failed" : "" },
-      `최근 기록: ${c.lastStep.text} (${ago(c.lastStep.at, now)})`) : null,
+    el("h2", {}, c.title.replace(/^\[GPT[^\]]*\]\s*/, "")),
+    el("dl", {},
+      c.reason && c.status.tab !== "done" ? row("사유", c.reason) : null,
+      c.lastStep ? row("최근 진척", el("span", { className: c.lastStep.failed ? "failed" : "" },
+        c.lastStep.text), el("time", {}, ` · ${ago(c.lastStep.at, now)}`)) : null,
+      c.next.text ? row("다음", c.next.text) : null),
     ...c.warnings.map(w => el("p", { className: "warn" }, w)),
-    el("p", { className: "small" }, `기록된 단계 ${done}/${c.stages.length}`,
-      c.status.tab === "active" && c.beat ? ` · 작동 신호 ${ago(c.beat, now)}` : ""),
-    el("p", { className: "links" }, link(c.url, "이슈"),
-      c.session ? link(c.session, "Claude 세션") : null,
-      c.pull ? link(c.pull.url, `PR #${c.pull.number} (${PULL[c.pull.state]})`) : null,
-      c.evidence ? link(c.evidence.url, c.evidence.tested ? "테스트 결과" : "결과 댓글") : null),
-    details);
+    c.status.tab === "active" && c.beat
+      ? el("p", { className: "small" }, `작동 신호 ${ago(c.beat, now)}`) : null,
+    actions(c), details);
 }
 
+const code = () => feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
+
+/** [heading, text] of what is wrong with the data on screen, or null. */
 function problemText(now) {
-  const err = feed.error;
-  const old = feed.readAt ? `아래는 ${clock(feed.readAt)}에 조회한 이전 상태입니다.`
-    : "아직 상태를 확인하지 못했습니다.";
-  if (err) {
-    const why = err.kind === "limit" ? "GitHub 조회 한도에 도달했습니다."
-      : err.kind === "network" ? "GitHub에 연결하지 못했습니다. 인터넷 연결을 확인하세요."
-      : err.kind === "data" ? "GitHub 응답을 읽지 못했습니다."
-      : `GitHub가 오류를 반환했습니다(${err.kind}).`;
-    return `${why} ${old}`;
+  const old = feed.readAt ? "아래는 이전 정보입니다." : "아직 상태를 확인하지 못했습니다.";
+  if (feed.error) {
+    const [name, why] = WHY[feed.error.kind] || WHY.http;
+    return [`${name} · ${code()}`, ` ${why} ${old} 자동으로 다시 조회합니다.`];
   }
-  return feed.readAt && now - feed.readAt > OLD ? `오래된 정보입니다. ${old}` : null;
+  return feed.readAt && now - feed.readAt > OLD ? ["오래된 정보", ` ${old}`] : null;
+}
+
+function facts() {
+  const left = feed.remaining === null ? "확인 안 됨"
+    : `${feed.remaining}회${feed.limit ? ` / ${feed.limit}회` : ""}${
+      feed.resetAt ? ` (${clock(feed.resetAt)} 초기화)` : ""}`;
+  $("facts").replaceChildren(
+    row("GitHub 응답", isDemo ? "합성 데이터" : feed.error ? `${(WHY[feed.error.kind] || WHY.http)[0]} · ${code()}`
+      : feed.status ? `정상 · ${code()}` : "조회 전"),
+    row("남은 조회", left),
+    row("마지막 성공", feed.readAt ? clock(feed.readAt) : "없음"),
+    row("화면 버전", VERSION),
+    row("새 버전 확인", `${update.text}${update.at ? ` · ${clock(update.at)}` : ""}`),
+    row("저장된 정보", "화면 파일만 저장하고 작업 상태는 저장하지 않습니다."));
 }
 
 function show(id, message) { $(id).hidden = !message; $(id).textContent = message || ""; }
 
 function render() {
   const now = Date.now(), problem = problemText(now);
-  if ($("problem").textContent !== (problem || "")) show("problem", problem);
+  // Rewriting the same words would make a screen reader announce them again.
+  if ($("problem").textContent !== (problem || []).join("")) {
+    $("problem").hidden = !problem;
+    $("problem").replaceChildren(...(problem ? [el("strong", {}, problem[0]), problem[1]] : []));
+  }
+  facts();
   document.body.classList.toggle("old", Boolean(problem));
   // GitHub asks clients not to keep calling while a limit is in force.
   $("refresh").disabled = busy || feed.error?.until > now;
-  $("checked").textContent = busy ? "조회 중입니다."
-    : `${feed.readAt ? `마지막 조회 성공 ${clock(feed.readAt)}` : "조회하지 못함"}${
-      nextAt ? ` · 다음 조회 ${clock(nextAt)}` : ""} (한국 시각)`;
+  $("checked").classList.toggle("old", Boolean(problem));
+  $("checked").textContent = feed.readAt
+    ? `${problem ? "이전 정보 · " : ""}${clock(feed.readAt)} 기준${busy ? " · 조회 중"
+      : nextAt ? ` · 다음 ${clock(nextAt).split(" ").slice(-2).join(" ")}` : ""}`
+    : busy ? "조회 중입니다." : `조회하지 못했습니다.${nextAt ? ` 다음 ${clock(nextAt)}` : ""}`;
   if (!feed.readAt) return;
 
   const { cards, broken } = build(feed.issues, feed.comments.values(), now);
   show("missing", [broken ? `읽지 못한 실행 기록이 ${broken}건 있습니다.` : "",
     feed.truncated ? "기록이 많아 오래된 일부는 표시하지 않았습니다." : ""].join(" ").trim());
   const of = name => name === "all" ? cards : cards.filter(c => c.status.tab === name);
-  tab ??= ["active", "decide", "trouble", "done", "all"].find(name => of(name).length) || "all";
+  tab ??= ["active", "trouble", "decide", "done", "all"].find(name => of(name).length) || "all";
   const focused = document.activeElement?.id;
   $("tabs").replaceChildren(...TABS.map(([name, label]) => {
-    const button = el("button", { type: "button", id: `tab-${name}`,
-      className: of(name).length ? name : "", "aria-pressed": String(name === tab) }, `${label} ${of(name).length}`);
-    button.addEventListener("click", () => { tab = name; render(); });
+    const button = el("button", { type: "button", id: `tab-${name}`, "aria-pressed": String(name === tab),
+      className: ["done", "all"].includes(name) ? "lesser" : of(name).length ? name : "" },
+    el("b", {}, String(of(name).length)), el("span", {}, label));
+    button.addEventListener("click", () => { tab = name; shown = PAGE; keep(); render(); });
     return button;
   }));
-  $("cards").replaceChildren(...(of(tab).length ? of(tab).map(c => card(c, now))
+  const list = of(tab), more = list.length - shown;
+  $("cards").replaceChildren(...(list.length ? list.slice(0, shown).map(c => card(c, now))
     : [el("p", { className: "empty" }, EMPTY[tab])]));
+  if (more > 0) {
+    const button = el("button", { type: "button", id: "more" }, `${more}건 더 보기`);
+    button.addEventListener("click", () => { shown = Infinity; render(); });
+    $("cards").append(button);
+  }
   if (focused && document.activeElement?.id !== focused) $(focused)?.focus({ preventScroll: true });
 }
 
@@ -134,14 +200,17 @@ async function load(manual = false) {
   render();
 }
 
-$("refresh").addEventListener("click", () => load(true));
+$("refresh").addEventListener("click", () => { checkUpdate(); load(true); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(timer); nextAt = null; return; }
+  checkUpdate();
+  if (busy) return;
   // Returning to the app must not get around the pause that a limit asked for.
-  const last = feed.error ? null : feed.readAt;
-  if (!busy && last && Date.now() - last > 60e3) load(); else if (!busy) { plan(); render(); }
+  const now = feed.error ? UNREACHED.includes(feed.error.kind)
+    : feed.readAt && Date.now() - feed.readAt > 60e3;
+  if (now) load(); else { plan(); render(); }
 });
-window.addEventListener("online", () => { if (feed.error?.kind === "network") load(); });
+window.addEventListener("online", () => { if (UNREACHED.includes(feed.error?.kind)) load(); });
 setInterval(() => { if (!document.hidden && !busy) render(); }, 30e3);
 
 let prompt = null;
@@ -153,6 +222,29 @@ window.addEventListener("beforeinstallprompt", event => {
 $("install").addEventListener("click", () => { prompt?.prompt(); $("install").hidden = true; });
 window.addEventListener("appinstalled", () => { $("install").hidden = true; });
 
+// An installed app can stay open for days, so it asks for a new version by itself.
+const workers = navigator.serviceWorker;
+let registration = null;
+async function checkUpdate() {
+  if (!registration) return;
+  try {
+    await registration.update();
+    update.text = registration.installing || registration.waiting ? "새 버전을 받는 중" : "최신";
+  } catch { update.text = "확인하지 못함"; }
+  update.at = Date.now();
+  workers.controller?.postMessage("version");
+  facts();
+}
+workers?.addEventListener("message", event => {
+  const version = event.data?.version;
+  // Once per version, so a broken deployment cannot cause an endless reload.
+  if (!version || version === VERSION || history.state?.reloaded === version) return;
+  keep({ reloaded: version });
+  location.reload();
+});
+workers?.register("sw.js").then(r => { registration = r; return checkUpdate(); })
+  .catch(() => { update.text = "이 브라우저에서는 쓸 수 없음"; facts(); });
+setInterval(() => { if (!document.hidden) checkUpdate(); }, 10 * 60e3);
+
 $("demo").hidden = !isDemo;
-navigator.serviceWorker?.register("sw.js").catch(() => {}); // The page works without it.
 load();

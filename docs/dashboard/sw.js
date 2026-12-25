@@ -1,29 +1,42 @@
-// Lets the installed app open without a connection. Work status is never stored here:
-// requests to api.github.com are not handled, so old data cannot look current.
+// Opens the installed app without a connection and replaces old screens after a deployment.
+// Work status is never stored here: requests to api.github.com are not handled.
+// VERSION is written by scripts/dashboard_version.py. A new value is what makes browsers
+// install this file again, so a change without it would not reach installed apps.
+const VERSION = "20261225-682625a2";
 const PREFIX = "ab-dashboard-";
-const CACHE = `${PREFIX}v1`;
+const CACHE = PREFIX + VERSION;
 const SHELL = ["./", "style.css", "app.js", "model.js", "feed.js", "demo.js",
-  "manifest.webmanifest", "icons/icon-192.png"].map(p => new URL(p, self.location).href);
+  "icons/nexus.svg"].map(p => new URL(p, self.location).href);
 
-self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE)
-    .then(cache => cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" }))))
-    .then(() => self.skipWaiting()));
-});
+self.addEventListener("install", event => event.waitUntil((async () => {
+  const cache = await caches.open(CACHE);
+  await cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" })));
+  // A half-finished deployment must not be kept. The next update check tries again.
+  if (!(await (await cache.match(SHELL[0])).text()).includes(VERSION)) {
+    await caches.delete(CACHE);
+    throw new Error("the page and the service worker differ");
+  }
+  await self.skipWaiting();
+})()));
 
-self.addEventListener("activate", event => {
+self.addEventListener("activate", event => event.waitUntil((async () => {
   // Other pages may share this origin, so only this app's old caches are removed.
-  event.waitUntil(caches.keys()
-    .then(names => Promise.all(names.filter(n => n.startsWith(PREFIX) && n !== CACHE)
-      .map(n => caches.delete(n))))
-    .then(() => self.clients.claim()));
-});
+  const old = (await caches.keys()).filter(n => n.startsWith(PREFIX) && n !== CACHE);
+  await Promise.all(old.map(n => caches.delete(n)));
+  await self.clients.claim();
+  for (const page of await self.clients.matchAll({ type: "window" })) {
+    page.postMessage({ version: VERSION });
+    // Screens from #57 and #63 do not know that message. Waiting here would block their reload.
+    if (old.includes(`${PREFIX}v1`)) page.navigate(page.url).catch(() => {});
+  }
+})()));
 
+self.addEventListener("message", event => event.source?.postMessage({ version: VERSION }));
+
+// Every file comes from one version's cache, so a weak connection cannot mix two versions.
 self.addEventListener("fetch", event => {
   const url = event.request.url.split(/[?#]/)[0];
   if (event.request.method !== "GET" || !SHELL.includes(url)) return;
-  event.respondWith(fetch(event.request, { cache: "no-cache" }).then(async reply => {
-    if (reply.ok) await (await caches.open(CACHE)).put(url, reply.clone());
-    return reply;
-  }).catch(async () => (await caches.match(url)) || Response.error()));
+  event.respondWith(caches.open(CACHE).then(cache => cache.match(url))
+    .then(kept => kept || fetch(event.request)));
 });

@@ -8,8 +8,9 @@ import unittest
 
 ROOT = pathlib.Path(__file__).parents[1]
 APP = ROOT / "docs" / "dashboard"
-sys.path.insert(0, str(ROOT / "scripts" / "agent-run"))
+sys.path[:0] = [str(ROOT / "scripts" / "agent-run"), str(ROOT / "scripts")]
 import agent_run as ar  # noqa: E402
+import dashboard_version  # noqa: E402
 import work  # noqa: E402
 
 
@@ -26,6 +27,38 @@ class Dashboard(unittest.TestCase):
         done = subprocess.run(["node", "--test", "tests/dashboard.test.mjs"], cwd=ROOT,
                               capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_browser(self):
+        if subprocess.run(["node", "-e", "require('playwright')"], cwd=ROOT, capture_output=True).returncode:
+            self.skipTest("Playwright가 없습니다")
+        done = subprocess.run(["node", "tests/dashboard.browser.cjs"], cwd=ROOT,
+                              capture_output=True, text=True, timeout=240)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_version_follows_the_contents(self):
+        versions = dashboard_version.current()
+        self.assertEqual({v.split("-")[1] for v in versions}, {dashboard_version.digest()},
+                         "python3 scripts/dashboard_version.py 를 실행하세요")
+        self.assertEqual(len(versions), 1)
+
+    def test_colors_meet_wcag_aa(self):
+        css = (APP / "style.css").read_text()
+        color = dict(re.findall(r"--(\w+): (#[0-9a-f]{3,6})", css))
+
+        def light(value):
+            value = value[1:] if len(value) == 7 else "".join(c * 2 for c in value[1:])
+            parts = [int(value[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            parts = [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in parts]
+            return .2126 * parts[0] + .7152 * parts[1] + .0722 * parts[2] + .05
+
+        def contrast(a, b):
+            return max(light(a), light(b)) / min(light(a), light(b))
+        for back in ("bg", "card"):
+            for name in ("text", "soft", "go", "ok", "ask", "bad", "off"):
+                self.assertGreaterEqual(contrast(color[name], color[back]), 4.5, (name, back))
+            self.assertGreaterEqual(contrast(color["edge"], color[back]), 3, back)  # button outlines
+        self.assertNotIn("prefers-color-scheme", css)  # the user asked for a light screen
+        self.assertNotIn("opacity", css)  # fading old data would undo the contrast above
 
     def test_reads_what_agent_run_writes(self):
         out = []

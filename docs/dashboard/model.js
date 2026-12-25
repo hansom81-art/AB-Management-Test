@@ -123,6 +123,29 @@ function judge(issue, rec, pull, child, now) {
     : as("decide", "ask", "승인·조치 필요");
 }
 
+/** What the reader can do now, and which link (`to`) helps with it. */
+function nextOf(status, rec, pull, child, warned) {
+  const as = (text, to) => ({ text, to });
+  const running = ACTIVE.includes(rec?.state);
+  if (status.tab === "active") {
+    if (!running) return as("세션이 시작되기를 기다립니다.", "issue");
+    return warned ? as("세션을 열어 실제 진행을 확인하세요.", "session")
+      : as("Claude가 작업 중입니다. 지금 할 일은 없습니다.", "session");
+  }
+  if (status.tab === "decide") {
+    return pull?.state === "open" ? as("PR을 검토하고 병합 여부를 정하세요.", "pull")
+      : as("사유를 읽고 이슈에서 결정하세요.", "issue");
+  }
+  if (status.tab === "trouble") {
+    if (running) return as("세션이 살아 있는지 확인하세요.", "session");
+    if (rec.state === "queued") return as("이슈에서 지시와 시작 기록을 확인하세요.", "issue");
+    return rec.state === "failed" ? as("사유를 확인하고 다시 시도할지 정하세요.", "issue")
+      : as("PR을 열어 상태를 확인하세요.", "pull");
+  }
+  if (status.tab === "done") return as(null, rec.evidence ? "evidence" : "pull");
+  return child ? as(`후속 #${child}에서 이어집니다.`, "child") : as(null, "issue");
+}
+
 /** Six stages. "done" needs evidence; "none" means the work ended without recording it. */
 function stagesOf(rec, pull) {
   const ended = ["succeeded", "failed"].includes(rec?.state);
@@ -172,7 +195,7 @@ export function build(rawIssues, comments, now) {
       records.get(i.number) || [])?.attempt).at(-1)?.number;
     const status = judge(issue, rec, pull, child, now);
     const hidden = !["시험", "개발"].includes(issue.scope);
-    const last = rec?.history.at(-1);
+    const last = rec?.history.at(-1), warnings = warningsOf(rec, status, now);
     return {
       number: issue.number, url: `${WEB}/issues/${issue.number}`, work: `W-${root(issue.number)}`,
       parent: issue.parent, from: issue.from, status,
@@ -182,7 +205,9 @@ export function build(rawIssues, comments, now) {
       record: rec?.url ?? null, beat: rec?.attempt ? rec.beat : null,
       lastStep: last ? { at: last.at, ...describe(last.event, hidden) } : null,
       steps: (rec?.history || []).map(h => ({ at: h.at, ...describe(h.event, hidden) })),
-      stages: stagesOf(rec, pull), warnings: warningsOf(rec, status, now),
+      stages: stagesOf(rec, pull), warnings,
+      next: nextOf(status, rec, pull, child, warnings.length > 0),
+      child: child ? { number: child, url: `${WEB}/issues/${child}` } : null,
       pull: pull ? { number: pull.number, state: pull.state, url: `${WEB}/pull/${pull.number}` }
         : rec?.pr ? { number: rec.pr, state: "unknown", url: `${WEB}/pull/${rec.pr}` } : null,
       evidence: rec?.evidence ? { url: rec.evidence, tested: rec.verified } : null,
@@ -197,8 +222,10 @@ export function build(rawIssues, comments, now) {
 
 function describe(event, hidden) {
   if (KOREAN[event]) return { text: KOREAN[event], failed: event === "failed" };
-  const code = /: 종료 코드 (\d+)/.exec(event);
-  return { text: hidden ? "단계 기록" : event, failed: Boolean(code && code[1] !== "0") };
+  // agent_run.py writes "이름: 종료 코드 0, 4초, 1회차".
+  const code = /^(.*): 종료 코드 (\d+), /s.exec(event), failed = Boolean(code && code[2] !== "0");
+  const words = code ? `${code[1]} · ${failed ? `실패 (종료 코드 ${code[2]})` : "성공"}` : event;
+  return { text: hidden ? "단계 기록" : words, failed };
 }
 
 export function ago(at, now) {
