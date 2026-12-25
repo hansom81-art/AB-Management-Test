@@ -67,12 +67,13 @@ OpenAI 안내에 따르면 승인이 필요한 동작은 예약 작업을 멈추
 
 | 구분 | 위치 |
 |---|---|
-| 공통 운영 명세 | 이 문서 |
-| Claude가 불러 쓰는 스킬 | `.claude/skills/gpt-loop/` |
+| 공통 운영 명세 | [collaboration.md](collaboration.md) |
+| 질문·답변 규약 | 이 문서 |
+| Claude가 불러 쓰는 스킬 | `.claude/skills/proactive-collaboration/` |
 | 실행 시스템 | `scripts/agent-run/ask.py`, `.github/workflows/agent-run-watch.yml` |
 | GPT 쪽 지침 | 위의 예약 작업 지시문 |
 
-Superpowers는 개발 방법을, `gpt-loop`는 막혔을 때 누구에게 넘길지를 정하므로 역할이 겹치지 않는다. Superpowers가 사용자에게 묻도록 하는 단계에서는 저장소 규칙이 우선한다. 이 저장소에는 `CLAUDE.md`와 `AGENTS.md`가 없고 `.claude/rules/`가 그 역할을 한다.
+기존 지침과의 관계는 [collaboration.md](collaboration.md#기존-지침과의-관계)에 있다.
 
 ## 되돌리기
 

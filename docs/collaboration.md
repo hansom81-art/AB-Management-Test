@@ -24,7 +24,7 @@
 
 | 내용 | 위치 |
 |---|---|
-| Claude의 상시 규칙 (세션마다 자동으로 읽음) | `.claude/rules/collaboration.md` |
+| Claude의 상시 규칙 (세션마다 자동으로 읽음) | `.claude/rules/problem-solving.md` 0절 |
 | Claude의 절차와 명령 | `.claude/skills/proactive-collaboration/` |
 | 질문·답변 형식, GPT 예약 작업 지시문, 자동 재개, 지연 시간 | [gpt-mailbox.md](gpt-mailbox.md) |
 | 지시 등록과 결과 대조 순서 | [work-id.md](work-id.md) |
