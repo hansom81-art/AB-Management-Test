@@ -18,10 +18,12 @@ test("each state lands in the right tab", () => {
   const seen = Object.fromEntries(view().cards.map(c => [c.number, `${c.status.tab}: ${c.status.label}`]));
   assert.deepEqual(seen, {
     901: "active: 수신 대기", 903: "past: 후속 #904에서 계속", 904: "active: 실행 중",
-    905: "active: 수신함", 906: "trouble: 중단된 것으로 보임", 907: "decide: 승인·조치 필요",
-    908: "decide: 병합 승인 필요", 910: "done: PR 병합됨 (완료 기록은 없음)",
+    905: "active: 수신함", 906: "trouble: 중단된 것으로 보임", 907: "decide: 내 조치 필요 · 권한",
+    908: "decide: 내 조치 필요 · 병합 결정", 910: "done: PR 병합됨 (완료 기록은 없음)",
     912: "done: 완료 · 병합됨", 914: "done: 완료 · 결과 댓글", 915: "past: 중복 지시",
-    916: "trouble: 실패", 917: "decide: 승인·조치 필요", 918: "decide: 승인·조치 필요",
+    916: "trouble: 미해결 · 실패", 917: "trouble: 미해결 · 멈춘 이유가 분류되지 않음",
+    918: "trouble: 미해결 · 멈춘 이유가 분류되지 않음", 919: "active: AI 해결 중 · GPT 답변 대기",
+    920: "active: AI 해결 중 · 작업 재개 대기", 921: "trouble: 미해결 · GPT 답변 없음",
   });
 });
 
@@ -64,11 +66,11 @@ test("an open PR still needs approval even when a later issue exists", () => {
     const body = d.comments.find(x => x.body.includes('"AB-903"'));
     body.body = body.body.replace('"reason"', '"pr": 909, "reason"');
   });
-  assert.equal(c.status.label, "병합 승인 필요");
+  assert.equal(c.status.label, "내 조치 필요 · 병합 결정");
 });
 
 test("untrusted input", () => {
-  assert.equal(card(907).status.label, "승인·조치 필요"); // someone else's forged success
+  assert.equal(card(907).status.label, "내 조치 필요 · 권한"); // someone else's forged success
   assert.equal(view().broken, 1);
   assert.equal(card(917).session, null);
   assert.equal(card(917).evidence, null);
@@ -157,15 +159,41 @@ test("a request without an HTTP reply is traced to its cause", async () => {
 test("every card says what to do next and links to something that exists", () => {
   const next = Object.fromEntries(view().cards.map(c => [c.number, `${c.next.to}: ${c.next.text ?? ""}`]));
   assert.match(next[901], /^issue: 세션이 시작되기를/);
-  assert.match(next[904], /^session: .*지금 할 일은 없습니다/);
-  assert.match(next[905], /^session: 세션을 열어/); // heartbeat only: not reported as working
-  assert.match(next[906], /^session: 세션이 살아/);
-  assert.match(next[907], /^issue: 사유를/);
+  assert.match(next[904], /^issue: .*할 일은 없습니다/);
+  assert.match(next[905], /^issue: .*할 일은 없습니다/); // heartbeat only: not reported as working
+  assert.match(next[906], /^issue: .*GPT에게 넘깁니다/);
+  assert.match(next[907], /^issue: 저장소 설정에서 합성 스위치/);
   assert.match(next[908], /^pull: PR을 검토/);
   assert.equal(next[912], "evidence: ");
   assert.equal(next[910], "pull: ");
-  assert.match(next[916], /^issue: 사유를 확인하고 다시/);
+  assert.match(next[916], /^issue: GPT 대화창에서/);
   assert.equal(next[903], "child: 후속 #904에서 이어집니다.");
+});
+
+test("a question to GPT is not a job for the user, and waiting never looks like progress", () => {
+  const c = card(919); // the case of #87
+  assert.match(c.next.text, /할 일은 없습니다/);
+  assert.equal(c.next.to, "question");
+  const edit = (number, change) => card(number, d => {
+    const note = d.comments.find(x => x.body.includes(`"id":"Q-${number}-1"`));
+    const [head, tail] = note.body.split("gpt-ask:v1 ");
+    note.body = `${head}gpt-ask:v1 ${JSON.stringify({ ...JSON.parse(tail.replace(" -->", "")), ...change })} -->`;
+  }).status.label;
+  const at = min => new Date(NOW - min * 60e3).toISOString();
+  assert.equal(edit(919, { due_at: at(1) }), "미해결 · GPT 답변 없음"); // before the watcher notices
+  assert.equal(edit(919, { due_at: at(1), fallback: "대안" }), "AI 해결 중 · 작업 재개 대기");
+  assert.equal(edit(920, { answered_at: at(50) }), "미해결 · 작업이 재개되지 않음");
+  assert.equal(edit(920, { state: "stopped", taken: undefined }), "미해결 · 멈춘 이유가 분류되지 않음");
+});
+
+test("only the named kinds are shown as the user's job, and nothing sends them to Claude", () => {
+  const { cards } = view();
+  for (const c of cards) {
+    assert.ok(!/세션을 열|claude\.ai/i.test(c.next.text || ""), c.next.text);
+    assert.notEqual(c.next.to, "session");
+  }
+  const odd = card(907, d => { for (const c of d.comments) c.body = c.body.replace("권한", "아무거나"); });
+  assert.equal(odd.status.tab, "trouble");
 });
 
 test("a limit waits for the reset and keeps the previous data", async () => {

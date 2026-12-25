@@ -65,7 +65,7 @@ async function main() {
       }
       assert.equal(await page.locator(".card").count(), 10);
       await page.click("#more");
-      assert.equal(await page.locator(".card").count(), 14);
+      assert.equal(await page.locator(".card").count(), 17);
       assert.deepEqual(problems, [], name);
       await context.close();
     }
@@ -131,7 +131,10 @@ async function main() {
       if (shots) await live.screenshot({ path: `${shots}/error-${name}.png` });
       assert.equal(await live.isDisabled("#refresh"), name === "limit");
       mode = "ok";
-      await live.clock.runFor(name === "limit" ? 1900e3 : 310e3);
+      // Nothing is asked before a limit ends. After that, small steps with real pauses:
+      // one long jump would pass the app's own 20-second limit in the middle of a reply.
+      if (name === "limit") await live.clock.runFor(1790e3);
+      for (let n = 0; n < 31; n++) { await live.clock.runFor(10e3); await live.waitForTimeout(50); }
       await live.waitForSelector("#problem", { state: "hidden" });
     }
 

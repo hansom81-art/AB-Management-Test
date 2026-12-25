@@ -42,6 +42,7 @@ FIRE_HOST = "https://api.anthropic.com/v1/claude_code/routines/"
 STALE_LIMIT = 60 * 60       # no heartbeat
 TOTAL_LIMIT = 3 * 60 * 60   # one attempt
 HEARTBEAT = 2 * 60
+NEEDS = ("로그인", "권한", "비용", "결정")  # the only reasons to ask the user
 
 
 class RunError(Exception):
@@ -112,6 +113,8 @@ def render(rec):
             ("이전 작업", f"#{rec['parent']}" if rec.get("parent") else None),
             ("실행 ID", rec.get("run_id")), ("트리거", rec.get("trigger")),
             ("마지막 heartbeat", rec.get("heartbeat_at")), ("사유", rec.get("reason")),
+            ("기다리는 질문", rec.get("waits")), ("사용자 조치", rec.get("needs") and
+                                         f"{rec['needs']}: {rec.get('action')}"),
             ("결과 PR", f"#{rec['pr']}" if rec.get("pr") else None),
             ("검증 방식", rec.get("evidence_kind")), ("증거", rec.get("evidence_url"))]
     lines = [f"### 작업 {rec['task_id']}", "", "| 항목 | 값 |", "|---|---|"]
@@ -345,7 +348,29 @@ def comment_evidence(ledger, rec, comment_id):
     return {"evidence_kind": "결과 댓글 (자동 테스트 없음)", "evidence_url": note["html_url"]}
 
 
-def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=None):
+def check_block(ledger, question, needs, action):
+    """A blocked task waits either for GPT or for one named action of the user."""
+    from ask import OPEN, Mailbox  # ask.py builds on this module
+    if bool(question) == bool(needs):
+        raise RunError("blocked에는 --question Q-번호(GPT 답변 대기) 또는 "
+                       "--needs 종류와 --action(사용자 조치) 중 하나가 필요합니다. "
+                       "일반 장애는 먼저 ask.py ask로 GPT에게 묻습니다")
+    box = Mailbox(ledger.gh, ledger.issue)
+    if question:
+        if box.get(question)["state"] not in OPEN:
+            raise RunError(f"{question}의 답변 대기가 이미 끝났습니다. ask.py wait로 읽고 진행하세요")
+        return {"waits": question, "needs": None, "action": None}
+    if not (action or "").strip():
+        raise RunError("--needs에는 사용자가 할 일 한 가지를 적은 --action이 필요합니다")
+    # #87 asked the user for a fact that GPT could already confirm.
+    if needs in ("비용", "결정") and all(q["state"] in OPEN for q in box.questions()):
+        raise RunError("비용과 결정은 사용자에게 묻기 전에 GPT가 근거를 가졌는지 먼저 확인합니다. "
+                       "ask.py ask를 실행하고 답변이나 기한을 기다리세요")
+    return {"needs": needs, "action": " ".join(action.split()), "waits": None}
+
+
+def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=None,
+           question=None, needs=None, action=None):
     with ledger.locked():
         rec = ledger.mine(run_id)
         extra = {k: v for k, v in (("reason", reason), ("pr", pr)) if v}
@@ -360,6 +385,10 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
             extra.setdefault("reason", None)  # Drops the reason of an earlier block.
         elif not reason:
             raise RunError(f"{state}에는 --reason이 필요합니다")
+        if state == "blocked":
+            extra.update(check_block(ledger, question, needs, action))
+        elif rec.get("waits") or rec.get("needs"):
+            extra.update(waits=None, needs=None, action=None)
         return ledger.move(rec, state, **extra)
 
 
@@ -469,9 +498,9 @@ def sweep(gh, only=None, limit=START_LIMIT, start=None):
                 continue
             ledger.move(rec, "failed", reason=why)
             gh.call(f"issues/{issue['number']}/comments", "POST", {
-                "body": f"@{gh.owner} 작업 AB-{issue['number']} 실패: {why}. "
-                        "https://claude.ai/code/routines 에서 실행 기록을 확인하세요. "
-                        "해결과 재시도 방법: docs/agent-run.md의 '세션이 시작되지 않을 때'"})
+                "body": f"작업 AB-{issue['number']} 실패: {why}. GPT에게 원인 확인을 넘깁니다. "
+                        "사용자가 할 일은 없습니다. "
+                        "재시도 방법: docs/agent-run.md의 '세션이 시작되지 않을 때'"})
             problems.append((issue["number"], why))
     return problems
 
@@ -507,6 +536,9 @@ def main(argv=None):
             cmd.add_argument("--reason")
             cmd.add_argument("--pr", type=int)
             cmd.add_argument("--evidence-run", type=int)
+            cmd.add_argument("--question", help="blocked: 답변을 기다리는 질문 Q-번호")
+            cmd.add_argument("--needs", choices=NEEDS, help="blocked: 사용자만 할 수 있는 일의 종류")
+            cmd.add_argument("--action", help="blocked: 사용자가 할 일 한 가지")
             cmd.add_argument("--result-comment", type=int, help="PR이 없는 작업의 결과 댓글 ID")
     sub.add_parser("sweep")
     args = top.parse_args(argv)
@@ -552,7 +584,8 @@ def main(argv=None):
                                    lambda: start_beater(args.repo, args.issue))
             else:
                 result = finish(ledger, run_id, args.state, args.reason, args.pr,
-                                args.evidence_run, args.result_comment)
+                                args.evidence_run, args.result_comment,
+                                args.question, args.needs, args.action)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except RunError as err:
@@ -561,4 +594,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.modules["agent_run"] = sys.modules["__main__"]  # one RunError class for ask.py too
     sys.exit(main())

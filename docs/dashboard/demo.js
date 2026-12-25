@@ -41,7 +41,8 @@ export function demo(now) {
   record(906, "running", [[99, "accepted"], [98, "running"]], 95);
   issue(907, "사용자 승인이 필요함", 60);
   record(907, "blocked", [[59, "accepted"], [50, "blocked"]], 50,
-    { reason: "설정 변경에 사용자 승인이 필요함" });
+    { reason: "설정 변경에 사용자 승인이 필요함",
+      needs: "권한", action: "저장소 설정에서 합성 스위치를 켜세요." });
   issue(908, "검증을 통과하고 병합을 기다림", 70);
   pull(909, "합성 PR (#908)", 60, "open", false);
   record(908, "succeeded", [[69, "accepted"], [65, "running"], [64, PASS], [55, "succeeded"]], 55,
@@ -70,6 +71,21 @@ export function demo(now) {
   issue(918, "표시하면 안 되는 제목", 350, "구분: 병원");
   record(918, "blocked", [[349, "accepted"], [348, "비공개 단계"], [347, "blocked"]], 347,
     { reason: "비공개 사유" });
+  // Questions to GPT. #919 repeats the case of #87: a fact, so not a job for the user.
+  const ask = (number, state, asked, due, extra = {}) => post(number, `표\n<!-- gpt-ask:v1 ${
+    JSON.stringify({ id: `Q-${number}-1`, issue: number, state, question: "합성 키가 무료 등급입니까?",
+      created_at: iso(asked), due_at: iso(due), ...extra })} -->`);
+  const stop = (number, title) => {
+    issue(number, title, 90);
+    record(number, "blocked", [[89, "accepted"], [80, "blocked"]], 80, { waits: `Q-${number}-1`,
+      reason: "무료 등급 확인 필요" });
+  };
+  stop(919, "무료 등급인지 GPT에게 물음");
+  ask(919, "open", 81, -60);
+  stop(920, "GPT가 답해 새 세션을 기다림");
+  ask(920, "answered", 81, -60, { answered_at: iso(2), taken: "새 세션 대기" });
+  stop(921, "GPT가 기한 안에 답하지 않음");
+  ask(921, "expired", 81, 5);
   // Ignored: another account's forgery. Counted: a trusted but unreadable record.
   post(907, `<!-- agent-run:v1 ${JSON.stringify({ state: "succeeded", attempt: 9, history: [],
     created_at: iso(1), heartbeat_at: iso(1) })} -->`, { login: "someone-else" });

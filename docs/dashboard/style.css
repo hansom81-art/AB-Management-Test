@@ -66,6 +66,7 @@ summary::after { content: "+"; margin-left: auto; font-size: 1.25rem; }
 .card details { margin-bottom: -10px; border-top: 1px solid var(--line); }
 .card details[open] { margin-bottom: 0; }
 details > * + * { margin-top: 10px; }
+details dd a { display: inline-flex; align-items: center; min-height: 44px; }
 .stages, .steps { padding-left: 20px; font-size: .9375rem; }
 .stages .todo, .stages .none { color: var(--soft); }
 .stages .done { list-style: "✓ "; }
