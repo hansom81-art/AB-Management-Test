@@ -137,8 +137,8 @@ class Mailbox:
         made = self.gh.call(f"issues/{self.issue}/comments", "POST", {"body": render(q)})
         return {**q, "comment_id": made["id"]}
 
-    def get(self, name):
-        for q in self.questions():
+    def get(self, name, comments=None):
+        for q in self.questions(comments):
             if q["id"] == name:
                 return q
         raise RunError(f"{name} 질문이 이 이슈에 없습니다")
@@ -180,14 +180,18 @@ def answer(gh, q):
 
 
 def wait(box, name, run_id, seconds, every=30):
-    """Polls until the question is settled. Returns it still open when time is up."""
+    """Polls until the question is settled or GPT writes an order without a question number (#141).
+    Returns it still open when time is up."""
     ends = time.monotonic() + seconds
     while True:
-        q = box.get(name)
+        comments = box.comments()
+        q = box.get(name, comments)
+        found = sorted(orders(comments, box.gh.owner))
+        more = {"orders": found} if found else {}
         if q["state"] not in OPEN:
-            return answer(box.gh, box.take(q, run_id))
-        if time.monotonic() >= ends:
-            return q
+            return {**answer(box.gh, box.take(q, run_id)), **more}
+        if found or time.monotonic() >= ends:
+            return {**q, **more}
         time.sleep(min(every, max(0, ends - time.monotonic())))
 
 
