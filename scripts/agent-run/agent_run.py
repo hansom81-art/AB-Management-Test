@@ -119,8 +119,9 @@ def render(rec):
             ("이전 작업", f"#{rec['parent']}" if rec.get("parent") else None),
             ("실행 ID", rec.get("run_id")), ("트리거", rec.get("trigger")),
             ("마지막 heartbeat", rec.get("heartbeat_at")), ("사유", rec.get("reason")),
-            ("기다리는 질문", rec.get("waits")), ("사용자 조치", rec.get("needs") and
-                                         f"{rec['needs']}: {rec.get('action')}"),
+            ("기다리는 질문", rec.get("waits")),
+            ("GPT가 먼저 답할 질문", ", ".join(f"{q} (#{q.split('-')[1]})" for q in rec.get("asks", [])) or None),
+            ("사용자 조치", rec.get("needs") and f"{rec['needs']}: {rec.get('action')}"),
             ("결과 PR", f"#{rec['pr']}" if rec.get("pr") else None),
             ("검증 방식", rec.get("evidence_kind")), ("증거", rec.get("evidence_url"))]
     lines = [f"### 작업 {rec['task_id']}", "", "| 항목 | 값 |", "|---|---|"]
@@ -237,6 +238,15 @@ def check_target(issue, repo, env):
         raise RunError(f"이 세션을 시작한 이슈가 아닙니다: {repo}#{issue}")
 
 
+def waiting_questions(ledger):
+    import ask  # ask.py builds on this module
+    try:
+        return ask.open_elsewhere(ledger.gh, ledger.issue)
+    except (RunError, subprocess.SubprocessError) as err:  # a reminder must not stop the work
+        print(f"답을 기다리는 질문을 읽지 못함: {err}", file=sys.stderr)
+        return []
+
+
 def claim(ledger, run_id, trigger):
     issue = ledger.gh.call(f"issues/{ledger.issue}")
     if (issue["user"]["login"] != ledger.gh.owner or issue["state"] != "open"
@@ -261,9 +271,10 @@ def claim(ledger, run_id, trigger):
             raise RunError(f"다른 세션이 실행 중입니다: {rec['run_id']}")
     if len(past) >= MAX_ATTEMPTS:
         raise RunError(f"최대 시도 횟수 {MAX_ATTEMPTS}회를 모두 사용했습니다")
+    asks = waiting_questions(ledger)
     mine = ledger.create("accepted", run_id=run_id, trigger=trigger,
                          attempt=len(past) + 1, **({"parent": parent} if parent else {}),
-                         **({"late": late} if late else {}))
+                         **({"late": late} if late else {}), **({"asks": asks} if asks else {}))
     # Two sessions may have posted at once: the lowest comment ID wins.
     rivals = [r for r in ledger.attempts() if r["state"] in ACTIVE]
     if rivals and rivals[0]["comment_id"] != mine["comment_id"]:
