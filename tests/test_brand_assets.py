@@ -42,7 +42,7 @@ class BrandAssets(unittest.TestCase):
         before = dashboard_version.current(self.app)
         for name in ("test-1", "test-2"):  # the second run replaces the first
             result = brand_assets.apply(self.source, BOX, name, self.app)
-            self.assertEqual(result["symbol"], [300, 200])
+            self.assertEqual(result["artwork"], [300, 200])
             files = {p.name for p in (self.app / "icons").iterdir()}
             self.assertEqual(files, {f"{name}-{k}.png" for k in
                                      ("48", "192", "512", "maskable-192", "maskable-512")})
@@ -64,6 +64,27 @@ class BrandAssets(unittest.TestCase):
             self.assertEqual(image.getpixel((256, 256)), BLUE)
             self.assertEqual(image.getpixel((0, 0)), (255, 255, 255))
         self.assertLessEqual((width ** 2 + height ** 2) ** .5, 512 * brand_assets.SAFE + 2)
+
+    def test_a_word_mark_survives_a_round_cut_and_is_left_out_of_the_small_icon(self):
+        image = Image.new("RGB", (900, 900), "white")
+        draw = ImageDraw.Draw(image)
+        draw.polygon(((450, 100), (650, 350), (450, 600), (250, 350)), fill=BLUE)
+        draw.rectangle((150, 640, 749, 759), fill="black")
+        image.save(self.source)
+        brand_assets.apply(self.source, (50, 50, 850, 850), "test-1", self.app, small=(200, 50, 700, 620))
+        for key, share in (("192", 1), ("512", 1), ("maskable-192", .8), ("maskable-512", .8)):
+            image, (width, height) = self.painted(f"test-1-{key}.png")
+            size = image.width
+            self.assertAlmostEqual(width / height, 600 / 660, delta=.03)
+            self.assertGreater(width, size * .5)
+            data = image.load()
+            for y in range(size):
+                for x in range(size):
+                    if min(data[x, y]) < 240:
+                        self.assertLessEqual(((x + .5 - size / 2) ** 2 + (y + .5 - size / 2) ** 2) ** .5,
+                                             size * share / 2 + 1.5, key)
+        image, _ = self.painted("test-1-48.png")
+        self.assertFalse([c for _, c in image.getcolors(9999) if max(c) < 40], "too small to read there")
 
     def test_refuses_without_changing_anything(self):
         version = dashboard_version.digest(self.app)

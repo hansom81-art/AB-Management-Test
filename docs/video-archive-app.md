@@ -36,7 +36,13 @@
 
 ## 화면
 
-홈, 보관함(검색), 등록, 상세 화면이 있다.
+홈, 보관함(검색), 등록, 상세 화면이 있다. 모양은 [공통 앱 디자인](app-design.md)을 따르고 강조색만 앱 아이콘의 자주색을 쓴다(#148). 화면의 기능, 자료, 보안 설정은 바꾸지 않았다.
+
+| 휴대폰 344px (이전 / 이후 / 어둡게) | PC 1280px (이전 / 이후) |
+|---|---|
+| ![휴대폰](screens/archive-148-phone.png) | ![PC](screens/archive-148-pc.png) |
+
+합성 예시를 넣고 Chromium에서 찍었다. [상세 화면](screens/archive-148-video.png)
 
 - 앱 ID, 아이콘, 범위, 캐시 이름이 NEXUS, LOGOS와 다르다.
 - **기록은 브라우저에 저장하지 않는다.** 빈 화면 파일만 보관하므로 연결이 없으면 화면만 열리고 기록은 보이지 않는다.
@@ -51,7 +57,7 @@
 
 화면은 `prototypes/video-knowledge-archive/web`에서 고치고 `python3 scripts/archive_demo.py`를 실행한다. 어긋나면 테스트가 실패한다.
 
-휴대폰에서 확인할 것: Chrome에서 주소를 열고 `홈 화면에 설치`를 누른 뒤 아이콘과 주소창 없는 실행, 접고 편 화면을 본다.
+휴대폰에서 확인할 것: Chrome에서 주소를 열고 오른쪽 위의 `설치`를 누른 뒤 아이콘과 주소창 없는 실행, 접고 편 화면을 본다.
 
 ## 실제 통합 시험 (2026-12-25)
 
@@ -174,7 +180,7 @@ Firebase 무료 요금제에는 예약 실행이 없다. 1단계는 앱을 열 �
 
 ## 테스트
 
-`python3 -m unittest tests.test_video_archive tests.test_archive_demo tests.test_issue_review`. 폭 280, 344, 690, 1280px와 어두운 화면을 Chromium으로 확인한다. GitHub Actions에는 Playwright가 없어 브라우저 검사를 건너뛴다.
+`python3 -m unittest tests.test_video_archive tests.test_archive_demo tests.test_issue_review`. 폭 280, 344, 430, 690, 960, 1280px, 어두운 화면, 글자 200%, 키보드 이동을 Chromium으로 확인한다. GitHub Actions에는 Playwright가 없어 브라우저 검사를 건너뛴다.
 
 ## 참고
 

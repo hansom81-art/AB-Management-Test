@@ -110,6 +110,9 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(f"{width}x{height}", icon["sizes"])
             kinds.add((icon["sizes"], icon["purpose"]))
         self.assertEqual(kinds, {(s, p) for s in ("192x192", "512x512") for p in ("any", "maskable")})
+        # A home screen shortcut that ignores the manifest must not enlarge the 48px browser tab icon (#145).
+        touch = re.search(r'<link rel="apple-touch-icon" href="([^"]+)">', (APP / "index.html").read_text())[1]
+        self.assertIn(touch, [i["src"] for i in manifest["icons"] if i["sizes"] == "192x192"])
         page = (APP / "index.html").read_text()
         self.assertIn("<h1>NEXUS</h1>", page)
         self.assertFalse(re.findall(r'(?:src|href)="(?:/|http)', page))

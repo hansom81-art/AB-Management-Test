@@ -9,9 +9,9 @@
   "background_color": "#fefefe",
   "theme_color": "#f5f5f7",
   "icons": [
-    { "src": "icons/nexus-3-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/nexus-3-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/nexus-3-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
-    { "src": "icons/nexus-3-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/nexus-4-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/nexus-4-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/nexus-4-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/nexus-4-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

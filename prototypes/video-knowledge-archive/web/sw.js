@@ -2,7 +2,7 @@
 // Records come from api/, which this never touches or stores.
 const PREFIX = "video-archive-app-";
 const CACHE = `${PREFIX}v1`;
-const SHELL = ["./", "style.css", "app.js", "api.js", "manifest.webmanifest", "icons/icon-192.png"]
+const SHELL = ["./", "base.css", "style.css", "app.js", "api.js", "manifest.webmanifest", "icons/icon-192.png"]
   .map(p => new URL(p, self.location).href);
 
 // An access gateway answers an expired login with a redirect to its own page. That must not be kept.

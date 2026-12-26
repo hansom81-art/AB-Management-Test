@@ -35,7 +35,9 @@ function el(tag, props = {}, ...children) {
 }
 const button = (text, onclick, className = "") => el("button", { type: "button", className, onclick }, text);
 const link = (href, text, className = "") => el("a", { href, className, target: "_blank", rel: "noopener noreferrer" }, text);
-const badge = (text, className = "") => el("span", { className: `badge ${className}` }, text);
+// The shared look knows four kinds of state (docs/app-design.md).
+const LOOK = { approved: "ok", rejected: "bad", pending: "ask", waiting: "ask", held: "ask" };
+const badge = (text, state = "") => el("span", { className: `badge ${LOOK[state] || state}` }, text);
 const field = (name, input) => el("label", {}, name, input);
 const when = value => {
   const at = new Date(value);
@@ -143,6 +145,7 @@ async function homePage() {
   const check = got.videos.filter(v => v.job === "failed" || ["pending", "held"].includes(v.state) || v.newer === "pending");
   const liked = got.videos.filter(v => v.interest).sort((a, b) => b.interest - a.interest);
   return [
+    el("h2", { className: "title" }, "모아 둔 영상을 찾아보세요."),
     el("form", { className: "find", role: "search", onsubmit: e => { e.preventDefault(); open({ q: words.value }); } },
       field("보관함에서 찾기", words), el("button", { className: "main" }, "찾기")),
     got.total ? null : el("div", { className: "panel" }, el("p", {}, "아직 영상이 없습니다."), el("a", { href: "#add", className: "jump" }, "첫 영상 등록하기")),
@@ -167,7 +170,8 @@ async function addPage() {
   };
   showMode(first.provider);
   return [
-    el("form", { className: "panel", onsubmit: act(() => add(url.value, minutes.value)) }, el("h2", {}, "영상 등록"),
+    el("h2", { className: "title" }, "영상 등록"),
+    el("form", { className: "panel", onsubmit: act(() => add(url.value, minutes.value)) },
       el("div", { className: "add" }, field("영상 주소", url), field("길이(분)", minutes), el("button", { className: "main" }, "분석하기")),
       first.examples.length ? el("div", { className: "row" }, el("span", { className: "soft" }, "예시로 해 보기:"),
         first.examples.map((x, i) => button(`예시 ${i + 1}`, act(() => add(x))))) : null),
@@ -186,6 +190,7 @@ async function libraryPage() {
     words.timer = setTimeout(list, 200);
   } });
   return [
+    el("h2", { className: "title" }, "보관함"),
     el("section", { className: "fields" }, field("찾기", words), pick("분류", "category", first.categories.map(c => [c, c])),
       pick("태그", "tag", first.tags.map(t => [t, t])), pick("상태", "state", Object.entries(STATE))),
     el("p", { id: "count", className: "soft", role: "status" }), el("div", { id: "items", className: "items" }),
@@ -216,9 +221,9 @@ function findings(v, a) {
   const missing = a.missing === null ? "영상 길이를 몰라 끝까지 분석했는지 확인할 수 없습니다."
     : a.missing.length ? `분석하지 못한 구간: ${a.missing.map(([s, e]) => `${clock(s)}~${clock(e)}`).join(", ")}` : null;
   return [
-    a.health ? el("p", { className: "warn" }, "건강 관련 내용은 출연자의 주장이며 의료 조언이 아닙니다. 치료나 약은 의료진과 상의하세요.") : null,
-    missing ? el("p", { className: "warn" }, missing) : null,
-    a.frames && a.audio ? null : el("p", { className: "warn" }, `${[a.frames ? "" : "화면", a.audio ? "" : "음성"].filter(Boolean).join("과 ")}을 분석하지 않은 결과입니다.`),
+    a.health ? el("p", { className: "notice" }, "건강 관련 내용은 출연자의 주장이며 의료 조언이 아닙니다. 치료나 약은 의료진과 상의하세요.") : null,
+    missing ? el("p", { className: "notice" }, missing) : null,
+    a.frames && a.audio ? null : el("p", { className: "notice" }, `${[a.frames ? "" : "화면", a.audio ? "" : "음성"].filter(Boolean).join("과 ")}을 분석하지 않은 결과입니다.`),
     part("요약", a.summary.map(s => el("p", {}, a.summary.length > 1 ? el("span", { className: "soft" }, `${clock(s.start)}부터 · `) : null, s.text))),
     a.topics.length ? part("주제별 정리", a.topics.map(t => el("div", {}, el("strong", {}, t.title), el("ul", {}, t.points.map(p => el("li", {}, p)))))) : null,
     a.moments.length ? part("시간대별 핵심", el("ul", { className: "moments" }, a.moments.map(m => el("li", {}, jump(m), el("span", {}, m.text))))) : null,
@@ -311,7 +316,7 @@ async function videoPage(id) {
         location.hash = (await api(`videos/${v.id}/url`, "POST", { url: url.value })).id;
       }) }, el("p", {}, "원본 영상 주소가 없어 검수 대기로 보관합니다. 주소를 넣으면 등록할 수 있습니다."), field("원본 영상 주소", url), el("button", { className: "main" }, "주소 넣기")),
       busy ? el("p", { role: "status" }, "분석하고 있습니다. 긴 영상은 몇 분 걸립니다.") : null,
-      v.error ? el("p", { className: "warn" }, WHY[v.error] || WHY.internal,
+      v.error ? el("p", { className: "notice" }, WHY[v.error] || WHY.internal,
         v.tries ? el("span", { className: "soft" }, ` 연속 ${v.tries}번 실패, 마지막 시도 ${when(v.tried_at)}`) : null) : null,
       readOnly ? null : liking(v),
       v.note ? el("p", { className: "panel" }, `내 메모: ${v.note}`) : null),
@@ -336,7 +341,7 @@ async function draw() {
     nodes = id === "library" ? await libraryPage() : id === "add" && !readOnly ? await addPage()
       : /^[\w-]+$/.test(id) ? await videoPage(id) : await homePage();
   } catch (error) {
-    nodes = [el("p", { className: "warn" }, error.message), button("다시 시도", draw)];
+    nodes = [el("p", { className: "notice" }, error.message), button("다시 시도", draw)];
   }
   if (mine !== turn) return;
   $("view").replaceChildren(...nodes.filter(Boolean));
