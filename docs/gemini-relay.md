@@ -49,6 +49,8 @@ python3 scripts/gemini-check/relay.py send page  --url "https://공개 페이지
 | Google 검색 공식 문서 | 새 주소로 성공. 옛 주소는 `unproven` | [51865592282](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51865592282), 옛 주소 [51865442062](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51865442062) |
 | Claude가 찾은 글을 Gemini가 읽기 (검색의 대안) | 성공 | [51865592220](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51865592220) |
 
+**GPT 독립 검수(Q-137-1, 2026-12-26):** 문서 답 4개는 GPT가 원문을 직접 열어 모두 일치. 영상 답은 GPT도 영상을 볼 수 없어 **미확인**이다. 두 모델의 답이 같은 것은 원본 검증이 아니다. Gemini와 별개인 근거는 분석 전에 검색으로 찾은 영상 제목("필수 스킬 5개")과 설명의 스킬 이름 3개(#85)뿐이고, 나머지 이름 2개와 화면 글자는 대조할 원본이 없다.
+
 ### 검색이 429인 이유
 
 무료 키에는 Google 검색이 포함되지 않는 것으로 판단한다. 아래는 Gemini가 읽어 온 문장이며, 두 주소 모두 Claude의 환경에서는 열리지 않아 원문을 따로 대조하지 못했다.
@@ -65,8 +67,9 @@ python3 scripts/gemini-check/relay.py send page  --url "https://공개 페이지
 | 경로 | 비용 | 로그인 유지 | 검색 | 원문 읽기 | 상태 |
 |---|---|---|---|---|---|
 | **이 중계** | 무료 키 | 필요 없음 | 안 됨 | 됨 | **실제 확인.** 검색은 Claude나 GPT가 하고 Gemini는 영상과 페이지를 읽는다 |
-| **Antigravity 클라우드 자동 실행** | AI Pro 구독 한도 | Google 서버에서 실행. 켜 둔 PC가 필요 없음 | 문서에 명시되지 않음 | 클라우드 브라우저 있음 | **다음 후보, 실제 실행은 미검증.** 사용자의 로그인이 필요하다. Pro에서 가능, 시간 단위 예약과 GitHub 저장소 연결 지원 ([Remote Agents](https://antigravity.google/docs/remote-agents/), [automation](https://antigravity.google/docs/commands/automation/), 공식) |
+| **Antigravity 클라우드 자동 실행** | AI Pro 구독 한도 | Google 서버에서 실행. 켜 둔 PC가 필요 없음 | 문서에 명시되지 않음 | 클라우드 브라우저 있음 | **다음 후보, 실제 실행은 미검증.** 사용자의 로그인이 필요하다. Pro, Ultra, 조건을 갖춘 업무용에서만 가능(Free와 Plus는 안 됨), 시간 단위 예약과 GitHub 저장소 연결 지원 ([Remote Agents](https://antigravity.google/docs/remote-agents/), [automation](https://antigravity.google/docs/commands/automation/), 공식) |
 | CLI를 켜 둔 PC나 휴대폰에 설치 | 구독 한도 | 기기에 저장됨. 유효 기간은 문서에 없음 | 됨(#76) | 안 됨(#76) | 미검증. 화면 없는 Linux에서 로그인이 풀린다는 [보고](https://github.com/google-antigravity/antigravity-cli/issues/479) |
+| Muse VM의 Gemini | 구독 한도(Muse 보고) | VM에 저장(Muse 보고) | 미확인 | 미확인 | **보류.** 우편함은 `ping`과 `status`만 받고 실제 왕복도 미검증이다([설명](muse-mailbox.md), #143). 왕복이 확인된 뒤에만 검토하고 여기서 따로 만들지 않는다 |
 | CLI에 API 키 | 키의 요금 | 필요 없음 | 미확인 | 미확인 | 공식이 자동 실행용으로 안내하지만 구독 한도를 쓰지 않는다 ([인증](https://antigravity.google/docs/install/)) |
 | 로그인 파일을 Actions나 임시 서버에 복사 | - | - | - | - | **하지 않음.** 계정 전체의 인증정보가 노출될 수 있다 |
 | Gemini 앱 Deep Research | 구독 한도 | - | 됨 | 됨 | 사람이 시작하는 반자동([설명](gemini-research-bridge.md)) |
