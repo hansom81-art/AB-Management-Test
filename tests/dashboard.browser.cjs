@@ -86,6 +86,42 @@ async function main() {
         assert.deepEqual(low, [], `${name} ${tab} opened`);
       }
       assert.deepEqual(await page.locator("nav span").allTextContents(), ["진행 중", "완료", "조치 필요", "검증 중"]);
+      // Who does what (#181): every role is readable, and the two ways part below GPT and join above GitHub.
+      const parts = await page.$$eval("#overview li", all => Object.fromEntries(all.map(li => {
+        const { x, y, width, height } = li.getBoundingClientRect();
+        return [li.className.slice(4), { x, y, right: x + width, end: y + height, middle: x + width / 2, text: [...li.children].map(c => c.textContent).join("|"),
+          small: Math.min(...[...li.children].map(c => parseFloat(getComputedStyle(c).fontSize))), color: getComputedStyle(li).borderTopColor }];
+      })));
+      assert.deepEqual(Object.values(parts).map(p => p.text), ["사용자|목표 설정 · 업무 지시", "GPT|총괄 관리자|판단 · 지시 · 감독 · 검수", "Claude|기술자|개발 · 설치 · 수리",
+        "Gemini|정보 조사원|검색 · 영상 분석 · 조사", "GitHub|공동 작업실|업무 기록", "NEXUS|종합 상황실|모든 AI의 업무를 보여 줌"]);
+      const { user, gpt, claude, gemini, github, nexus } = parts;
+      assert.ok(user.end < gpt.y && gpt.end < claude.y && claude.end < github.y && github.end < nexus.y, `${name}: from top to bottom`);
+      assert.ok(claude.y === gemini.y && claude.end === gemini.end && claude.right < gemini.x, `${name}: side by side`);
+      for (const p of [user, github, nexus, { middle: (claude.middle + gemini.middle) / 2 }]) assert.ok(Math.abs(p.middle - gpt.middle) < 1, name);
+      assert.ok(Object.values(parts).every(p => p.small >= 13));
+      assert.deepEqual([gpt, claude, gemini, nexus].map(p => p.color), ["rgb(0, 130, 48)", "rgb(188, 79, 0)", "rgb(0, 102, 204)", "rgb(0, 102, 204)"]);
+      assert.equal(user.color, github.color);
+      // Every line really touches the boxes: a border drawn outside a box starts at one and ends at the next.
+      const lines = await page.$$eval("#overview li", all => all.flatMap(li => ["::before", "::after"].map(which => {
+        const s = getComputedStyle(li, which), b = li.getBoundingClientRect();
+        if (s.content === "none") return null;
+        const x = b.x + 2 + parseFloat(s.left), w = parseFloat(s.width), y = b.y + 2 + parseFloat(s.top), h = parseFloat(s.height);
+        return { of: li.className.slice(4) + which, x, right: x + w, y, end: y + h };
+      }).filter(Boolean)));
+      const line = of => lines.find(l => l.of === of), near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1.5, `${name} ${what}: ${a} ${b}`);
+      assert.equal(lines.length, 8);
+      near(line("gpt::before").y, user.end, "user to GPT"); near(line("gpt::before").end, gpt.y, "user to GPT");
+      near(line("nexus::before").y, github.end, "GitHub to NEXUS"); near(line("nexus::before").end, nexus.y, "GitHub to NEXUS");
+      for (const [side, box] of [["claude", claude], ["gemini", gemini]]) {
+        near(line("gpt::after").end, line(`${side}::before`).y, "parts"); near(line(`${side}::before`).end, box.y, "reaches the box");
+        near(line(`${side}::after`).y, box.end, "leaves the box"); near(line(`${side}::after`).end, line("github::before").y, "joins");
+      }
+      for (const end of ["before", "after"]) near(line(`claude::${end}`).right, line(`gemini::${end}`).x, "meet in the middle");
+      assert.match(await page.textContent("#overview-note"), /개념도.*Map에서 확인/);
+      await page.click("#to-overview"); // one tap from the greeting
+      const seen = await page.locator("#overview").boundingBox();
+      assert.ok(seen.y >= -1 && seen.y < height / 2, `${name}: ${seen.y}`);
+      if (shots) await page.locator("#overview").screenshot({ path: `${shots}/${name}-overview.png` });
       const shown = [];
       for (const tab of TABS) {
         await page.click(`#tab-${tab}`);
@@ -151,7 +187,7 @@ async function main() {
         for (const tab of TABS) {
           await page.click(`#tab-${tab}`);
           const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth,
-            ...[...document.querySelectorAll("nav button, .card, #hello")].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id || b.className)]);
+            ...[...document.querySelectorAll("nav button, .card, #hello, #overview, #overview li > *")].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id || b.className)]);
           assert.deepEqual([Math.max(0, over[0]), ...over.slice(1)], [0], `${width}px ${size} ${tab}`);
         }
         if (shots) await page.screenshot({ path: `${shots}/text-${width}.png` });

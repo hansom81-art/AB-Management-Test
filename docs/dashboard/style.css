@@ -163,6 +163,40 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #facts { padding-bottom: 12px; }
 #facts dt { flex-basis: 7em; }
 
+/* Who does what (#181). A concept, not a state: here a colour names an AI, and the note above the picture says so.
+   The lines are borders between the boxes, so they follow the boxes when the text is enlarged. */
+#to-overview { display: flex; align-items: center; width: fit-content; min-height: 44px; margin: calc(-1 * var(--s3)) 0 0; font-size: .9375rem; font-weight: 500; text-decoration: none; }
+#to-overview::after { content: "↓" / ""; margin-left: 6px; }
+#overview { margin-top: var(--s2); padding: 20px 18px; border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
+#overview h2 { font-size: 1.25rem; font-weight: 700; }
+#overview-note { margin-top: 4px; color: var(--soft); font-size: var(--sub); }
+#overview ol {
+  --gap: 32px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap) 12px; max-width: 640px; margin: 20px auto 0; padding: 0; list-style: none;
+}
+#overview li {
+  --who: var(--edge); position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 12px 8px;
+  border: 2px solid var(--who); border-radius: 16px; text-align: center; line-height: 1.35;
+}
+#overview li:not(.who-claude, .who-gemini) { grid-column: 1 / -1; justify-self: center; width: min(100%, 300px); }
+#overview .who-gpt { --who: var(--ok); } #overview .who-claude { --who: var(--ask); }
+#overview .who-gemini, #overview .who-nexus { --who: var(--go); }
+#overview b { color: var(--who); font-size: 1.1875rem; font-weight: 700; }
+#overview .who-user b, #overview .who-github b { color: var(--text); }
+#overview strong { font-size: .9375rem; font-weight: 600; }
+#overview li span { color: var(--soft); font-size: var(--tiny); }
+/* One straight line down to GPT and to NEXUS; one line that parts above Claude and Gemini and one that joins below. */
+#overview li::before, #overview li::after { position: absolute; box-sizing: border-box; border: 0 solid var(--edge); }
+#overview .who-gpt::before, #overview .who-nexus::before { content: ""; bottom: calc(100% + 2px); left: calc(50% - 1px); height: var(--gap); border-left-width: 2px; }
+#overview .who-claude::before, #overview .who-gemini::before { content: ""; bottom: calc(100% + 2px); width: calc(50% + 8px); height: calc(var(--gap) / 2); border-top-width: 2px; }
+#overview .who-claude::after, #overview .who-gemini::after { content: ""; top: calc(100% + 2px); width: calc(50% + 8px); height: calc(var(--gap) / 2); border-bottom-width: 2px; }
+#overview .who-claude::before, #overview .who-claude::after { left: 50%; border-left-width: 2px; }
+#overview .who-gemini::before, #overview .who-gemini::after { right: 50%; border-right-width: 2px; }
+#overview .who-claude::before { border-top-left-radius: 10px; } #overview .who-claude::after { border-bottom-left-radius: 10px; }
+#overview .who-gemini::before { border-top-right-radius: 10px; } #overview .who-gemini::after { border-bottom-right-radius: 10px; }
+#overview .who-gpt::after, #overview .who-github::before { content: ""; left: calc(50% - 1px); height: calc(var(--gap) / 2); border-left-width: 2px; }
+#overview .who-gpt::after { top: calc(100% + 2px); } #overview .who-github::before { bottom: calc(100% + 2px); }
+
 /* Flow and Map (#153 to #155). Two equal cards at the end of the first screen, one panel for everything else.
    Every state has its own line pattern and its own words, so colour is never the only sign. */
 .s-ok { --state: var(--ok); } .s-building { --state: var(--go); } .s-bad { --state: var(--bad); }
