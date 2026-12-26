@@ -74,6 +74,22 @@ class CollaborationSkill(unittest.TestCase):
         common = (ROOT / "docs/collaboration.md").read_text(encoding="utf-8")
         self.assertIn('"미검증"은 할 일이지 면책이 아니다', common)
 
+    def test_every_ai_reaches_the_long_term_vision_and_it_grants_nothing(self):
+        vision = (ROOT / "docs/vision.md").read_text(encoding="utf-8")
+        common = (ROOT / "docs/collaboration.md").read_text(encoding="utf-8")
+        rule = (ROOT / ".claude/rules/problem-solving.md").read_text(encoding="utf-8")
+        self.assertIn("[vision.md](vision.md)", common)
+        self.assertIn("`docs/vision.md`", rule)
+        self.assertIn("이 문서는 방향이며 승인이 아니다", vision)
+        for text in (common, rule):
+            self.assertRegex(text, r"(목표|비전)[은는] 공개, 판매, 결제.*승인이 아니다")
+        for section in re.findall(r'`docs/vision\.md`[^"\n]*"([^"]+)"', rule):
+            self.assertIn(f"## {section}\n", vision)
+        stages = re.findall(r"^\| \d \| \*\*(.+?)\*\*", vision, re.M)
+        self.assertEqual(stages, ["AI 지휘 인프라", "지식 축적", "제품화", "글로벌 배포", "수익 창출"])
+        for target in re.findall(r"\]\(([\w-]+\.md)\)", vision):
+            self.assertTrue((ROOT / "docs" / target).is_file(), target)
+
 
 if __name__ == "__main__":
     unittest.main()
