@@ -8,6 +8,7 @@ import { chart } from "./map.js";
 import { MAP } from "./map-data.js";
 import { MapView } from "./map-view.js";
 import { HomeMap } from "./home-map.js";
+import { Vault } from "./vault.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
 const TABS = [["active", "진행 중", "play"], ["done", "완료", "check"], ["decide", "조치 필요", "alert"], ["verify", "검증 중", "shield"]];
@@ -415,6 +416,7 @@ const map = new MapView({ saved: saved.map, keep: state => keep({ map: state }),
 } });
 const home = new HomeMap({ saved: saved.spot, keep: spot => keep({ spot }), open: reach,
   flow: number => map.show("flow", String(number)), all: name => { go(name); $("list-title").scrollIntoView(); } });
+new Vault();
 for (const name of ["trouble", "past"]) $(`tab-${name}`).addEventListener("click", () => go(name));
 for (const name of ["alerts", "settings"]) {
   const box = $(name);

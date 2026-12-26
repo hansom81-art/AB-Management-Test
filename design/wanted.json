@@ -1,0 +1,30 @@
+[
+  {
+    "project": "common",
+    "asset": "logo-set",
+    "describe": "3종 합본 로고 이미지. NEXUS, AB WORKSPACE, BCH 세 가지 로고가 함께 있는 그림",
+    "covers": [
+      "nexus",
+      "ab-workspace",
+      "bch"
+    ],
+    "reason": "이슈, 저장소, 비공개 보관함에 승인 기록과 원본이 없음",
+    "issue": "https://github.com/hansom81-art/AB-Management-Test/issues/191"
+  },
+  {
+    "project": "bch",
+    "asset": "logo",
+    "describe": "BCH 로고",
+    "covers": null,
+    "reason": "이슈, 저장소, 비공개 보관함에 승인 기록과 원본이 없음",
+    "issue": "https://github.com/hansom81-art/AB-Management-Test/issues/191"
+  },
+  {
+    "project": "bch",
+    "asset": "ui",
+    "describe": "BCH 화면 디자인, UI",
+    "covers": null,
+    "reason": "이슈, 저장소, 비공개 보관함에 승인 기록과 원본이 없음",
+    "issue": "https://github.com/hansom81-art/AB-Management-Test/issues/191"
+  }
+]

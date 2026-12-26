@@ -31,6 +31,28 @@ class Registered(unittest.TestCase):
                 self.assertEqual([i["sha256"] for i in answer["current"]], [NEW])
                 self.assertIn(OLD, [i["sha256"] for i in answer["do_not_use"]])
 
+    def open(self, *words):
+        return approved.choose(self.items, words, approved.load(approved.WANTED))
+
+    def test_open_names_only_the_one_checked_original(self):
+        for words, sha in ((["NEXUS", "최종", "로고"], "79c80e6624c68e3d373117983e08bee6c90585f0c529623a901372874dbd61fb"), (["ab workspace", "로고"], NEW)):
+            code, answer = self.open(*words)
+            self.assertEqual((code, approved.digest(answer["path"])), (0, sha))
+
+    def test_a_set_of_logos_is_never_answered_with_single_or_older_ones(self):
+        for words in ("3종 합본", "최종 승인 3종 로고", "세 가지 로고", "NEXUS AB BCH 로고", "합본", "두 브랜드 합본", "BCH 로고", "BCH UI"):
+            with self.subTest(words):
+                code, answer = self.open(*words.split())
+                self.assertEqual((code, answer["decision"]), (3, "missing"))
+                self.assertNotIn("path", answer)
+        self.assertEqual(self.open("로고")[1]["decision"], "ambiguous")
+
+    def test_what_is_missing_is_not_also_approved(self):
+        now = {(i["project"], i["asset"]) for i in self.items if i["state"] == "approved"}
+        for want in approved.load(approved.WANTED):
+            self.assertEqual(set(want), {"project", "asset", "describe", "covers", "reason", "issue"})
+            self.assertNotIn((want["project"], want["asset"]), now)
+
     def test_nothing_found_is_not_silent(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(approved.main(["find", "없는자산"]), 3)
@@ -45,7 +67,7 @@ class Registered(unittest.TestCase):
         skill = (ROOT / ".claude/skills/approved-assets/SKILL.md").read_text(encoding="utf-8")
         self.assertRegex(skill, r"(?s)\A---\nname: approved-assets\ndescription: .+?\n---\n")
         for command in re.findall(r"approved\.py (\w+)", skill + (ROOT / "docs/approved-assets.md").read_text(encoding="utf-8")):
-            self.assertIn(command, ("find", "verify", "add", "got", "check"))
+            self.assertIn(command, ("find", "open", "verify", "add", "kept", "got", "audit", "check"))
 
 
 class Changing(unittest.TestCase):
@@ -115,6 +137,57 @@ class Changing(unittest.TestCase):
         self.assertFalse(path.exists())
         approved.save(self.items, self.root, path)
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), self.items)
+
+    def test_a_private_original_is_opened_only_after_a_check(self):
+        item = self.add("second", approved.digest(self.real), "2026-01-02")
+        look = lambda: approved.choose(self.items, ["app"], root=self.root)  # noqa: E731
+        self.assertEqual((look()[0], look()[1]["decision"]), (3, "no_original"))
+        with self.assertRaises(approved.Refused):
+            approved.kept(self.items, item["id"], self.fake, "d" * 33)
+        approved.kept(self.items, item["id"], self.real, "d" * 33, "2026-01-03")
+        self.assertEqual(approved.problems(self.items, self.root), [])
+        code, answer = look()
+        self.assertEqual((code, answer["vault"]), (5, "d" * 33))
+        self.assertNotIn("path", answer)
+        approved.got(self.items, item["id"], self.real, self.root)
+        self.assertEqual(look()[0], 0)
+        (self.root / item["file"]).write_bytes(b"changed later")
+        self.assertEqual((look()[0], "path" in look()[1]), (4, False))
+        self.assertFalse(approved.verify(self.items, self.real, "app/logo@1")[0])
+        self.assertTrue(approved.verify(self.items, self.real, "app/logo@2")[0])
+
+
+class Approval(unittest.TestCase):
+    """Who approved what, and when, is read from the approval itself."""
+    SHA = "a" * 64
+
+    def refused(self, body=None, day="2026-12-27", login="hansom81-art", app="chatgpt-codex-connector", evidence=None, comments=()):
+        raw = {"user": {"login": login}, "performed_via_github_app": app and {"slug": app}, "title": "로고",
+               "body": f"최종 승인 {self.SHA}" if body is None else body, "created_at": "2026-12-26T16:00:00Z"}  # the 27th in Seoul
+        item = {"approved_on": day, "sha256": self.SHA, "value": None, "source": "Drive",
+                "evidence": evidence or f"https://github.com/{approved.REPO}/issues/9"}
+        try:
+            approved.approval(item, lambda path: list(comments) if "comments?" in path else raw)
+        except approved.Refused:
+            return True
+        return False
+
+    def test_the_real_thing_passes(self):
+        self.assertFalse(self.refused())
+        self.assertFalse(self.refused(app=None))
+        self.assertFalse(self.refused(day="2026-12-25", body=f"2026-12-25 승인 {self.SHA}"))
+
+    def test_everything_unclear_is_refused(self):
+        for case in ({"login": "someone"}, {"app": "claude"}, {"body": f"새 시안 {self.SHA}"}, {"body": f"미승인 시안 {self.SHA}"},
+                     {"body": f"승인 대기 {self.SHA}"}, {"body": "최종 승인"}, {"day": "2026-12-25"}, {"day": "2026-12-28"},
+                     {"evidence": "https://example.org/1"}):
+            with self.subTest(case):
+                self.assertTrue(self.refused(**case))
+
+    def test_a_hash_that_only_claude_wrote_does_not_name_the_file(self):
+        note = {"user": {"login": "hansom81-art"}, "body": self.SHA, "performed_via_github_app": {"slug": "claude"}}
+        self.assertTrue(self.refused(body="최종 승인", comments=[note]))
+        self.assertFalse(self.refused(body="최종 승인", comments=[{**note, "performed_via_github_app": None}]))
 
 
 if __name__ == "__main__":

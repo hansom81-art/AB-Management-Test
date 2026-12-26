@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261226-ddd624d1">
+<meta name="version" content="20261226-f5039aa0">
 <meta name="theme-color" content="#f5f5f7">
 <title>NEXUS</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -70,6 +70,7 @@
 <section id="doors" aria-label="협업 흐름과 지도">
   <button id="open-flow" type="button" aria-haspopup="dialog"><span id="flow-mini"></span><b>Flow</b><span id="flow-line">명령이 가는 순서</span></button>
   <button id="open-map" type="button" aria-haspopup="dialog"><span id="map-mini"></span><b>Map</b><span id="map-line">협업망과 미래 계획</span></button>
+  <button id="open-vault" type="button" aria-haspopup="dialog"><b lang="en">DESIGN VAULT</b><span>최종 승인한 로고와 디자인의 원본</span></button>
 </section>
 <p id="said" role="status"></p>
 <footer>
@@ -120,6 +121,21 @@
     <section id="map-detail" aria-labelledby="map-detail-title" hidden></section>
   </div>
   <ul id="map-legend" aria-label="선의 뜻"></ul>
+</dialog>
+<dialog id="vault" aria-labelledby="vault-title">
+  <div class="top">
+    <h2 id="vault-title" lang="en">DESIGN VAULT</h2>
+    <form method="dialog"><button class="icon" type="submit" aria-label="닫기"><svg aria-hidden="true"><use href="#i-close"/></svg></button></form>
+  </div>
+  <p id="vault-note" role="status"></p>
+  <div id="vault-list"></div>
+  <section id="vault-check">
+    <h3>파일 검사</h3>
+    <label for="vault-file">받은 이미지가 승인본인지 확인합니다. 파일은 이 기기 밖으로 나가지 않습니다.</label>
+    <input id="vault-file" type="file" accept="image/*" disabled>
+    <p id="vault-verdict" role="status"></p>
+  </section>
+  <p class="small">비공개 보관함은 본인의 Google 계정으로 로그인해야 열립니다.</p>
 </dialog>
 <noscript>이 화면은 JavaScript가 필요합니다.</noscript>
 </body>
