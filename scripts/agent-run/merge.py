@@ -8,14 +8,24 @@ import sys
 import time
 
 from agent_run import VERIFY, GitHub, RunError, default_repo
+from approval import compare
 
 # These can widen permissions, run code in every session, or loosen this gate.
 HELD = (".github/", ".claude/settings", ".claude/hooks/", ".mcp.json",
-        "scripts/agent-run/merge.py", "tests/test_merge.py")
+        "scripts/agent-run/merge.py", "scripts/agent-run/approval.py", "tests/test_merge.py")
 
 
 def git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def policy(names, sha):
+    """Files that change the approval rules themselves, compared with the main they branched from."""
+    try:
+        git("fetch", "--quiet", "origin", "main")
+        return compare(names, git("merge-base", "FETCH_HEAD", sha), head=sha)[0]
+    except subprocess.CalledProcessError as err:
+        raise RunError(f"승인 기준이 바뀌는지 확인하지 못했습니다: {(err.stderr or '').strip()[:200]}")
 
 
 def ready(gh, number, branch, sha):
@@ -35,6 +45,9 @@ def ready(gh, number, branch, sha):
     held = sorted(n for n in names if n.startswith(HELD))
     if held or len(names) < pr["changed_files"]:
         raise RunError(f"사용자 승인이 필요한 파일입니다: {', '.join(held) or '목록을 다 읽지 못함'}")
+    rules = policy(names, sha)
+    if rules:
+        raise RunError(f"승인 기준을 바꾸는 PR은 사용자가 직접 병합합니다: {', '.join(rules)}")
     runs = [r for r in gh.call(f"actions/runs?head_sha={sha}&event=pull_request")["workflow_runs"]
             if r["path"].split("@")[0] == VERIFY]
     if any(r["status"] == "completed" and r["conclusion"] != "success" for r in runs):

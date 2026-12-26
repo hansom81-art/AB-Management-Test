@@ -18,7 +18,8 @@ python3 scripts/agent-run/merge.py --pr 번호
 |---|---|
 | `.github/` | 저장소 권한과 검증 방식을 바꿀 수 있음 |
 | `.claude/settings*`, `.claude/hooks/`, `.mcp.json` | 이후 모든 세션에서 명령을 실행하거나 권한을 바꿀 수 있음 |
-| `scripts/agent-run/merge.py`, `tests/test_merge.py` | 이 병합 조건 자체를 바꿈 |
+| `scripts/agent-run/merge.py`, `approval.py`, `tests/test_merge.py` | 이 병합 조건 자체를 바꿈 |
+| 규칙과 문서 중 승인 기준을 적은 부분(`approval.py`의 `POLICY`) | 승인 기준 자체를 바꿈. 파일의 다른 부분은 해당하지 않음 |
 
 비용 발생이나 새로운 외부 전송이 생기는 변경은 파일과 관계없이 승인을 받는다. 승인 기준 자체를 낮추거나 Claude의 권한을 넓히는 변경도 사용자가 직접 병합한다. 도구는 이를 내용으로 알아내지 못하므로 Claude가 판단한다. 전체 기준은 `.claude/rules/problem-solving.md` 6절에 있다.
 
@@ -63,7 +64,6 @@ python3 scripts/agent-run/merge_plan.py
 
 ## 한계
 
-- `merge.py`는 아직 파일 이름만 검사한다. 승인 기준의 내용이 바뀐 PR을 병합하지 않는 일은 `merge_plan.py`의 결과를 보고 Claude가 지킨다.
 - 병합 가능 여부는 조회한 순간의 값이다. 다른 PR이 `main`에 병합되면 GitHub가 다시 계산하며, 그동안은 `null`이다. `null`은 충돌이 아니다.
 - 테스트가 찾지 못하는 문제는 그대로 병합될 수 있다.
 - 다른 세션이 만든 PR은 병합하지 않는다.
