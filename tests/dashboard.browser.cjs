@@ -57,17 +57,18 @@ async function main() {
       await page.waitForSelector(".card");
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgba(0, 0, 0, 0)");
       assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), LIGHT);
-      // The approved first screen (#134): greeting, four equal cards two by two, then the projects.
+      // The approved first screen (#134, #188): greeting, the flow map, four equal cards, then the projects.
       assert.deepEqual(await page.locator("header h1, #hello > *, #list-title").allTextContents(),
         ["NEXUS", "YOUR AI WORKSPACE", "모든 업무를 한곳에서.", "AI 협업 현황을 확인하세요.", "진행 중인 프로젝트"]);
       const boxes = await page.$$eval("nav button", all => all.map(b => b.getBoundingClientRect()).map(b => [b.x, b.y, b.width, b.height].map(Math.round)));
       assert.equal(new Set(boxes.map(b => b.slice(2).join())).size, 1, `${name}: ${JSON.stringify(boxes)}`);
       assert.equal(new Set(boxes.map(b => b[0])).size, width < 900 ? 2 : 4);
       assert.equal(await page.locator("#alerts-count").textContent(), await page.textContent("#tab-decide b"));
-      const first = await page.locator(".card h2").first().boundingBox();
       const banner = await page.locator("#demo").boundingBox(); // the real page does not have it
-      const top = first.y - banner.height - 8;
-      assert.ok(top + first.height < height * .8, `${name}: the first title is at ${top}`);
+      const [centre, tabs, list] = await Promise.all(["#overview", "#tabs", "#cards"].map(s => page.locator(s).boundingBox()));
+      assert.ok(centre.y - banner.height - 8 < height * .3, `${name}: the map starts at ${centre.y}`);
+      assert.ok(centre.y + centre.height <= tabs.y && tabs.y + tabs.height < list.y, `${name}: the map is above the numbers and the list`);
+      if (width >= 900) assert.ok(centre.y + centre.height < height, `${name}: the whole map is on the first screen`);
       for (const tab of TABS) {
         await page.click(`#tab-${tab}`);
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -88,42 +89,66 @@ async function main() {
         assert.deepEqual(low, [], `${name} ${tab} opened`);
       }
       assert.deepEqual(await page.locator("nav span").allTextContents(), ["진행 중", "완료", "조치 필요", "검증 중"]);
-      // Who does what (#181): every role is readable, and the two ways part below GPT and join above GitHub.
+      // The way of the work (#181, #188): every stop is readable, and the two ways part after GPT and join before the check.
       const parts = await page.$$eval("#overview li", all => Object.fromEntries(all.map(li => {
-        const { x, y, width, height } = li.getBoundingClientRect();
-        return [li.className.slice(4), { x, y, right: x + width, end: y + height, middle: x + width / 2, text: [...li.children].map(c => c.textContent).join("|"),
-          small: Math.min(...[...li.children].map(c => parseFloat(getComputedStyle(c).fontSize))), color: getComputedStyle(li).borderTopColor }];
+        const { x, y, width, height } = li.getBoundingClientRect(), words = [...li.querySelectorAll("b, strong, span")];
+        return [li.className.split(" ")[0].slice(4), { x, y, right: x + width, end: y + height, middle: x + width / 2, centre: y + height / 2, text: words.map(c => c.textContent).join("|"),
+          small: Math.min(...words.map(c => parseFloat(getComputedStyle(c).fontSize))), color: getComputedStyle(li).borderTopColor }];
       })));
-      assert.deepEqual(Object.values(parts).map(p => p.text), ["사용자|목표 설정 · 업무 지시", "GPT|총괄 관리자|판단 · 지시 · 감독 · 검수", "Claude|기술자|개발 · 설치 · 수리",
-        "Gemini|정보 조사원|검색 · 영상 분석 · 조사", "GitHub|공동 작업실|업무 기록", "NEXUS|종합 상황실|모든 AI의 업무를 보여 줌"]);
-      const { user, gpt, claude, gemini, github, nexus } = parts;
-      assert.ok(user.end < gpt.y && gpt.end < claude.y && claude.end < github.y && github.end < nexus.y, `${name}: from top to bottom`);
-      assert.ok(claude.y === gemini.y && claude.end === gemini.end && claude.right < gemini.x, `${name}: side by side`);
-      for (const p of [user, github, nexus, { middle: (claude.middle + gemini.middle) / 2 }]) assert.ok(Math.abs(p.middle - gpt.middle) < 1, name);
+      assert.deepEqual(Object.values(parts).map(p => p.text), ["사용자|지시 · 결정", "GPT|총괄 관리자|판단 · 지휘", "Claude|기술자|개발 · 설치 · 수리",
+        "Gemini|정보 조사원|직접 배정은 계획", "GPT 검수|자동 검증 뒤 결과 대조", "완료|3건"]);
+      const { user, gpt, claude, gemini, check, done } = parts, across = width >= 900;
+      const [from, to, mid, side] = across ? ["x", "right", "centre", "y"] : ["y", "end", "middle", "x"];
+      assert.ok(user[to] < gpt[from] && gpt[to] < claude[from] && claude[to] < check[from] && check[to] < done[from], `${name}: in the order of the way`);
+      assert.ok(claude[from] === gemini[from] && Math.abs(claude[to] - gemini[to]) < 1 && claude[side] < gemini[side], `${name}: next to each other`);
+      for (const p of [user, check, done, { [mid]: (claude[mid] + gemini[mid]) / 2 }]) assert.ok(Math.abs(p[mid] - gpt[mid]) < 1, name);
       assert.ok(Object.values(parts).every(p => p.small >= 13));
-      assert.deepEqual([gpt, claude, gemini, nexus].map(p => p.color), ["rgb(0, 130, 48)", "rgb(188, 79, 0)", "rgb(0, 102, 204)", "rgb(0, 102, 204)"]);
-      assert.equal(user.color, github.color);
+      assert.deepEqual([gpt, claude, gemini, check].map(p => p.color), ["rgb(0, 130, 48)", "rgb(188, 79, 0)", "rgb(0, 102, 204)", "rgb(0, 130, 48)"]);
       // Every line really touches the boxes: a border drawn outside a box starts at one and ends at the next.
       const lines = await page.$$eval("#overview li", all => all.flatMap(li => ["::before", "::after"].map(which => {
         const s = getComputedStyle(li, which), b = li.getBoundingClientRect();
         if (s.content === "none") return null;
         const x = b.x + 2 + parseFloat(s.left), w = parseFloat(s.width), y = b.y + 2 + parseFloat(s.top), h = parseFloat(s.height);
-        return { of: li.className.slice(4) + which, x, right: x + w, y, end: y + h };
+        return { of: li.className.split(" ")[0].slice(4) + which, x, right: x + w, y, end: y + h, way: [s.borderTopStyle] };
       }).filter(Boolean)));
       const line = of => lines.find(l => l.of === of), near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1.5, `${name} ${what}: ${a} ${b}`);
       assert.equal(lines.length, 8);
-      near(line("gpt::before").y, user.end, "user to GPT"); near(line("gpt::before").end, gpt.y, "user to GPT");
-      near(line("nexus::before").y, github.end, "GitHub to NEXUS"); near(line("nexus::before").end, nexus.y, "GitHub to NEXUS");
-      for (const [side, box] of [["claude", claude], ["gemini", gemini]]) {
-        near(line("gpt::after").end, line(`${side}::before`).y, "parts"); near(line(`${side}::before`).end, box.y, "reaches the box");
-        near(line(`${side}::after`).y, box.end, "leaves the box"); near(line(`${side}::after`).end, line("github::before").y, "joins");
+      near(line("gpt::before")[from], user[to], "user to GPT"); near(line("gpt::before")[to], gpt[from], "user to GPT");
+      near(line("done::before")[from], check[to], "check to done"); near(line("done::before")[to], done[from], "check to done");
+      for (const [k, box] of [["claude", claude], ["gemini", gemini]]) {
+        near(line("gpt::after")[to], line(`${k}::before`)[from], "parts"); near(line(`${k}::before`)[to], box[from], "reaches the box");
+        near(line(`${k}::after`)[from], box[to], "leaves the box"); near(line(`${k}::after`)[to], line("check::before")[from], "joins");
       }
-      for (const end of ["before", "after"]) near(line(`claude::${end}`).right, line(`gemini::${end}`).x, "meet in the middle");
-      assert.match(await page.textContent("#overview-note"), /개념도.*Map에서 확인/);
-      await page.click("#to-overview"); // one tap from the greeting
-      const seen = await page.locator("#overview").boundingBox();
-      assert.ok(seen.y >= -1 && seen.y < height / 2, `${name}: ${seen.y}`);
-      if (shots) await page.locator("#overview").screenshot({ path: `${shots}/${name}-overview.png` });
+      const [low, high] = across ? ["end", "y"] : ["right", "x"];
+      for (const end of ["before", "after"]) assert.ok(Math.abs(line(`claude::${end}`)[low] - line(`gemini::${end}`)[high]) <= (across ? 5 : 1.5), `${name}: meet in the middle`);
+      // Solid only where records prove it. What cannot be seen, and what is only planned, looks different.
+      assert.deepEqual(lines.map(l => [l.of, ...l.way].join(" ")), ["gpt::before dashed", "gpt::after solid", "claude::before solid", "claude::after solid",
+        "gemini::before dotted", "gemini::after dotted", "check::before solid", "done::before dashed"]);
+      // Every open piece of work stands where its next step is, the stuck ones first.
+      assert.deepEqual(await page.$$eval(".chips", all => all.map(c => c.textContent)), ["#907#908", "#921#916#917+3", "#906#901#905+2", "", "#924"]);
+      await page.click("#chip-921");
+      assert.match(await page.innerText("#where"), /답하지 않음[^]*정체 · GPT 답변 없음[^]*위치\s*GPT · 5단계 실행[^]*담당\s*GPT[^]*멈춘 이유\s*무료 등급 확인 필요[^]*다음 행동\s*GPT 대화창에서 업무 카드의 요청/);
+      assert.deepEqual(await page.$$eval("#overview li.here", all => all.map(l => l.className)), ["who-gpt here"]);
+      const panel = await page.locator("#where").boundingBox();
+      assert.ok(panel.y >= 0 && panel.y + panel.height <= height + 1, `${name}: the answer is on the screen`);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-overview.png` });
+      await page.click("#where-flow"); // its nine steps
+      assert.equal(await page.inputValue("#map-task"), "921");
+      await page.click("#map-close");
+      await page.click("#rest-gpt"); // the rest of that stop, then one of them, then its card
+      assert.equal(await page.locator("#where li").count(), 6);
+      await page.click("#row-923");
+      await page.click("#where-card");
+      await page.waitForSelector("#tab-trouble[aria-pressed=true]");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "more-923");
+      await page.click("#at-gemini");
+      assert.match(await page.textContent("#where"), /직접 맡는 길은 아직 없습니다\(계획\).*업무가 없습니다/);
+      await page.click("#at-gemini"); // the same press closes it
+      assert.ok(await page.isHidden("#where"));
+      await page.click("#at-done");
+      assert.equal(await page.locator("#where li").count(), 3);
+      await page.click("#where-close");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "at-done");
       const shown = [];
       for (const tab of TABS) {
         await page.click(`#tab-${tab}`);
@@ -149,8 +174,6 @@ async function main() {
       await page.waitForSelector(".card");
       assert.match(await page.textContent("#checked"), /^연결됨 · .*기준/);
       assert.equal(await page.textContent("#need-title"), `할 일 ${await page.textContent("#tab-decide b")}건`);
-      const end = await page.locator("#tabs").boundingBox();
-      assert.ok(end.y + end.height < 882 * .7, "the greeting and the counts fit on the first screen");
       // Only a project with evidence of its stages has a bar; the one without new steps has none.
       assert.deepEqual(await page.locator("progress").evaluateAll(all => all.map(p => [p.closest("summary").id, p.value, p.max])), [["more-904", 3, 6]]);
       // Keyboard only: the bell, the action, then its card is open and has the focus.
@@ -188,11 +211,13 @@ async function main() {
         await page.evaluate(s => { document.documentElement.style.fontSize = s; }, size);
         for (const tab of TABS) {
           await page.click(`#tab-${tab}`);
+          if (tab === "active") await page.click("#chip-907"); // its panel is measured with every list
           const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth,
-            ...[...document.querySelectorAll("nav button, .card, #hello, #overview, #overview li > *")].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id || b.className)]);
+            ...[...document.querySelectorAll("nav button, .card, #hello, #overview, #overview li > *, #where, #where > *")].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id || b.className)]);
           assert.deepEqual([Math.max(0, over[0]), ...over.slice(1)], [0], `${width}px ${size} ${tab}`);
         }
         if (shots) await page.screenshot({ path: `${shots}/text-${width}.png` });
+        await page.click("#chip-907");
       }
       await context.close();
     }
@@ -448,6 +473,7 @@ async function main() {
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await page.click("#tab-trouble");
     await page.click("#more-906");
+    await page.click("#chip-906");
     await page.click("#open-flow");
     const cdp = await context.newCDPSession(page);
     assert.deepEqual((await cdp.send("Page.getAppManifest")).errors, []);
@@ -468,6 +494,7 @@ async function main() {
     await page.waitForSelector("#map[open] #map-flow:not([hidden])"); // the map is still there after the update
     await page.click("#map-close");
     await page.waitForSelector("#tab-trouble[aria-pressed=true]");
+    await page.waitForSelector("#chip-906[aria-expanded=true]"); // and so is the work that was chosen on the first screen
     assert.ok(await page.locator("details:has(#more-906)").evaluate(d => d.open && Boolean(d.querySelector("textarea"))));
     assert.deepEqual(await page.evaluate(() => caches.keys()), [`ab-dashboard-${NEXT}`]);
     assert.match(await page.textContent("#facts"), new RegExp(NEXT));
@@ -505,6 +532,8 @@ async function main() {
       assert.equal(await live.textContent("#need-title"), "최신 상태 미확인"); // never "nothing to do"
       assert.equal(await live.textContent("#tab-decide"), "–조치 필요 · 미확인");
       if (shots) await live.screenshot({ path: `${shots}/error-${name}.png` });
+      assert.match(await live.textContent("#overview-note"), /^이전 정보입니다/);
+      assert.deepEqual(await live.$eval("#overview-way", w => ({ ...w.dataset })), { in: "unknown", out: "unknown" });
       // The map claims nothing it cannot read. Only a broken connection is red; a used-up limit is a pause.
       await live.click("#open-map");
       assert.match(await live.textContent("#map-note"), /이전 정보$/);

@@ -7,6 +7,7 @@ import { clock, el, heading, link, svg } from "./dom.js";
 import { chart } from "./map.js";
 import { MAP } from "./map-data.js";
 import { MapView } from "./map-view.js";
+import { HomeMap } from "./home-map.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
 const TABS = [["active", "진행 중", "play"], ["done", "완료", "check"], ["decide", "조치 필요", "alert"], ["verify", "검증 중", "shield"]];
@@ -281,9 +282,10 @@ function show(id, message) { $(id).hidden = !message; $(id).textContent = messag
 function showMap(all, now, problem) {
   const e = feed.error, why = e && (WHY[e.kind] || WHY.http);
   const trouble = e && { name: `${why[0]} · ${code()}`, why: why[1], broken: ![...SPENT, "slow"].includes(e.kind) };
-  map.update(chart(MAP, { cards: all, records: [...feed.comments.values()].filter(r => !r.broken), runs: feed.runs,
-    readAt: feed.readAt, stale: Boolean(problem), trouble, screenAt: update.okAt }, now), all,
-  problem ? `${problem[0]} · ${feed.readAt ? `${clock(feed.readAt)}의 이전 정보` : "아직 확인하지 못함"}`
+  const model = chart(MAP, { cards: all, records: [...feed.comments.values()].filter(r => !r.broken), runs: feed.runs,
+    readAt: feed.readAt, stale: Boolean(problem), trouble, screenAt: update.okAt }, now);
+  home.update(model, all, Boolean(problem));
+  map.update(model, all, problem ? `${problem[0]} · ${feed.readAt ? `${clock(feed.readAt)}의 이전 정보` : "아직 확인하지 못함"}`
     : feed.readAt ? `${clock(feed.readAt)} 기준` : "불러오는 중입니다.");
 }
 
@@ -300,10 +302,7 @@ function need(list, old) {
     const button = el("button", { type: "button", id: `need-${c.number}` }, heading(c));
     button.addEventListener("click", () => {
       $("alerts").close();
-      opened.add(c.number);
-      if (tab === "decide") render(); else go("decide");
-      $(`more-${c.number}`)?.focus();
-      verified(c); // the same check as opening the card by hand
+      reach(c.number);
     });
     return el("li", {}, button);
   }));
@@ -379,6 +378,17 @@ function go(name) {
   render();
 }
 
+/** Shows the card of one piece of work, wherever it is in the lists. */
+function reach(number) {
+  const all = cards().cards, c = all.find(x => x.number === number);
+  if (!c) return;
+  opened.add(number);
+  go(c.status.tab);
+  if (all.filter(x => x.status.tab === tab).indexOf(c) >= PAGE) { shown = Infinity; render(); }
+  $(`more-${number}`)?.focus();
+  verified(c); // the same check as opening the card by hand
+}
+
 function plan() {
   clearTimeout(timer);
   const active = cards().cards.some(c => ["go", "wait"].includes(c.status.tone));
@@ -403,6 +413,8 @@ function load(options) {
 const map = new MapView({ saved: saved.map, keep: state => keep({ map: state }), opened: () => {
   if (feed.runsDue() && !(feed.error?.until > Date.now())) load({ gap: FRESH, runs: true });
 } });
+const home = new HomeMap({ saved: saved.spot, keep: spot => keep({ spot }), open: reach,
+  flow: number => map.show("flow", String(number)), all: name => { go(name); $("list-title").scrollIntoView(); } });
 for (const name of ["trouble", "past"]) $(`tab-${name}`).addEventListener("click", () => go(name));
 for (const name of ["alerts", "settings"]) {
   const box = $(name);

@@ -6,8 +6,9 @@ import { Feed, slim } from "../docs/dashboard/feed.js";
 import { readOnce, Share } from "../docs/dashboard/share.js";
 import { demo } from "../docs/dashboard/demo.js";
 import { entries, mask, message } from "../docs/dashboard/help.js";
-import { chart, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
+import { chart, place, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
 import { MAP } from "../docs/dashboard/map-data.js";
+import { holdup } from "../docs/dashboard/home-map.js";
 import { existsSync, readFileSync } from "node:fs";
 
 const NOW = Date.parse("2026-12-25T06:00:00Z");
@@ -1133,4 +1134,29 @@ test("the map costs one request per half hour, only while it is open, and none n
   assert.equal(page.feed.runsDue(), true);
   Object.assign(page.feed, { remaining: 6, resetAt: w.now + 9e5 });
   assert.equal(page.feed.runsDue(), false);
+});
+
+test("the first screen puts every piece of work where its next step is (#188)", () => {
+  const at = {};
+  for (const c of view().cards) (at[place(c)] ??= []).push(c.number);
+  for (const list of Object.values(at)) list.sort();
+  assert.deepEqual(at, { user: [907, 908], gpt: [916, 917, 918, 919, 921, 923], claude: [901, 904, 905, 906, 920],
+    check: [924], done: [910, 912, 914], null: [903, 915] });
+});
+
+test("without the newest state a request to the user stands nowhere on the way (#188)", () => {
+  const data = demo(NOW), { cards } = build(data.issues, data.comments.map(readComment).filter(Boolean), NOW, { stale: true });
+  for (const number of [907, 908]) {
+    const c = cards.find(x => x.number === number);
+    assert.deepEqual([place(c), holdup(c)], ["unknown", "최신 상태 미확인"]);
+  }
+  assert.ok(cards.every(c => place(c) !== "user"));
+});
+
+test("a reason is shown only for work that is held up, and hidden work keeps its secret (#188)", () => {
+  assert.equal(holdup(card(904)), null);
+  assert.match(holdup(card(905)), /새로 기록된 단계가 없습니다/);
+  assert.equal(holdup(card(907)), "설정 변경에 사용자 승인이 필요함");
+  assert.equal(holdup(card(919)), "무료 등급 확인 필요");
+  assert.doesNotMatch(holdup(card(918)), /비공개/);
 });

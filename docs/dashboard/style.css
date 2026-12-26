@@ -66,7 +66,7 @@ h1 { flex: 1; font-size: 1.375rem; font-weight: 800; letter-spacing: .02em; }
 .notice strong { color: var(--bad); }
 
 /* First screen: the greeting, then four equal cards, two by two even on a folded phone. */
-#hello { margin: var(--s2) 0 var(--s3); color: var(--soft); }
+#hello { margin: var(--s1) 0 var(--s2); color: var(--soft); }
 #hello h2 { margin: 4px 0; color: var(--text); font-size: var(--title); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
 #eyebrow { font-size: var(--tiny); font-weight: 600; letter-spacing: .08em; }
 nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -163,39 +163,74 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #facts { padding-bottom: 12px; }
 #facts dt { flex-basis: 7em; }
 
-/* Who does what (#181). A concept, not a state: here a colour names an AI, and the note above the picture says so.
-   The lines are borders between the boxes, so they follow the boxes when the text is enlarged. */
-#to-overview { display: flex; align-items: center; width: fit-content; min-height: 44px; margin: calc(-1 * var(--s3)) 0 0; font-size: .9375rem; font-weight: 500; text-decoration: none; }
-#to-overview::after { content: "↓" / ""; margin-left: 6px; }
-#overview { margin-top: var(--s2); padding: 20px 18px; border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
+/* The way of the work (#181, #188), the centre of the first screen. Here a colour of a box names an AI; a state has its own
+   sign and words. The lines are borders between the boxes, so they follow the boxes when these grow. */
+#overview { margin-bottom: var(--s2); padding: 18px 12px; border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
 #overview h2 { font-size: 1.25rem; font-weight: 700; }
-#overview-note { margin-top: 4px; color: var(--soft); font-size: var(--sub); }
-#overview ol {
-  --gap: 32px;
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap) 12px; max-width: 640px; margin: 20px auto 0; padding: 0; list-style: none;
-}
-#overview li {
-  --who: var(--edge); position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 12px 8px;
-  border: 2px solid var(--who); border-radius: 16px; text-align: center; line-height: 1.35;
-}
+#overview h2, #overview > p { padding: 0 6px; }
+#overview-note, #overview-key { color: var(--soft); font-size: var(--tiny); }
+#overview-key { margin-top: 12px; }
+#overview ol { --gap: 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap) 12px; margin: 14px 0 0; padding: 0; list-style: none; }
+#overview li { --who: var(--edge); --way: solid; --wide: 2px; --ink: var(--edge); position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; border: 2px solid var(--who); border-radius: 16px; line-height: 1.35; }
 #overview li:not(.who-claude, .who-gemini) { grid-column: 1 / -1; justify-self: center; width: min(100%, 300px); }
-#overview .who-gpt { --who: var(--ok); } #overview .who-claude { --who: var(--ask); }
-#overview .who-gemini, #overview .who-nexus { --who: var(--go); }
-#overview b { color: var(--who); font-size: 1.1875rem; font-weight: 700; }
-#overview .who-user b, #overview .who-github b { color: var(--text); }
-#overview strong { font-size: .9375rem; font-weight: 600; }
-#overview li span { color: var(--soft); font-size: var(--tiny); }
-/* One straight line down to GPT and to NEXUS; one line that parts above Claude and Gemini and one that joins below. */
-#overview li::before, #overview li::after { position: absolute; box-sizing: border-box; border: 0 solid var(--edge); }
-#overview .who-gpt::before, #overview .who-nexus::before { content: ""; bottom: calc(100% + 2px); left: calc(50% - 1px); height: var(--gap); border-left-width: 2px; }
-#overview .who-claude::before, #overview .who-gemini::before { content: ""; bottom: calc(100% + 2px); width: calc(50% + 8px); height: calc(var(--gap) / 2); border-top-width: 2px; }
-#overview .who-claude::after, #overview .who-gemini::after { content: ""; top: calc(100% + 2px); width: calc(50% + 8px); height: calc(var(--gap) / 2); border-bottom-width: 2px; }
-#overview .who-claude::before, #overview .who-claude::after { left: 50%; border-left-width: 2px; }
-#overview .who-gemini::before, #overview .who-gemini::after { right: 50%; border-right-width: 2px; }
-#overview .who-claude::before { border-top-left-radius: 10px; } #overview .who-claude::after { border-bottom-left-radius: 10px; }
-#overview .who-gemini::before { border-top-right-radius: 10px; } #overview .who-gemini::after { border-bottom-right-radius: 10px; }
-#overview .who-gpt::after, #overview .who-github::before { content: ""; left: calc(50% - 1px); height: calc(var(--gap) / 2); border-left-width: 2px; }
-#overview .who-gpt::after { top: calc(100% + 2px); } #overview .who-github::before { bottom: calc(100% + 2px); }
+#overview .who-gpt, #overview .who-check { --who: var(--ok); } #overview .who-claude { --who: var(--ask); } #overview .who-gemini { --who: var(--go); }
+#overview li.here { background: var(--bg); box-shadow: 0 0 0 2px var(--who); }
+#overview li > button { flex-direction: row; flex-wrap: wrap; gap: 0 6px; align-items: baseline; align-content: center; width: 100%; min-width: 0; padding: 8px 6px; border: 0; border-radius: 14px; font-weight: 400; line-height: 1.35; }
+#overview li b { color: var(--who); font-size: 1.0625rem; font-weight: 700; }
+#overview .who-user b, #overview .who-done b { color: var(--text); }
+#overview li strong { font-size: var(--sub); font-weight: 600; }
+#overview li span { flex: 0 0 100%; min-width: 0; color: var(--soft); font-size: var(--tiny); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; padding: 0 4px 6px; }
+.chips:empty { display: none; }
+.chip { --tone: var(--off); gap: 3px; min-width: 44px; padding: 0 7px; border-color: var(--tone); border-radius: 14px; background: var(--card); font-size: var(--sub); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chip svg { width: 16px; height: 16px; color: var(--tone); stroke-width: 2; }
+.chip.go { --tone: var(--go); } .chip.bad { --tone: var(--bad); } .chip.ask, .chip.wait { --tone: var(--ask); }
+.chip[aria-expanded="true"] { background: var(--text); border-color: var(--text); color: var(--card); }
+.chip[aria-expanded="true"] svg { color: inherit; }
+#where { margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--bg); font-size: .9375rem; }
+#where > * + * { margin-top: var(--s1); }
+#where .top { display: flex; gap: var(--s1); align-items: flex-start; }
+#where h3 { flex: 1; min-width: 0; padding-top: 10px; font-size: 1rem; }
+#where h3:focus { outline: none; }
+#where-close { flex: none; border-color: transparent; color: var(--go); }
+#where p a { display: inline-flex; align-items: center; min-height: 44px; }
+#where ul { display: grid; gap: 6px; padding: 0; list-style: none; }
+#where ul button { flex-direction: column; align-items: flex-start; width: 100%; border-color: transparent; border-radius: 14px; background: var(--card); text-align: left; }
+#where dt { flex-basis: 5.5em; }
+@media (min-width: 640px) { #where .actions button { flex: 0 1 auto; } }
+/* The pattern of a line says what is known about that part of the way. Only the lines to and from Claude can change. */
+#overview .who-gpt, #overview .who-done { --way: dashed; } #overview .who-gemini { --way: dotted; }
+#overview [data-in="unknown"] .who-claude::before, #overview [data-in="unknown"] .who-gpt::after,
+#overview [data-out="unknown"] .who-claude::after, #overview [data-out="unknown"] .who-check::before { --way: dashed; }
+#overview [data-in="bad"] .who-claude::before, #overview [data-in="bad"] .who-gpt::after,
+#overview [data-out="bad"] .who-claude::after, #overview [data-out="bad"] .who-check::before { --wide: 4px; --ink: var(--bad); }
+#overview [data-in="ok"] .who-gpt::after, #overview [data-in="bad"] .who-gpt::after { --way: solid; }
+#overview li::before, #overview li::after { position: absolute; box-sizing: border-box; border: 0 var(--way) var(--ink); }
+#overview .who-gpt::before, #overview .who-done::before { content: ""; bottom: calc(100% + 2px); left: calc(50% - 1px); height: var(--gap); border-left-width: 2px; }
+#overview .who-claude::before, #overview .who-gemini::before { content: ""; bottom: calc(100% + 2px); width: calc(50% + 8px); height: calc(var(--gap) / 2); border-top-width: var(--wide); }
+#overview .who-claude::after, #overview .who-gemini::after { content: ""; top: calc(100% + 2px); width: calc(50% + 8px); height: calc(var(--gap) / 2); border-bottom-width: var(--wide); }
+#overview .who-claude::before { left: 50%; border-left-width: var(--wide); border-top-left-radius: 10px; }
+#overview .who-claude::after { left: 50%; border-left-width: var(--wide); border-bottom-left-radius: 10px; }
+#overview .who-gemini::before { right: 50%; border-right-width: 2px; border-top-right-radius: 10px; }
+#overview .who-gemini::after { right: 50%; border-right-width: 2px; border-bottom-right-radius: 10px; }
+#overview .who-gpt::after, #overview .who-check::before { content: ""; left: calc(50% - 1px); height: calc(var(--gap) / 2); border-left-width: var(--wide); }
+#overview .who-gpt::after { top: calc(100% + 2px); } #overview .who-check::before { bottom: calc(100% + 2px); }
+/* Wide screens: the same way from left to right. Both rows are equally high, so the parting is in the middle. */
+@media (min-width: 900px) {
+  #overview { padding: 24px; }
+  #overview ol { --gap: 32px; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 12px var(--gap); margin-top: 20px; }
+  #overview li:not(.who-claude, .who-gemini) { grid-column: auto; grid-row: 1 / 3; align-self: center; width: 100%; min-height: 112px; }
+  #overview .who-claude { grid-area: 1 / 3; } #overview .who-gemini { grid-area: 2 / 3; }
+  #overview li > button { padding: 12px 8px; }
+  #overview .who-gpt::before, #overview .who-done::before { inset: calc(50% - 1px) calc(100% + 2px) auto auto; width: var(--gap); height: 0; border-width: 2px 0 0; }
+  #overview .who-gpt::after, #overview .who-check::before { inset: calc(50% - 1px) auto auto calc(100% + 2px); width: calc(var(--gap) / 2); height: 0; border-width: var(--wide) 0 0; }
+  #overview .who-check::before { inset: calc(50% - 1px) calc(100% + 2px) auto auto; }
+  #overview .who-claude::before, #overview .who-gemini::before, #overview .who-claude::after, #overview .who-gemini::after { width: calc(var(--gap) / 2); height: calc(50% + 8px); border-width: 0; border-radius: 0; }
+  #overview .who-claude::before { inset: 50% calc(100% + 2px) auto auto; border-width: var(--wide) 0 0 var(--wide); border-top-left-radius: 10px; }
+  #overview .who-gemini::before { inset: auto calc(100% + 2px) 50% auto; border-width: 0 0 2px 2px; border-bottom-left-radius: 10px; }
+  #overview .who-claude::after { inset: 50% auto auto calc(100% + 2px); border-width: var(--wide) var(--wide) 0 0; border-top-right-radius: 10px; }
+  #overview .who-gemini::after { inset: auto auto 50% calc(100% + 2px); border-width: 0 2px 2px 0; border-bottom-right-radius: 10px; }
+}
 
 /* Flow and Map (#153 to #155). Two equal cards at the end of the first screen, one panel for everything else.
    Every state has its own line pattern and its own words, so colour is never the only sign. */
