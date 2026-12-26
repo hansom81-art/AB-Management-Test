@@ -159,6 +159,145 @@ async function main() {
       await context.close();
     }
 
+    // Flow and Map: two entries, one tap each, everything about a part on one screen (#153 to #155).
+    for (const [name, width, height, touch] of [["folded", 344, 882, true], ["unfolded", 690, 829, true], ["pc", 1280, 800], ["wide-folded", 430, 932, true], ["wide-unfolded", 960, 829]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR", deviceScaleFactor: shots ? 2 : 1, hasTouch: Boolean(touch) });
+      const page = await context.newPage(), problems = [];
+      page.setDefaultTimeout(10000);
+      page.on("pageerror", e => problems.push(e.message));
+      page.on("console", m => problems.push(m.text()));
+      await page.goto(`${url}?demo=1`);
+      await page.waitForSelector(".card");
+      assert.deepEqual(await page.locator("#doors b").allTextContents(), ["Flow", "Map"]);
+      assert.equal(await page.locator("body > button:visible, #doors button").count(), 4, "two entries besides the two quiet lines");
+      const [flow, entry, foot, cards] = await Promise.all(["#open-flow", "#open-map", "footer", "#cards"].map(s => page.locator(s).boundingBox()));
+      assert.ok(entry.y > cards.y + cards.height && entry.y < foot.y, "at the end of the first screen");
+      assert.deepEqual([flow.y, flow.width, flow.height], [entry.y, entry.width, entry.height]);
+      assert.equal(await page.textContent("#flow-line"), "#901 수신 확인"); // the newest work, waiting for its session
+      assert.match(await page.textContent("#map-line"), /^정상 \d+ · 구축 중 \d+ · 미확인 \d+$/);
+      await page.click("#open-map");
+      await page.waitForSelector("#node-gemini.s-bad"); // from the list of runs, which is read once the map is open
+      const inside = async selector => {
+        const [box, room] = await Promise.all([page.locator(selector).boundingBox(), page.locator("#map-canvas").boundingBox()]);
+        return box.x >= room.x - 1 && box.y >= room.y - 1 && box.x + box.width <= room.x + room.width + 1 && box.y + box.height <= room.y + room.height + 1;
+      };
+      for (const id of ["nexus", "user", "codex", "others", "ab"]) assert.ok(await inside(`#node-${id}`), `${name}: ${id} is seen without moving the map`);
+      const text = await page.$$eval(".node", all => all.filter(g => [...g.querySelectorAll("text")].some(t => t.getBBox().width > g.querySelector("rect").getBBox().width - 4)).map(g => g.id));
+      assert.deepEqual(text, [], `${name}: names fit into their boxes`);
+      const tiny = await page.$$eval(".node rect", all => all.map(r => r.getBoundingClientRect()).filter(b => b.width < 44 || b.height < 44).length);
+      assert.equal(tiny, 0, name);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-map.png` });
+      // Every state has its own pattern, not only its own colour.
+      const look = await page.evaluate(() => Object.fromEntries(["ok", "building", "bad", "plan", "optional", "unknown"].map(s => {
+        const c = getComputedStyle(document.querySelector(`#map-legend .s-${s}`)); return [s, [c.strokeDasharray, c.strokeWidth, c.stroke]]; })));
+      assert.equal(new Set(Object.values(look).map(v => v.slice(0, 2).join())).size, 6, JSON.stringify(look));
+      assert.equal(new Set(["ok", "building", "bad", "plan"].map(s => look[s][2])).size, 4);
+      const line = state => page.locator(`#map-canvas .wire.s-${state}`).count();
+      for (const state of ["ok", "building", "bad", "plan", "optional", "unknown"]) assert.ok(await line(state), `${name}: ${state}`);
+      // Details open on the same screen, name the cause and do not cover the node.
+      await page.click("#node-gemini");
+      const panel = await page.textContent("#map-detail");
+      assert.match(panel, /장애 원인Gemini 요청이 실패함해결 진행.+다음 조치.+마지막 확인.+근거/);
+      assert.doesNotMatch(panel, /null|undefined/);
+      const [node, sheet] = await Promise.all([page.locator("#node-gemini").boundingBox(), page.locator("#map-detail").boundingBox()]);
+      assert.ok(node.y + node.height <= sheet.y + 1 || node.x + node.width <= sheet.x + 1, `${name}: the panel covers the node`);
+      assert.equal(context.pages().length, 1);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-map-detail.png` });
+      await page.keyboard.press("Escape"); // first the panel, then the map
+      assert.ok(await page.isHidden("#map-detail") && await page.isVisible("#map-canvas"));
+      assert.equal(await page.evaluate(() => document.activeElement.id), "node-gemini");
+      // Zoom, move and back. Moving never opens a node.
+      const scale = () => page.$eval("#map-canvas svg > g", g => +/scale\(([\d.]+)/.exec(g.getAttribute("transform"))[1]);
+      await page.click("#map-fit");
+      const fit = await scale(), box = await page.locator("#node-nexus").boundingBox();
+      await page.click("#map-in");
+      assert.ok(await scale() > fit * 1.3);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 90, box.y + 90, { steps: 4 });
+      await page.mouse.up();
+      assert.ok(await page.isHidden("#map-detail"), "a drag is not a tap");
+      await page.mouse.wheel(0, -300);
+      await page.waitForFunction(k => +/scale\(([\d.]+)/.exec(document.querySelector("#map-canvas svg > g").getAttribute("transform"))[1] > k, fit * 1.5);
+      if (touch) { // two fingers
+        await page.click("#map-fit");
+        const room = await page.locator("#map-canvas").boundingBox(), cx = room.x + room.width / 2, cy = room.y + room.height / 2;
+        const cdp = await context.newCDPSession(page), send = (type, d) => cdp.send("Input.dispatchTouchEvent", { type,
+          touchPoints: d === null ? [] : [{ x: cx - d, y: cy, id: 1 }, { x: cx + d, y: cy, id: 2 }] });
+        await send("touchStart", 40);
+        for (const d of [50, 65, 80]) await send("touchMove", d);
+        await send("touchEnd", null);
+        assert.ok(await scale() > fit * 1.6, `${name}: pinch ${await scale()} from ${fit}`);
+        assert.ok(await page.isHidden("#map-detail"));
+        await page.click("#map-fit");
+        await page.tap("#node-claude");
+        await page.waitForSelector("#map-detail:not([hidden])");
+        await page.click("#map-detail-close");
+      }
+      await page.click("#map-fit");
+      assert.equal(await scale(), fit);
+      // Keyboard only.
+      await page.focus("#map-fit");
+      await page.focus("#node-user");
+      await page.keyboard.press("Enter");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "map-detail-title");
+      await page.click("#map-detail-close");
+      // The way of one real piece of work, then the same on the map.
+      await page.click("#map-close");
+      await page.click("#open-flow");
+      assert.deepEqual([await page.textContent("#map-title"), await page.isHidden("#map-views")], ["Flow", true]);
+      assert.doesNotMatch(await page.textContent("#map-steps"), /null|undefined/);
+      await page.selectOption("#map-task", "904");
+      assert.equal(await page.locator(".route li").count(), 9);
+      assert.match(await page.textContent(".route li.here"), /실행.*지금 단계/);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-map-flow.png` });
+      await page.click("#map-show-path");
+      assert.deepEqual(await page.locator(".sign.way").allTextContents(), ["4", "3", "5"]);
+      assert.equal(await page.locator(".sign.way.s-building").textContent(), "5");
+      if (shots) await page.screenshot({ path: `${shots}/${name}-map-path.png` });
+      await page.click("#map-path-off");
+      assert.equal(await page.locator(".sign.way").count(), 0);
+      await page.click("#map-close");
+      await page.click("#open-flow");
+      await page.selectOption("#map-task", "none");
+      assert.match(await page.textContent("#map-steps"), /실제로 확인된 상태가 아니며/);
+      assert.equal(await page.locator(".route li.s-ok").count(), 0); // the plain route claims nothing
+      await page.click("#map-close");
+      await page.click("#open-map");
+      // The list holds every node and opens the same details.
+      await page.click("#map-view-list");
+      assert.equal(await page.locator("#map-list button").count(), await page.evaluate(async () => (await import("./map-data.js")).MAP.nodes.length));
+      if (shots) await page.screenshot({ path: `${shots}/${name}-map-list.png` });
+      await page.click("#item-command");
+      assert.match(await page.textContent("#map-detail"), /예정 · 승인 전.*먼저 필요.*로그인/);
+      await page.click("#map-detail-close");
+      const turn = async view => {
+        if (await page.isVisible("#map-close")) await page.click("#map-close");
+        await page.click(view === "flow" ? "#open-flow" : "#open-map");
+        if (view !== "flow") await page.click(`#map-view-${view}`);
+      };
+      for (const view of ["board", "flow", "list"]) {
+        await turn(view);
+        const [over, small] = await page.evaluate(() => [Math.max(...[...document.querySelectorAll("#map, #map-flow, #map-list")].map(b => b.scrollWidth - b.clientWidth)),
+          [...document.querySelectorAll("#map button, #map a, #map select")].filter(b => b.offsetParent && (b.getBoundingClientRect().height < 43.5 || b.getBoundingClientRect().width < 43.5)).map(b => b.textContent)]);
+        assert.ok(over <= 0, `${name} ${view}: ${over}px too wide`);
+        assert.deepEqual(small, [], `${name} ${view}`);
+      }
+      // Large text and a narrow screen: the list and the panel stay usable.
+      await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+      for (const view of ["list", "flow", "board"]) {
+        await turn(view);
+        const over = await page.evaluate(() => Math.max(...[...document.querySelectorAll("#map, #map-flow, #map-list")].map(b => b.scrollWidth - b.clientWidth)));
+        assert.ok(over <= 0, `${name} ${view} at 200%: ${over}px too wide`);
+        if (shots) await page.screenshot({ path: `${shots}/${name}-map-200-${view}.png` });
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+      await page.click("#map-close");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "open-map");
+      assert.deepEqual(problems, [], name);
+      await context.close();
+    }
+
     // Copying, the fallback without a clipboard, both entries and the unverified "done" mark.
     for (const [name, width, height] of [["folded", 344, 882], ["pc", 1280, 800]]) {
       const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
@@ -219,6 +358,7 @@ async function main() {
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await page.click("#tab-trouble");
     await page.click("#more-906");
+    await page.click("#open-flow");
     const cdp = await context.newCDPSession(page);
     assert.deepEqual((await cdp.send("Page.getAppManifest")).errors, []);
     assert.deepEqual((await cdp.send("Page.getInstallabilityErrors")).installabilityErrors
@@ -235,6 +375,8 @@ async function main() {
     site.change = (_, body) => body.replace(VERSION, NEXT);
     await resume();
     await page.waitForSelector(`meta[content="${NEXT}"]`, { state: "attached" });
+    await page.waitForSelector("#map[open] #map-flow:not([hidden])"); // the map is still there after the update
+    await page.click("#map-close");
     await page.waitForSelector("#tab-trouble[aria-pressed=true]");
     assert.ok(await page.locator("details:has(#more-906)").evaluate(d => d.open && Boolean(d.querySelector("textarea"))));
     assert.deepEqual(await page.evaluate(() => caches.keys()), [`ab-dashboard-${NEXT}`]);
@@ -273,6 +415,13 @@ async function main() {
       assert.equal(await live.textContent("#need-title"), "최신 상태 미확인"); // never "nothing to do"
       assert.equal(await live.textContent("#tab-decide"), "–조치 필요 · 미확인");
       if (shots) await live.screenshot({ path: `${shots}/error-${name}.png` });
+      // The map claims nothing it cannot read. Only a broken connection is red; a used-up limit is a pause.
+      await live.click("#open-map");
+      assert.match(await live.textContent("#map-note"), /이전 정보$/);
+      assert.equal(await live.locator("#map-canvas .node.s-ok").count(), 0);
+      assert.equal(await live.locator("#map-canvas .wire.s-bad").count(), name === "limit" ? 0 : 1);
+      if (shots) await live.screenshot({ path: `${shots}/map-error-${name}.png` });
+      await live.click("#map-close");
       assert.equal(await live.isDisabled("#refresh"), name === "limit");
       mode = "ok";
       // Nothing is asked before a limit ends. After that, small steps with real pauses:
@@ -280,6 +429,7 @@ async function main() {
       if (name === "limit") await live.clock.runFor(1790e3);
       for (let n = 0; n < 31; n++) { await live.clock.runFor(10e3); await live.waitForTimeout(50); }
       await live.waitForSelector("#problem", { state: "hidden" });
+      assert.match(await live.textContent("#map-line"), /^정상/);
     }
 
     // A request is checked again right before the user acts on it (#113, the case of PR #110).
@@ -392,6 +542,11 @@ async function main() {
     await live.reload();
     await live.waitForSelector("#problem:not([hidden])");
     assert.match(await live.textContent("#problem"), /인터넷 연결 없음.*아래는 이전 정보입니다/);
+    await live.click("#open-map"); // from its own files, without a connection
+    assert.match(await live.getAttribute("#node-nexus", "aria-label"), /장애/);
+    await live.click("#node-nexus");
+    assert.match(await live.textContent("#map-detail"), /장애 원인인터넷 연결 없음/);
+    if (shots) await live.screenshot({ path: `${shots}/map-offline.png` });
     const kept = await live.evaluate(async () => {
       const urls = [];
       for (const name of await caches.keys()) {

@@ -6,6 +6,9 @@ import { Feed, slim } from "../docs/dashboard/feed.js";
 import { readOnce, Share } from "../docs/dashboard/share.js";
 import { demo } from "../docs/dashboard/demo.js";
 import { entries, mask, message } from "../docs/dashboard/help.js";
+import { chart, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
+import { MAP } from "../docs/dashboard/map-data.js";
+import { existsSync } from "node:fs";
 
 const NOW = Date.parse("2026-12-25T06:00:00Z");
 const view = (change = () => {}) => {
@@ -907,4 +910,155 @@ test("an order after the end is on its way, and one that a follow-up names has m
   const state = c => c.requests.find(r => r.id === "C-99990").state;
   assert.equal(state(late()), "waiting");
   assert.equal(state(late(d => { d.issues.find(i => i.number === 914).body = "후속: #912\nC-99990"; })), "moved");
+});
+
+test("a watcher that missed the claim does not undo finished work (#127)", () => {
+  const c = card(912, d => {
+    const old = d.comments.find(x => x.body.includes('"AB-912"')), at = "2026-12-25T01:30:00Z";
+    d.comments.push({ ...old, id: old.id + 5000, user: { login: "github-actions[bot]" }, body: `<!-- agent-run:v1 ${JSON.stringify({
+      task_id: "AB-912", issue: 912, state: "failed", created_at: at, heartbeat_at: at, reason: "세션이 작업을 맡지 않음",
+      history: [{ at, event: "queued" }, { at, event: "failed" }] })} -->` });
+  });
+  assert.equal(c.status.label, "검증 완료 · 병합됨");
+});
+
+const DAY = 24 * 3600e3;
+/** The real map, last checked an hour before the synthetic records are read. */
+const FACTS = { ...MAP, nodes: MAP.nodes.map(n => n.seen ? { ...n, seen: { ...n.seen, at: new Date(NOW - 3600e3).toISOString() } } : n) };
+const mapped = ({ change = () => {}, now = NOW, map = FACTS, ...facts } = {}) => {
+  const data = demo(NOW);
+  change(data);
+  const records = data.comments.map(readComment).filter(r => r && !r.broken);
+  return chart(map, { cards: build(data.issues, records, now).cards, records, runs: readRuns(data.runs), readAt: now, stale: false,
+    trouble: null, screenAt: now, ...facts }, now);
+};
+const part = (id, options) => { const m = mapped(options); return m.node.get(id) ?? m.links.find(l => l.id === id); };
+
+test("the map data is complete, free of circles and names its sources", () => {
+  const ids = MAP.nodes.map(n => n.id), at = new Map(MAP.nodes.map(n => [n.id, n]));
+  assert.equal(new Set([...ids, ...MAP.links.map(l => l.id)]).size, ids.length + MAP.links.length);
+  for (const n of MAP.nodes) {
+    assert.ok(n.role && n.source && !(n.proof && n.state), n.id);
+    assert.ok(n.proof || ["building", "plan", "optional", "unknown"].includes(n.state), `${n.id}: "ok" is never written by hand`);
+    if (n.state === "plan") assert.ok(n.gate, `${n.id} says what has to happen first`);
+    if (n.state === "building") assert.ok(n.seen, `${n.id} has evidence`);
+    if (n.seen) assert.ok(Date.parse(n.seen.at) && n.seen.url && n.seen.text, n.id);
+    if (n.source.startsWith("blob/main/")) assert.ok(existsSync(new URL(`../${n.source.slice(10)}`, import.meta.url)), n.source);
+    const seen = new Set(), walk = id => { assert.ok(at.has(id), id); if (id === n.id) assert.fail(`circle at ${id}`); if (!seen.has(id)) { seen.add(id); (at.get(id).needs || []).forEach(walk); } };
+    (n.needs || []).forEach(walk);
+    for (const o of MAP.nodes) if (o !== n) assert.ok(Math.abs(o.x - n.x) >= ((o.w || 78) + (n.w || 78)) / 2 || Math.abs(o.y - n.y) >= 58, `${n.id} covers ${o.id}`);
+  }
+  for (const l of MAP.links) assert.ok(at.has(l.from) && at.has(l.to) && l.how && (l.proof || l.like || l.state === "unknown"), l.id);
+  for (const r of ROUTE) for (const id of r.on) assert.ok(MAP.links.some(l => l.id === id), id);
+});
+
+test("the map claims only what live records prove", () => {
+  assert.equal(part("order").state, "ok"); // a session received an order from GPT
+  assert.match(part("order").text, /수신함/);
+  assert.equal(part("claude").state, "ok");
+  assert.equal(part("deploy").state, "ok");
+  assert.equal(part("command-in").state, "unknown"); // talks leave no public record
+  for (const id of ["codex", "command", "store", "snapshot"]) assert.equal(part(id).state, "plan", id);
+  assert.equal(part("muse").state, "optional"); // not used by choice: neither trouble nor unknown (#155)
+  assert.equal(part("mailbox").state, "optional");
+  assert.equal(part("muse", { stale: true }).state, "optional");
+  // Registered issues and merged PRs alone prove nothing.
+  const bare = { change: d => { d.comments = []; d.runs = []; }, screenAt: null };
+  assert.equal(part("order", bare).state, "bad"); // registered long ago, and no session ever came
+  for (const id of ["answer", "gpt", "claude", "checks", "actions", "deploy", "screen"]) assert.equal(part(id, bare).state, "unknown", id);
+});
+
+test("a real failure is red with its cause, and success after it ends that", () => {
+  const gemini = part("gemini");
+  assert.deepEqual([gemini.state, gemini.cause], ["bad", "Gemini 요청이 실패함"]);
+  const again = { change: d => { d.runs.push({ ...d.runs[2], conclusion: "success", updated_at: "2026-12-25T05:59:00Z" }); } };
+  assert.equal(part("gemini", again).state, "ok");
+  assert.equal(part("relay", again).state, "ok");
+  const lost = part("order", { change: d => { d.comments = d.comments.filter(c => c.issue_url.endsWith("/901"));
+    d.comments[0].body = d.comments[0].body.replaceAll("05:59", "05:50"); } });
+  assert.equal(lost.state, "bad");
+  assert.match(lost.cause, /#901 미착수/);
+  assert.ok(lost.fix && lost.next && gemini.fix && gemini.next);
+  const silent = part("answer", { change: d => { d.comments = d.comments.filter(c => !/Q-92[03]/.test(c.body)); } });
+  assert.deepEqual([silent.state, silent.cause], ["bad", "Q-921-1 질문의 답이 기한까지 오지 않음"]);
+  const dead = part("claude", { change: d => { d.comments = d.comments.filter(c => c.issue_url.endsWith("/906")); } });
+  assert.deepEqual([dead.state, dead.cause], ["bad", "실행 미확인 · 작동 신호 끊김"]);
+});
+
+test("old or unreadable records turn neutral and keep the time of the last proof", () => {
+  const later = part("claude", { now: NOW + 4 * DAY });
+  assert.equal(later.state, "stale");
+  assert.ok(later.at < NOW);
+  const trouble = { name: "인터넷 연결 없음", why: "오프라인", broken: true }, off = mapped({ stale: true, trouble });
+  assert.deepEqual(off.links.filter(l => l.state === "bad").map(l => l.id), ["read"]); // only this was measured
+  assert.equal(off.node.get("claude").state, "stale");
+  assert.equal(off.node.get("logos").state, "stale");
+  assert.equal(off.node.get("command").state, "plan");
+  assert.ok(!off.counts.ok && !off.counts.building);
+  const paused = mapped({ stale: true, trouble: { ...trouble, broken: false } }); // the hourly limit is no failure
+  assert.equal(paused.trouble.length, 0);
+  assert.equal(paused.node.get("nexus").state, "stale");
+  const first = mapped({ readAt: null, change: d => { d.comments = []; d.issues = []; d.runs = []; }, screenAt: null });
+  assert.ok(!first.counts.ok && first.node.get("claude").state === "unknown");
+  assert.equal(part("logos", { now: Date.parse("2027-02-01T00:00:00Z") }).state, "stale"); // also what was written by hand
+});
+
+test("work on a part shows as being built, work that stopped as trouble", () => {
+  const map = (id, issue) => ({ ...FACTS, nodes: FACTS.nodes.map(n => n.id === id ? { ...n, issues: [issue] } : n) });
+  assert.deepEqual([part("search", { map: map("search", 904) })].map(n => [n.state, n.text]), [["building", "#904 실행 중"]]);
+  assert.equal(part("search", { map: map("search", 912) }).state, "plan"); // a merge alone does not make it work
+  const stuck = part("logos", { map: map("logos", 916) });
+  assert.deepEqual([stuck.state, stuck.cause], ["bad", "#916 멈춤 · 실패"]);
+});
+
+test("only trusted, finished runs count", () => {
+  const run = { path: ".github/workflows/gemini-check.yml", event: "workflow_dispatch", conclusion: "success",
+    updated_at: "2026-12-25T05:00:00Z", html_url: `https://github.com/${REPO}/actions/runs/7` };
+  assert.ok(readRuns([run]).gemini.ok);
+  for (const change of [{ conclusion: "cancelled" }, { conclusion: "skipped" }, { conclusion: null }, { event: "pull_request" },
+    { path: "constructor" }, { html_url: "https://example.com/" }, { updated_at: "?" }]) assert.deepEqual(readRuns([{ ...run, ...change }]), {}, JSON.stringify(change));
+  const known = readRuns([run]);
+  assert.deepEqual(readRuns([], known), known); // the short list no longer contains it
+  assert.equal(readRuns([{ ...run, updated_at: "2026-12-25T04:00:00Z" }], known).gemini.ok.at, known.gemini.ok.at);
+});
+
+test("the way of an order separates received, running, delivered, tested and reviewed", () => {
+  const states = (n, change) => track(card(n, change), NOW).steps.map(s => s.state).join(" ");
+  assert.equal(states(901), "unknown ok ok now todo todo todo todo todo"); // registered is not received
+  assert.equal(states(904), "unknown ok ok ok now todo todo todo todo");
+  assert.equal(states(905), "unknown ok ok ok unknown todo todo todo todo"); // a signal alone is not work
+  assert.equal(states(906), "unknown ok ok ok bad todo todo todo todo");
+  assert.equal(states(924), "unknown ok ok ok ok ok now todo todo");
+  assert.equal(states(908), "unknown ok ok ok ok ok ok unknown now");
+  assert.equal(states(912), "unknown ok ok ok ok ok ok unknown ok"); // merged, yet nobody recorded a review
+  assert.equal(states(914).split(" ")[6], "skip");
+  assert.equal(track(card(904), NOW).current, "run");
+  assert.equal(track(card(907), NOW).current, "run"); // waits for the user before any result exists
+  assert.equal(track(card(912), NOW).current, null);
+  assert.ok(track(card(907), NOW).side.some(s => /사용자 조치 필요/.test(s.text)));
+  assert.ok(track(card(923), NOW).side.some(s => /^Q-923-1 .*수신 확인/.test(s.text)));
+  const own = d => { delete d.issues.find(i => i.number === 904).performed_via_github_app; };
+  assert.equal(states(904, own), "skip skip ok ok now todo todo todo todo"); // not everything goes through GPT
+  for (const c of view().cards) {
+    const way = track(c, NOW);
+    assert.ok(way.steps.length === ROUTE.length && way.steps.every(s => s.state && s.text), c.number);
+    if (c.number === 918) assert.ok(!/비공개/.test(JSON.stringify(way)));
+  }
+});
+
+test("the map costs one request per half hour, only while it is open, and none near the limit", async () => {
+  const w = limited(), page = w.open(w.store());
+  await page.read();
+  const before = w.used;
+  await page.read({ gap: 15e3, runs: true }); // even right after a normal read
+  assert.ok(page.feed.runsAt && !page.feed.runsDue());
+  const first = w.used - before;
+  w.now += 60e3;
+  await page.read({ runs: true });
+  assert.ok(first <= 3 && w.used - before - first <= 2, `${first}, ${w.used - before}`);
+  assert.equal(page.feed.error, null); // the answer here is not a list of runs
+  w.now += 31 * 60e3;
+  assert.equal(page.feed.runsDue(), true);
+  Object.assign(page.feed, { remaining: 6, resetAt: w.now + 9e5 });
+  assert.equal(page.feed.runsDue(), false);
 });

@@ -158,8 +158,9 @@ function settlePull(pull, check) {
 
 function currentRecord(records) {
   const last = records.at(-1);
-  // Actions may write "queued" just after a fast session already claimed the issue.
-  if (last?.state === "queued" && !last.retry) return records.findLast(r => r.attempt) || last;
+  // Actions may write "queued" just after a fast session already claimed the issue. A watcher that missed
+  // the claim then ends that record as "failed", although the session went on (#127).
+  if (["queued", "failed"].includes(last?.state) && !last.attempt && !last.retry) return records.findLast(r => r.attempt) || last;
   return last;
 }
 

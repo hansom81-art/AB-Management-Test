@@ -108,5 +108,9 @@ export function demo(now) {
   post(907, `<!-- agent-run:v1 ${JSON.stringify({ state: "succeeded", attempt: 9, history: [],
     created_at: iso(1), heartbeat_at: iso(1) })} -->`, { login: "someone-else" });
   post(914, "<!-- agent-run:v1 {잘린 기록 -->");
-  return { issues, comments, pulls };
+  const done = (path, event, conclusion, min) => ({ path, event, conclusion, updated_at: iso(min), html_url: run });
+  const runs = [done(".github/workflows/agent-run-verify.yml", "pull_request", "success", 6),
+    done("dynamic/pages/pages-build-deployment", "dynamic", "success", 30),
+    done(".github/workflows/gemini-check.yml", "workflow_dispatch", "failure", 20)];
+  return { issues, comments, pulls, runs };
 }

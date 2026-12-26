@@ -3,6 +3,10 @@ import { Feed, SPENT, UNREACHED } from "./feed.js";
 import { ofDevice, readOnce, Share } from "./share.js";
 import { demo } from "./demo.js";
 import { entries, message } from "./help.js";
+import { clock, el, heading, link, svg } from "./dom.js";
+import { chart } from "./map.js";
+import { MAP } from "./map-data.js";
+import { MapView } from "./map-view.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
 const TABS = [["active", "진행 중", "play"], ["done", "완료", "check"], ["decide", "조치 필요", "alert"], ["verify", "검증 중", "shield"]];
@@ -45,41 +49,19 @@ const saved = history.state || {}; // survives the reload after an update
 let tab = saved.tab in EMPTY ? saved.tab : null, shown = PAGE, timer = null, busy = null, nextAt = null;
 const opened = new Set(saved.opened), marked = new Set(saved.marked);
 const drafts = new Map(); // messages the user is editing, by issue number
-const update = { at: null, text: "확인 전" };
+const update = { at: null, text: "확인 전", okAt: null };
 const keep = extra => history.replaceState({ ...history.state, tab, opened: [...opened],
   marked: [...marked], ...extra }, "");
 
 async function demoFetch(url) {
   const data = demo(Date.now()), pull = /\/pulls\/(\d+)$/.exec(url);
+  if (url.includes("/actions/runs")) return new Response(JSON.stringify({ workflow_runs: data.runs }));
   if (pull) return new Response(JSON.stringify(data.pulls.find(p => p.number === +pull[1])));
   return new Response(JSON.stringify(url.includes("/comments") ? data.comments : data.issues));
 }
 
-/** All text goes through textContent, never through HTML. */
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key in node) node[key] = value; else node.setAttribute(key, value);
-  }
-  node.append(...children.filter(c => c !== null && c !== undefined));
-  return node;
-}
 /** A line icon from the sprite in index.html. The words next to it carry the meaning. */
-function icon(name) {
-  const make = (tag, props) => {
-    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [key, value] of Object.entries(props)) node.setAttribute(key, value);
-    return node;
-  };
-  const svg = make("svg", { "aria-hidden": "true" });
-  svg.append(make("use", { href: `#i-${name}` }));
-  return svg;
-}
-const link = (href, label) =>
-  el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
-const clock = at => new Date(at).toLocaleString("ko-KR", {
-  month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit",
-  second: "2-digit", timeZone: "Asia/Seoul" });
+const icon = name => svg("svg", { "aria-hidden": "true" }, svg("use", { href: `#i-${name}` }));
 
 const row = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, ...value));
 
@@ -241,7 +223,6 @@ function details(c, now) {
 }
 
 const flow = f => el("p", { className: f.bad ? "flow failed" : "flow" }, `${f.from} → ${f.to} ${f.text}`);
-const heading = c => c.title.replace(/^\[GPT[^\]]*\]\s*/, "");
 
 function card(c, now) {
   const open = opened.has(c.number);
@@ -295,6 +276,16 @@ function facts() {
 }
 
 function show(id, message) { $(id).hidden = !message; $(id).textContent = message || ""; }
+
+/** The map uses the same records as the list. It adds no judgement of its own about a piece of work. */
+function showMap(all, now, problem) {
+  const e = feed.error, why = e && (WHY[e.kind] || WHY.http);
+  const trouble = e && { name: `${why[0]} · ${code()}`, why: why[1], broken: ![...SPENT, "slow"].includes(e.kind) };
+  map.update(chart(MAP, { cards: all, records: [...feed.comments.values()].filter(r => !r.broken), runs: feed.runs,
+    readAt: feed.readAt, stale: Boolean(problem), trouble, screenAt: update.okAt }, now), all,
+  problem ? `${problem[0]} · ${feed.readAt ? `${clock(feed.readAt)}의 이전 정보` : "아직 확인하지 못함"}`
+    : feed.readAt ? `${clock(feed.readAt)} 기준` : "불러오는 중입니다.");
+}
 
 /** The bell: what the user has to do, taken from the same list as the card. */
 function need(list, old) {
@@ -352,6 +343,7 @@ function render() {
   if (!feed.readAt) {
     counts(null);
     need([], true);
+    showMap([], now, problem);
     return;
   }
 
@@ -361,6 +353,7 @@ function render() {
   const of = name => all.filter(c => c.status.tab === name);
   need(of("decide"), Boolean(problem));
   counts(all, Boolean(problem));
+  showMap(all, now, problem);
   // Not among the four: work that stopped or waits for an answer, and work that was replaced, repeated or closed.
   $("tab-trouble").hidden = !of("trouble").length && tab !== "trouble";
   $("tab-trouble").textContent = `해결 중 ${of("trouble").length}건 (멈춤 · 답변 대기)`;
@@ -390,7 +383,7 @@ function plan() {
   clearTimeout(timer);
   const active = cards().cards.some(c => ["go", "wait"].includes(c.status.tone));
   nextAt = document.hidden ? null : Date.now() + feed.wait(active);
-  if (nextAt) timer = setTimeout(() => load({ gap: FRESH }), nextAt - Date.now());
+  if (nextAt) timer = setTimeout(() => load({ gap: FRESH, runs: map.open }), nextAt - Date.now());
 }
 
 /** One read at a time. Whoever asks meanwhile waits for the same one. */
@@ -407,6 +400,9 @@ function load(options) {
   return busy;
 }
 
+const map = new MapView({ saved: saved.map, keep: state => keep({ map: state }), opened: () => {
+  if (feed.runsDue() && !(feed.error?.until > Date.now())) load({ gap: FRESH, runs: true });
+} });
 for (const name of ["trouble", "past"]) $(`tab-${name}`).addEventListener("click", () => go(name));
 for (const name of ["alerts", "settings"]) {
   const box = $(name);
@@ -456,6 +452,7 @@ async function checkUpdate() {
   try {
     await registration.update();
     update.text = registration.installing || registration.waiting ? "새 버전을 받는 중" : "최신";
+    update.okAt = Date.now();
   } catch { update.text = "확인하지 못함"; }
   update.at = Date.now();
   workers.controller?.postMessage("version");
@@ -481,4 +478,5 @@ showTheme();
 
 $("demo").hidden = !isDemo;
 if (feed.adopt(share.load())) plan(); // shown at once, with its real time, while the new read runs
-load({ gap: FRESH }).then(resume);
+map.restore();
+load({ gap: FRESH, runs: map.open }).then(resume);
