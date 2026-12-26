@@ -1,0 +1,17 @@
+{
+  "name": "AB WORKSPACE",
+  "short_name": "AB WORKSPACE",
+  "description": "경영지원팀의 업무 현황, 프로젝트, AI Lab, 자료실 (공개 시험판, 지어낸 예시)",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fefefe",
+  "theme_color": "#f5f5f7",
+  "icons": [
+    { "src": "icons/ab-1-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/ab-1-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/ab-1-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/ab-1-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

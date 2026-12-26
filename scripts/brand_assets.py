@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replaces the NEXUS icons with ones cut from the approved logo. See docs/brand.md.
+"""Replaces the icons of NEXUS, or of the app given with --app, with ones cut from the approved logo. See docs/brand.md.
 
 Only crops, scales and centres the approved artwork. It never draws, recolours or stretches it.
 """
@@ -112,10 +112,11 @@ def main():
     parser.add_argument("--box", required=True, help="홈 화면 아이콘에 넣을 그림의 왼쪽,위,오른쪽,아래 픽셀")
     parser.add_argument("--small", help="48px 아이콘에 넣을 부분(글씨를 뺀 심벌)의 왼쪽,위,오른쪽,아래 픽셀")
     parser.add_argument("--name", required=True, help="새 파일 이름의 앞부분. 예: nexus-3")
+    parser.add_argument("--app", type=pathlib.Path, default=dashboard_version.APP, help="앱 폴더. 기본값은 NEXUS")
     args = parser.parse_args()
     try:
         box, small = (text and tuple(int(n) for n in text.split(",")) for text in (args.box, args.small))
-        print(json.dumps(apply(args.source, box, args.name, small=small)))
+        print(json.dumps(apply(args.source, box, args.name, args.app, small=small)))
     except (ValueError, OSError) as error:
         sys.exit(f"거부: {error}")
 
