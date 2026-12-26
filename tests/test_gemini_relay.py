@@ -37,7 +37,7 @@ class GeminiRelay(unittest.TestCase):
                      ("page", "q", "https://localhost/"), ("search", "q", VIDEO), ("search", " "),
                      ("search", "가" * 2001), ("shell", "q"),
                      ("sound", "q", "https://example.com/a.mp4"), ("clip:5-9", "q", "https://example.com/a.mp4"),
-                     ("clip:9-5", "q", VIDEO), ("clip:0-61", "q", VIDEO), ("clip:1-2;x", "q", VIDEO), ("search", "q", "", "gemini-3-pro")):
+                     ("clip:9-5", "q", VIDEO), ("clip:0-601", "q", VIDEO), ("clip:1-2;x", "q", VIDEO), ("search", "q", "", "gemini-3-pro")):
             with self.subTest(args), self.assertRaises(self.relay.Refused):
                 self.relay.request(*args)
 

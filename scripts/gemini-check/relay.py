@@ -38,8 +38,8 @@ def request(kind, question, url="", model=MODELS[0]):
     """The checked request. Its id depends only on its content, so a repeat is recognised."""
     question, url = " ".join(question.split()), url.strip()
     clip = CLIP.fullmatch(kind)
-    if clip and not 0 < int(clip[2]) - int(clip[1]) <= 60:
-        raise Refused("구간은 1~60초여야 함")
+    if clip and not 0 < int(clip[2]) - int(clip[1]) <= 600:
+        raise Refused("구간은 1~600초여야 함")
     if not (clip or kind in KINDS) or model not in MODELS:
         raise Refused("지원하지 않는 종류 또는 모델")
     if not 1 <= len(question) <= LIMIT:
