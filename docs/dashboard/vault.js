@@ -114,7 +114,7 @@ export class Vault {
     // A search in the user's own Drive: it needs their login and tells nobody the address of the file.
     if (now.vault) links.append(link(`https://drive.google.com/drive/search?q=${encodeURIComponent(`${now.project}-${now.asset}-${now.version}`)}`, "비공개 보관함"));
     if (now.checked_on) box.append(el("p", { class: "small" }, `보관함 원본 대조: ${now.checked_on}`));
-    box.append(links, this.past(before, drafts));
+    box.append(links, this.past(before, drafts) ?? "");
     return box;
   }
 

@@ -447,6 +447,7 @@ async function main() {
         if (how === "swapped") assert.match(await page.textContent("#vault-nexus-logo"), /승인된 원본과 다릅니다/);
         for (const id of ["common-logo-set", "bch-logo", "bch-ui"]) assert.match(await page.textContent(`#vault-${id}`), /승인본 미확보/);
         assert.match(await page.textContent("#vault-nexus-logo"), /현재 승인본 버전 2 · 2026-12-26 승인.*이전 승인본 · 버전 1.*합본/);
+        assert.doesNotMatch(await page.innerText("#vault"), /null|undefined|NaN/); // an asset without a history said "null" once
         // The address of a private file is not on the public page. The search needs the user's own login.
         const html = await page.content();
         for (const id of shelf.flatMap(i => [i.vault, ...(i.source ?? "").match(/(?<=\/d\/)[\w-]+/g) ?? []]).filter(Boolean)) assert.ok(!html.includes(id), id);
