@@ -164,6 +164,16 @@ def known(gh, issue, question, key):
     return max(found, key=lambda q: (q["state"] == "answered", q["comment_id"]), default=None)
 
 
+def open_elsewhere(gh, issue):
+    """Questions on other issues that still need GPT. It looks at the issue it just registered, not at old ones (#167)."""
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=FRESH)
+    recent = list(gh.pages(f"issues/comments?since={since:%Y-%m-%dT%H:%M:%SZ}"))
+    found = [q for q in (parse(c, gh.owner) for c in recent) if q and q["issue"] != issue]
+    for q in found:
+        update(q, recent, gh.owner)
+    return [q["id"] for q in found if q["state"] in OPEN]
+
+
 def ask(gh, issue, question, tried, fallback=None, key=None, minutes=DEADLINE):
     if not clean(question) or not clean(tried):
         raise RunError("질문과 이미 시도한 것(근거)이 모두 필요합니다")

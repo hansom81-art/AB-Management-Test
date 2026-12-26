@@ -93,6 +93,15 @@ class Changing(unittest.TestCase):
         (self.root / item["file"]).write_bytes(b"changed later")
         self.assertTrue(approved.problems(self.items, self.root))
 
+    def test_an_original_in_the_shared_folder_is_not_called_missing(self):
+        item = self.add("second", "1" * 64, "2026-01-02")
+        self.assertIn("미확보", approved.original(item))
+        item["source"] = "ChatGPT Library x.png"
+        self.assertIn("미확보", approved.original(item))
+        item["source"] = "https://drive.google.com/file/d/abc/view"
+        self.assertNotIn("미확보", approved.original(item))
+        self.assertIn("got", approved.original(item))
+
     def test_a_damaged_list_is_not_saved(self):
         self.add("second", "1" * 64, "2026-01-02")
         path = self.root / "list.json"

@@ -87,6 +87,8 @@ def original(item):
         return "글자 값 자체가 원본입니다"
     if item["file"]:
         return "저장소에 있음"
+    if "drive.google.com/file/d/" in (item["source"] or ""):
+        return "Google Drive에 있음(source). 내려받아 verify로 대조하고, 공개해도 되는 자산이면 got으로 보관하세요"
     return "미확보. 비슷하게 만들거나 이전 버전으로 대신하지 말고 docs/approved-assets.md의 복구 순서를 따르세요"
 
 
