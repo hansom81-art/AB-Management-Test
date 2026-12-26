@@ -79,6 +79,15 @@ class Results(unittest.TestCase):
         self.assertEqual(set(out["evidence"]["sources"].values()), {"none"})
         self.assertEqual({c["confidence"] for c in out["result"]["claims"]}, {"unknown"})
 
+    def test_finish_step_and_written_out_question_from_a_real_run(self):
+        items = events()
+        items.insert(4, {"event": "step_update", "step_update": {"state": "DONE", "step_type": "finish"}})
+        claims = items[-1]["structured_output"]["claims"]
+        claims[0]["question"], claims[1]["question"] = "Q1. 합성 질문?", "질문 2"
+        self.assertEqual(run(items), run(events()))
+        claims[0]["question"] = "합성 질문?"
+        self.assertEqual(run(items)["state"], "failed")
+
     def test_uncertainties_stay_within_the_limit(self):
         items = events("search-only")
         items[-1]["structured_output"]["uncertainties"] = ["합성"] * 50
