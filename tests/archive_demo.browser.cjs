@@ -34,7 +34,8 @@ async function main() {
   page.on("console", m => problems.push(m.text()));
   page.on("request", r => asked.push(`${r.method()} ${r.url()}`));
 
-  for (const [name, width, height, colorScheme] of [["folded", 344, 882, "light"], ["unfolded", 690, 829, "light"], ["dark", 344, 882, "dark"]]) {
+  for (const [name, width, height, colorScheme] of [["folded", 344, 882, "light"], ["wide-phone", 430, 932, "light"], ["unfolded", 690, 829, "light"],
+    ["tablet", 960, 829, "light"], ["pc", 1280, 900, "light"], ["dark", 344, 882, "dark"]]) {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme });
     for (const [hash, wait] of [["", ".item"], ["library", "#items .item"], ["yt-WP6g1zump_o", ".moments"]]) {
@@ -49,6 +50,24 @@ async function main() {
       if (shots) await page.screenshot({ path: `${shots}/demo-${name}-${hash || "home"}.png` });
     }
   }
+
+  // Text at twice the size still fits, and the keyboard alone reaches another screen with a visible outline.
+  for (const hash of ["", "library", "yt-WP6g1zump_o"]) {
+    await page.goto(`${url}#${hash}`);
+    await page.waitForSelector(hash.startsWith("yt") ? ".moments" : ".item");
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; document.getElementById("install").hidden = false; });
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(wide <= 0, `200% ${hash}: ${wide}px too wide`);
+  }
+  await page.goto(url);
+  await page.reload();
+  await page.waitForSelector(".item");
+  for (let i = 0; i < 10 && await page.evaluate(() => document.activeElement.textContent) !== "보관함"; i++) await page.keyboard.press("Tab");
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "none");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#items .item");
+  await page.goto(`${url}#yt-WP6g1zump_o`);
+  await page.waitForSelector(".moments");
 
   // The real analysis is shown as turned down by a reviewer who did not open it, and as made without sound.
   const text = await page.textContent("#view");

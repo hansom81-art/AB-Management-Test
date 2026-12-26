@@ -5,23 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#f6f3f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#181418" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
 <title>영상 지식 보관함</title>
 <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
-<body>
+<body class="tabbed">
 <header>
-  <h1><a href="#">영상 지식 보관함</a></h1>
-  <button id="install" type="button" hidden>홈 화면에 설치</button>
+  <div class="brand">
+    <img src="icons/icon-192.png" alt="" width="44" height="44">
+    <h1><a href="#">영상 지식 보관함</a></h1>
+    <button id="install" type="button" hidden>설치</button>
+  </div>
   <p id="mode" class="soft"></p>
 </header>
-<nav id="tabs" aria-label="화면"></nav>
+<nav id="tabs" class="tabs" aria-label="화면"></nav>
 <main id="view" tabindex="-1"></main>
-<p id="notice" role="status" hidden></p>
+<p id="notice" class="toast" role="status" hidden></p>
 <noscript>이 화면은 JavaScript가 필요합니다.</noscript>
 </body>
 </html>
