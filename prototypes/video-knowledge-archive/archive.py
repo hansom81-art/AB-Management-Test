@@ -459,6 +459,9 @@ class Archive:
             "frames": all(c["basis"]["frames"] for _, _, c in parts),
             "audio": all(c["basis"]["audio"] for _, _, c in parts),
             "observed": observed(body), "missing": gaps(duration, body["parts"]),
+            "evidence": body.get("evidence") and {**body["evidence"], **{
+                k: [{**x, **jump(x["at"], {"start": 0, "end": body["evidence"]["until"]})} for x in body["evidence"][k]]
+                for k in ("lines", "missed", "screen")}},
             "review": review and {**{k: review.get(k, "") for k in ("reviewer", "reviewed_at", "decision", "notes", "plain", "use")},
                                   "owner": review["reviewer"] == OWNER}}
 
@@ -481,7 +484,9 @@ class Archive:
                 *(s["text"] for s in made.get("summary", [])),
                 *(x for t in made.get("topics", []) for x in (t["title"], *t["points"])),
                 *(m["text"] for m in made.get("moments", [])), *(c["text"] for c in made.get("claims", [])),
-                *(f"{p['name']} {p['role']}" for p in made.get("people", []))]))
+                *(f"{p['name']} {p['role']}" for p in made.get("people", [])),
+                *(f"{x['original']} {x['korean']}" for x in (made.get("evidence") or {}).get("lines", [])),
+                *(x["text"] for x in (made.get("evidence") or {}).get("screen", []))]))
             return (all(w in text for w in wanted) and category in ("", v["category"])
                     and (not tag or tag in v["tags"]) and state in ("", v["state"]))
         return {"videos": [v for v in views if matches(v)], "total": len(views),

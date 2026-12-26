@@ -10,7 +10,7 @@ const DOCS = path.join(__dirname, "..", "docs");
 const BASE = "/AB-Management-Test/";
 const TABS = ["연대기", "반복", "찾기", "성찰", "간직한 말"];
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
-  ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+  ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 const shots = process.env.SHOTS;
 let change = body => body; // lets a check pretend that another version was deployed
 

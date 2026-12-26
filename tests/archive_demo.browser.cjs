@@ -9,7 +9,7 @@ const { chromium } = require("playwright");
 const DOCS = path.join(__dirname, "..", "docs");
 const BASE = "/AB-Management-Test/";
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
-  ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+  ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 const PICTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#33475b"/>
   <text x="240" y="190" fill="#fff" font-family="sans-serif" font-size="30" text-anchor="middle">YouTube 대표 이미지 자리</text></svg>`;
 const shots = process.env.SHOTS;

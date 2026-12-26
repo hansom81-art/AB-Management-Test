@@ -70,6 +70,12 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   await phone.getByRole("button", { name: "코드 복사" }).click();
   await phone.getByText("복사했습니다.").waitFor();
   assert.equal(await phone.evaluate(async () => (await navigator.clipboard.readText()) === (await import(new URL("code.js", location.href).href)).code), true);
+  assert.match(await phone.textContent("#version"), /코드 버전 [0-9a-f]{8}/);
+  for (const [words, answer] of [["ParseError: Unexpected token =", /모두 지우고 붙여/], ["ReferenceError: Sheets is not defined", /설정 복사/], ["알 수 없는 말", /아는 오류가 아닙니다/]]) {
+    await phone.locator("#trouble").fill(words);
+    assert.match(await phone.textContent("#answer"), answer);
+  }
+  await phone.locator("#trouble").fill("ParseError: Unexpected token =");
   await fits(phone, "설치");
   await shot(phone, "setup");
   assert.ok(await phone.locator("#on").isHidden());
@@ -82,6 +88,12 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   await phone.goto(`${base}#key=${key}&app=${encodeURIComponent(APP)}`);
   await fits(phone, "알림 켜기");
   await shot(phone, "on");
+  // Inside another app's browser the button would fail, so it is not offered.
+  const inside = await browser.newContext({ userAgent: "Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile KAKAOTALK 26.1" }), chat = await inside.newPage();
+  await chat.goto(`${base}#key=${key}&app=${encodeURIComponent(APP)}`);
+  await chat.getByText("다른 브라우저로 열기").waitFor();
+  assert.ok(await chat.locator("#on").isHidden());
+  await inside.close();
   let landed;
   await phone.route(APP + "*", route => { landed = route.request().url(); return route.fulfill({ contentType: "text/html", body: "ok" }); });
   await phone.getByRole("button", { name: "알림 켜기" }).click();
@@ -91,6 +103,9 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   await page.getByRole("button", { name: "등록하고 시험 알림 받기" }).click();
   await page.getByText("등록됨 ·").waitFor();
   assert.deepEqual([w.pushes.at(-1).k, w.pushes.at(-1).url], ["test", device.endpoint]);
+  await page.getByText("다음 할 일: ‘시험 알림 보내기’를 누르고").waitFor();
+  await page.locator("#health summary").click();
+  await page.getByText("7개 중 6개 완료").waitFor();
   await fits(page, "설정");
   await shot(page, "settings");
   await page.close();

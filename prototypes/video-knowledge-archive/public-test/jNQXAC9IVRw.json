@@ -1,0 +1,115 @@
+{
+ "schema": "video-analysis/1",
+ "synthetic": false,
+ "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+ "provider": "gemini-relay",
+ "model": "gemini-3.5-flash-lite",
+ "prompt": "video-relay/1-6e346cf5",
+ "analyzed_at": "2026-12-26T15:38:15+00:00",
+ "duration": null,
+ "parts": [
+  {
+   "start": 0,
+   "end": null,
+   "content": {
+    "title": "코끼리 우리 앞의 남성",
+    "summary": "남성이 동물원의 코끼리 우리 앞에서 코끼리의 긴 코에 대해 설명하고 있습니다.",
+    "category": "취미",
+    "tags": [
+     "코끼리",
+     "동물원",
+     "소개"
+    ],
+    "topics": [
+     {
+      "title": "코끼리 소개",
+      "points": [
+       "코끼리의 긴 코가 특징이라고 설명함"
+      ]
+     }
+    ],
+    "moments": [
+     {
+      "at": "00:01",
+      "text": "남성이 코끼리 우리 앞에서 코끼리의 긴 코에 대해 이야기함"
+     }
+    ],
+    "people": [
+     {
+      "name": "진행자",
+      "role": "출연자",
+      "certainty": "unknown",
+      "basis": "영상의 인물이나 음성으로 이름이 언급되지 않음"
+     }
+    ],
+    "claims": [
+     {
+      "text": "코끼리는 아주 긴 코를 가지고 있다.",
+      "by": "진행자",
+      "at": "00:01",
+      "health": false
+     }
+    ],
+    "unverified": [
+     "말하는 사람의 이름"
+    ],
+    "basis": {
+     "frames": true,
+     "audio": false
+    }
+   }
+  }
+ ],
+ "evidence": {
+  "prompt": "video-evidence/1-7946d056",
+  "until": 19,
+  "language": "en",
+  "lines": [
+   {
+    "at": "0:01",
+    "original": "All right, so here we are in front of the, uh, elephants.",
+    "korean": "자, 우리는 지금 코끼리들 앞에 와 있습니다.",
+    "heard": true
+   },
+   {
+    "at": "0:04",
+    "original": "And the cool thing about these guys is that they have really, really, really long, um, trunks.",
+    "korean": "그리고 이 녀석들의 멋진 점은 코가 정말, 정말, 정말 길다는 것입니다.",
+    "heard": true
+   },
+   {
+    "at": "0:13",
+    "original": "And that's, that's cool.",
+    "korean": "그리고 그건, 멋지네요.",
+    "heard": true
+   },
+   {
+    "at": "0:16",
+    "original": "And that's pretty much all there is to say.",
+    "korean": "그리고 그게 할 말의 거의 전부입니다.",
+    "heard": true
+   }
+  ],
+  "missed": [
+   {
+    "at": "00:00",
+    "text": "Alright, so here we are one of the elephants."
+   }
+  ],
+  "screen": [],
+  "unsure": [],
+  "calls": [
+   {
+    "what": "speech",
+    "model": "gemini-3.7-flash",
+    "run": "https://github.com/hansom81-art/AB-Management-Test/actions/runs/51969429039"
+   },
+   {
+    "what": "sound",
+    "model": "gemini-3.5-flash-lite",
+    "run": "https://github.com/hansom81-art/AB-Management-Test/actions/runs/51969897997"
+   }
+  ],
+  "trouble": []
+ }
+}

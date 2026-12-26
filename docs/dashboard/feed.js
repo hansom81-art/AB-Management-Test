@@ -253,13 +253,28 @@ export class Feed {
   /** Takes over newer results from pack(). True: something changed. */
   adopt(from) {
     if (from?.schema !== SCHEMA || !(from.at > this.at) || from.at > this.now()) return false;
-    const { schema, data, error, ...rest } = from;
+    const { schema, error, ...rest } = from;
+    // Records that are too old are dropped, but a limit that is still in force counts.
+    const data = from.data && this.now() - from.data.readAt <= KEEP ? from.data : null;
+    delete rest.data;
+    if (from.data && !data && !(error?.until > this.now())) return false;
     if (data) {
-      if (this.now() - data.readAt > KEEP) return false;
       Object.assign(this, data, { comments: new Map(data.comments), checks: new Map(data.checks) });
     } else if (this.readAt) return false; // the other window knows less
     else rest.fullAt = 0;
     Object.assign(this, rest, { error: error ? new FeedError(error.kind, error.until) : null });
+    return true;
+  }
+
+  /**
+   * Begins with the public records that were published with the app (scripts/nexus_snapshot.mjs), when this device has
+   * none. They come from the app's own address, so they show even while GitHub's limit is used up, and the first read
+   * asks only for what changed since. A limit that is already known stays in force. True: something can be shown.
+   */
+  begin(from) {
+    const data = from?.schema === SCHEMA ? from.data : null;
+    if (this.readAt || !(data?.readAt <= this.now()) || !data.since || !data.issues?.length) return false;
+    Object.assign(this, data, { comments: new Map(data.comments), checks: new Map(data.checks), fullAt: this.now() });
     return true;
   }
 

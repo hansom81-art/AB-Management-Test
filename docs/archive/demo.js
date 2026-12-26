@@ -149,6 +149,7 @@ export default {
     "audio": false,
     "observed": true,
     "missing": null,
+    "evidence": null,
     "review": {
      "reviewer": "GPT (파일로 받음, 작성자 미확인, 원본 미열람)",
      "reviewed_at": "2026-12-25T16:36:21Z",
@@ -483,6 +484,7 @@ export default {
       4500
      ]
     ],
+    "evidence": null,
     "review": null
    }
   },
@@ -591,6 +593,7 @@ export default {
     "audio": true,
     "observed": true,
     "missing": [],
+    "evidence": null,
     "review": null
    }
   },
@@ -726,6 +729,7 @@ export default {
     "audio": true,
     "observed": true,
     "missing": [],
+    "evidence": null,
     "review": null
    }
   }

@@ -8,7 +8,7 @@ import { demo } from "../docs/dashboard/demo.js";
 import { entries, mask, message } from "../docs/dashboard/help.js";
 import { chart, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
 import { MAP } from "../docs/dashboard/map-data.js";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const NOW = Date.parse("2026-12-25T06:00:00Z");
 const view = (change = () => {}) => {
@@ -885,6 +885,74 @@ test("what is kept on the device shows the same screen and holds no texts", asyn
     { ...pack, data: { ...pack.data, readAt: w.now - 25 * 3600e3 } }]) assert.equal(fresh().adopt(bad), false);
   assert.equal(new Share({ storage: { getItem: () => "{" } }).load(), null);
   assert.equal(new Share().load(), null);
+});
+
+/** What scripts/nexus_snapshot.mjs publishes. */
+const published = async w => {
+  const page = w.open(w.store());
+  await page.read();
+  const { schema, data } = page.feed.pack();
+  return JSON.parse(JSON.stringify({ schema, data }));
+};
+
+test("a device without records starts with the published ones and asks only for what changed (#184)", async () => {
+  const w = limited({ size: 480 }), file = await published(w), full = w.used;
+  // Private windows keep nothing. Every start used to be a full read, so the ninth found the limit used up.
+  w.now += 3600e3 + 1e3;
+  w.reset = w.now + 3600e3;
+  w.used = 0;
+  let blank = 0;
+  for (let i = 0; i < 12; i++) {
+    w.now += 30e3;
+    const page = w.open(null);
+    assert.equal(page.feed.begin(file), true);
+    await page.read();
+    if (!page.feed.issues.length) blank += 1;
+    assert.equal(page.feed.error, null);
+    assert.equal(page.feed.readAt, w.now);
+  }
+  console.log(`# 저장이 안 되는 창 12번: ${w.used}회 사용, 처음부터 읽으면 한 번에 ${full}회`);
+  assert.deepEqual([blank, w.refused], [0, 0]);
+  assert.ok(w.used <= 12 * 3, String(w.used));
+});
+
+test("published records show while the limit is used up, as old ones and without another request (#184)", async () => {
+  const w = limited(), file = await published(w), store = w.store();
+  w.now += 3 * DAY;
+  w.reset = w.now + 1800e3;
+  w.used = 60;
+  const page = w.open(store);
+  page.feed.begin(file);
+  await page.read();
+  assert.deepEqual([page.feed.error.kind, page.feed.readAt, w.refused], ["limit", file.data.readAt, 1]);
+  // Started again: the stored records are too old to use, but the limit is still known.
+  const again = w.open(store);
+  assert.deepEqual([again.feed.readAt, again.feed.error.kind], [null, "limit"]);
+  assert.equal(again.feed.begin(file), true);
+  assert.equal(await again.read(), false);
+  assert.equal(w.refused, 1);
+  w.now += again.feed.wait();
+  assert.equal(await again.read(), true);
+  assert.deepEqual([again.feed.error, again.feed.readAt], [null, w.now]);
+});
+
+test("published records never replace newer ones, and a broken file changes nothing", async () => {
+  const w = limited(), file = await published(w), page = w.open(w.store());
+  for (const bad of [null, {}, { ...file, schema: 0 }, { schema: 1 }, { ...file, data: { ...file.data, readAt: w.now + 1e6 } },
+    { ...file, data: { ...file.data, issues: [] } }]) assert.equal(page.feed.begin(bad), false);
+  await page.read();
+  assert.equal(page.feed.begin(file), false);
+});
+
+test("the file in the repository is one the app can begin with", () => {
+  const text = readFileSync("docs/status/nexus.json", "utf8"), file = JSON.parse(text), feed = new Feed({});
+  assert.deepEqual(Object.keys(file), ["schema", "data"]); // nothing about the limit of whoever made it
+  assert.equal(feed.begin(file), true, "node scripts/nexus_snapshot.mjs 를 다시 실행하세요");
+  assert.ok(build(feed.issues, feed.comments.values(), Date.now(), { checks: feed.checks }).cards.length > 20);
+  // Session numbers stay: the card links to them, on the phone as well.
+  const words = [];
+  JSON.parse(text, (_, value) => { if (typeof value === "string") words.push(value); return value; });
+  for (const word of words) if (!/session_\w{20,}|github\.com/.test(word)) assert.equal(mask(word), word.replace(/\s+/g, " ").trim());
 });
 
 test("a device that refuses to store anything, or a window that hangs, still reads", async () => {

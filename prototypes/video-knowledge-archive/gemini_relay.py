@@ -10,11 +10,13 @@ import re
 import sys
 
 import archive
+import evidence
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts" / "gemini-check"))
 import relay as actions  # noqa: E402  (scripts/gemini-check/relay.py)
 
-PUBLIC_TESTS = {"https://www.youtube.com/watch?v=WP6g1zump_o"}
+# With the seconds that may be asked about: Gemini refuses a stretch beyond the end.
+PUBLIC_TESTS = {"https://www.youtube.com/watch?v=WP6g1zump_o": 50, "https://www.youtube.com/watch?v=jNQXAC9IVRw": 19}
 CATEGORIES = "|".join(archive.CATEGORIES)
 # The relay takes at most 2000 characters, so this is prompt.md and schema.json in short form.
 QUESTION = f"""Watch the frames of this whole video and listen to its sound; a transcript alone is not enough. Write names as shown on screen. Reply with ONE JSON object only: no markdown, no other text.
@@ -36,8 +38,8 @@ class Relay:
     name, synthetic = "gemini-relay", False
     prompt = "video-relay/1-" + hashlib.sha256(QUESTION.encode()).hexdigest()[:8]
 
-    def __init__(self, ref="main", model=actions.MODELS[0], send=actions.send):
-        self.ref, self.model, self.send, self.last = ref, model, send, None
+    def __init__(self, ref="main", model=actions.MODELS[0], send=actions.send, deep=False):
+        self.ref, self.model, self.send, self.deep, self.last = ref, model, send, deep, None
 
     def ready(self, url):
         if url not in PUBLIC_TESTS:
@@ -45,6 +47,21 @@ class Relay:
 
     def duration(self, url):
         return None
+
+    def evidence(self, url, duration, spend):
+        def counted(req, ref):
+            spend()
+            return self.send(req, ref)
+
+        def ask(kind, question):
+            try:
+                got = actions.ask(actions.request(kind, question, url, actions.MODELS[1] if kind == f"clip:0-{until}" else self.model),
+                                  self.ref, counted)
+            except actions.Refused:
+                raise archive.Bad("relay") from None
+            return answered(got)["text"], got["request"]["model"], got["run"]
+        until = PUBLIC_TESTS[url]
+        return evidence.collect(ask, until)
 
     def section(self, url, start, end, spend):
         if start:
@@ -54,11 +71,15 @@ class Relay:
             self.last = got = self.send(actions.request("video", QUESTION, url, self.model), self.ref)
         except actions.Refused:
             raise archive.Bad("relay") from None
-        if got["state"] == "failed":
-            raise archive.Bad("rate_limit" if "429" in got["reason"] else "unreachable")
-        if got["state"] != "answered":
-            raise archive.Bad("incomplete")  # No sign that the video itself was read.
-        return content(got)
+        return content(answered(got))
+
+
+def answered(got):
+    if got["state"] == "failed":
+        raise archive.Bad("rate_limit" if "429" in got["reason"] else "unreachable")
+    if got["state"] != "answered":
+        raise archive.Bad("incomplete")  # No sign that the video itself was read.
+    return got
 
 
 def content(got):

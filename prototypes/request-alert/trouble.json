@@ -1,0 +1,15 @@
+[
+  {"match": ["parseerror", "syntaxerror", "unexpected token", "구문 오류"], "cause": "코드가 이전 것이거나 일부만 붙여졌습니다.", "fix": "설치 화면을 새로 고치고 ‘코드 복사’를 다시 누른 뒤, Code.gs를 모두 지우고 붙여 넣으세요. 첫 줄의 코드 버전이 설치 화면과 같아야 합니다."},
+  {"match": ["sheets is not defined"], "cause": "설정 파일(appsscript.json)이 바뀌지 않았습니다.", "fix": "‘설정 복사’의 내용으로 appsscript.json 전체를 바꾸고 저장한 뒤, 배포 → 배포 관리 → 수정(연필) → 새 버전으로 다시 배포하세요."},
+  {"match": ["doget"], "cause": "코드를 저장하기 전에 배포했거나 다른 파일에 붙여 넣었습니다.", "fix": "Code.gs에 코드가 있는지 보고 저장한 뒤, 배포 → 배포 관리 → 수정(연필) → 새 버전으로 다시 배포하세요."},
+  {"match": ["매니페스트", "manifest", "appsscript.json"], "cause": "설정 파일의 내용이 맞지 않습니다.", "fix": "appsscript.json을 모두 지우고 ‘설정 복사’의 내용만 붙여 넣으세요. 코드를 이 파일에 넣으면 안 됩니다."},
+  {"match": ["앱이 차단", "app is blocked", "관리자", "administrator", "admin_policy"], "cause": "이 Google 계정을 관리하는 기관이 막았을 수 있습니다.", "fix": "우회하지 말고 기관의 Google 관리자에게 허용할 수 있는지 문의하세요."},
+  {"match": ["확인하지 않은 앱", "확인되지 않은 앱", "isn't verified", "isn’t verified", "hasn't verified", "hasn’t verified"], "cause": "직접 만든 스크립트에는 이 안내가 나옵니다.", "fix": "만든 사람이 본인 계정인지 확인하고, ‘고급’을 눌러 본인이 만든 프로젝트로 이동하세요."},
+  {"match": ["has not been used in project", "accessnotconfigured", "it is disabled"], "cause": "시트를 읽는 Google 기능이 켜져 있지 않습니다.", "fix": "편집기 왼쪽의 ‘서비스’에 Google Sheets API가 있는지 보세요. 없으면 ‘설정 복사’의 내용으로 appsscript.json을 바꾸고 새 버전으로 배포하세요."},
+  {"match": ["authorization is required", "permission to call", "권한이 필요", "승인이 필요", "invalid_grant"], "cause": "스크립트의 권한을 아직 허용하지 않았거나 권한이 풀렸습니다.", "fix": "Apps Script 편집기에서 함수 목록의 setupCheck를 골라 ‘실행’을 누르고 권한을 허용하세요."},
+  {"match": ["requested entity was not found", "caller does not have permission", "permission_denied"], "cause": "이 Google 계정으로 볼 수 없는 시트이거나 주소가 틀렸습니다.", "fix": "같은 계정으로 시트가 열리는지 확인하고, 열리지 않으면 시트 담당자에게 보기 권한을 요청하세요. 시트를 링크 공개로 바꾸지 마세요."},
+  {"match": ["not supported for this document", "failed_precondition"], "cause": "구글 시트가 아니라 엑셀 파일일 수 있습니다.", "fix": "시트에서 파일 → Google Sheets로 저장을 했는지 담당자에게 확인하세요. 원본을 직접 바꾸지 마세요."},
+  {"match": ["too many times", "too much computer time", "quota exceeded", "resource_exhausted"], "cause": "Google이 정한 하루 또는 분당 사용량을 넘었습니다.", "fix": "잠시 기다리면 다시 시작됩니다. 하루가 지나도 계속되면 설정에서 확인 시간을 줄이세요."},
+  {"match": ["파일을 열 수 없", "unable to open the file", "페이지를 찾을 수 없"], "cause": "브라우저에 여러 Google 계정이 로그인되어 다른 계정으로 열렸을 수 있습니다.", "fix": "스크립트를 만든 계정만 로그인한 브라우저에서 웹 앱 주소를 다시 여세요."},
+  {"match": ["push service error", "registration failed", "aborterror"], "cause": "브라우저가 알림 서버에 등록하지 못했습니다.", "fix": "시크릿 창이 아닌 Chrome인지, 인터넷과 Google Play 서비스가 켜져 있는지 확인하고 다시 누르세요."}
+]

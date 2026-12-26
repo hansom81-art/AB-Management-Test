@@ -86,6 +86,13 @@ function mail(subject) {
     `휴대폰 알림을 보내지 못해 메일로 알립니다.\n내용은 로그인한 뒤 확인하세요.\n\n${props().getProperty("app") ?? ""}`);
 }
 
+/** Google's words with the likely cause and what to do. Unknown words are shown as they are. */
+function explain(error) {
+  const text = String((error && error.message) ?? error).slice(0, 200), low = text.toLowerCase();
+  const known = TROUBLE.find(t => t.match.some(m => low.includes(m)));
+  return known ? `${known.cause} ${known.fix} (${text})` : text;
+}
+
 /** The time trigger. Reads the sheet instead of waiting for edit events, which API and script changes never raise. */
 function tick() {
   const began = Date.now(), config = load("config"), policy = policyNow();
@@ -103,7 +110,7 @@ function tick() {
       Object.assign(health, { ok: Date.now(), fails: 0, error: "" });
     } catch (error) {
       health.fails = (health.fails ?? 0) + 1;
-      health.error = String(error.message ?? error).slice(0, 200);
+      health.error = explain(error);
       if (health.fails >= 3 && !(began - health.told < 240 * MIN) && working(began, policy) === began) {
         health.told = began;
         if (!push({ k: "stop" })) mail("업무 요청 확인이 멈췄습니다");
@@ -171,7 +178,7 @@ function view() {
       return { id: x.i, cells: row.cells, urgent: !!x.u, at: x.a, seen: x.s, edited: x.e, alerts: x.n ?? 0, old: x.s === x.a && !x.n,
         state: x.d || x.x ? "done" : x.s ? "seen" : "new", inSheet: !!x.x };
     });
-  } catch (error) { out.error = String(error.message ?? error); }
+  } catch (error) { out.error = explain(error); }
   return out;
 }
 
@@ -188,6 +195,33 @@ function change(id, edit) {
 const read = x => { if (x.s == null) x.s = Date.now(); };
 function see(id) { return change(id, read); }
 function finish(id, done) { return change(id, x => { read(x); if (done) x.d = Date.now(); else delete x.d; }); }
+
+/**
+ * What the installation still lacks, in the order it is done. Changes and sends nothing, and repeats no words from the sheet.
+ * Running it in the editor also makes Google ask for the permissions.
+ */
+function setupCheck() {
+  const out = [];
+  const step = (name, fix, work) => {
+    let ok = false, why = "";
+    try { ok = !!work(); } catch (error) { why = explain(error); }
+    out.push({ name, ok, fix: ok ? "" : why || fix, bad: !!why });
+  };
+  const config = load("config"), devices = load("devices", []), trouble = load("pushTrouble");
+  step("설정 파일", "설치 화면의 ‘설정 복사’를 다시 붙여 넣고 새 버전으로 배포하세요.", () => { if (typeof Sheets === "undefined") throw new Error("Sheets is not defined"); return true; });
+  step("알림 암호 계산", "설치 화면의 코드를 다시 복사해 주세요.", () => publicKey(scalar(random(32))).length === 65);
+  step("웹 앱 배포", "배포 → 새 배포 → 웹 앱으로 배포한 주소에서 이 화면을 여세요.", () => /\/exec$/.test(props().getProperty("app") ?? ""));
+  step("이 휴대폰 등록", "알림을 받을 휴대폰에서 ‘이 휴대폰에서 알림 받기’를 누르세요.", () => { if (trouble) throw new Error(trouble.text); return devices.length; });
+  step("시험 알림 수신", "‘시험 알림 보내기’를 누르고 휴대폰에 온 알림을 누르세요.", () => load("receipts", []).length);
+  step("시트 연결", "담당 부서의 허락을 받은 뒤 ‘시트 연결’에서 주소를 넣으세요.", () => {
+    if (!config) return false;
+    const rows = readSheet(config, policyNow()).rows;
+    if (!rows.length) throw new Error("시트에서 요청을 찾지 못했습니다. ‘시트 다시 연결’에서 제목 줄과 열을 확인하세요.");
+    return true;
+  });
+  step("자동 확인", "시트를 연결하면 켜집니다. 이미 연결했으면 다시 시작해 주세요.", () => config && ScriptApp.getProjectTriggers().length);
+  return out;
+}
 
 function inspect(link, gid, row) {
   const part = pattern => (String(link).match(pattern) ?? [])[1];

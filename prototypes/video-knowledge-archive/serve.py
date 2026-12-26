@@ -148,12 +148,14 @@ def main():
                           "relay takes public test videos only and leaves link and answer in a public log")
     top.add_argument("--relay-ref", default="main", help="branch whose gemini-check workflow answers the relay")
     top.add_argument("--daily", type=int, default=20, help="most Gemini requests in one day (UTC)")
+    top.add_argument("--quick", action="store_true", help="gemini and relay: only the analysis (1 request), without translation and "
+                     "the second look at sound and screen (up to 5 more)")
     args = top.parse_args()
     if args.provider == "relay":
         import gemini_relay  # Needs scripts/gemini-check, so only this choice loads it.
-        provider = gemini_relay.Relay(args.relay_ref)
+        provider = gemini_relay.Relay(args.relay_ref, deep=not args.quick)
     else:
-        provider = {"keep": analyze.Keep, "gemini": analyze.Gemini, "mock": analyze.Mock}[args.provider]()
+        provider = {"keep": analyze.Keep, "gemini": lambda: analyze.Gemini(deep=not args.quick), "mock": analyze.Mock}[args.provider]()
     server = Server(args.store, provider, args.port, args.daily)
     print(f"http://localhost:{server.server_port}/", flush=True)
     try:

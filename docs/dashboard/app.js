@@ -476,7 +476,16 @@ function showTheme() {
 for (const t of themes) $(`theme-${t}`).addEventListener("click", () => { window.nexusTheme.set(t); showTheme(); });
 showTheme();
 
+/** Without it the first read costs the same as before, so a failure changes nothing. */
+async function published() {
+  if (isDemo || feed.readAt) return;
+  try {
+    const reply = await fetch("../status/nexus.json", { signal: AbortSignal.timeout(5e3) });
+    if (reply.ok && feed.begin(await reply.json())) render();
+  } catch { /* no published records */ }
+}
+
 $("demo").hidden = !isDemo;
 if (feed.adopt(share.load())) plan(); // shown at once, with its real time, while the new read runs
 map.restore();
-load({ gap: FRESH, runs: map.open }).then(resume);
+published().then(() => load({ gap: FRESH, runs: map.open })).then(resume);
