@@ -1056,6 +1056,7 @@ test("the map costs one request per half hour, only while it is open, and none n
   await page.read({ gap: 15e3, runs: true }); // even right after a normal read
   assert.ok(page.feed.runsAt && !page.feed.runsDue());
   const first = w.used - before;
+  assert.equal(first, 1); // four on the deployed page before this was measured
   w.now += 60e3;
   await page.read({ runs: true });
   assert.ok(first <= 3 && w.used - before - first <= 2, `${first}, ${w.used - before}`);
