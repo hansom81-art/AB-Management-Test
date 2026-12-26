@@ -167,7 +167,7 @@ export class Feed {
 
   /** Verification, deployment and Gemini leave no comments. Without this list the map shows older proof, so a failure is no error. */
   async readRuns() {
-    this.runsAt = this.now();
+    this.at = this.runsAt = this.now(); // newer than what the other windows have
     const status = this.status;
     try {
       const { data } = await this.page(`${API}/actions/runs?per_page=50`);
