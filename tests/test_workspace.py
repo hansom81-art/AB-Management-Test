@@ -12,10 +12,14 @@ import dashboard_version  # noqa: E402
 
 RULES = """
 import data from "./docs/workspace/demo.js";
-import { open, place } from "./docs/workspace/model.js";
+import journal from "./docs/workspace/journal.js";
+import { dayText, join, open, place, upcoming, when } from "./docs/workspace/model.js";
 const refused = d => { try { open(d); return false; } catch { return true; } };
 const more = (area, change) => open({ ...data, [area]: [{ ...data[area][0], ...change }] })[area].length;
-console.log(JSON.stringify({ data, shown: open(data),
+const both = join(data, journal), next = upcoming(both);
+const realJournal = (() => { try { join(data, { ...journal, synthetic: false }); return false; } catch { return true; } })();
+console.log(JSON.stringify({ journal, both, next, realJournal, days: [dayText("2026-03-10", "10:00"), dayText(null, null), when("2026-03-10")],
+  data, shown: open(data),
   real: refused({ ...data, synthetic: false }), unmarked: refused({ ...data, synthetic: undefined }),
   mine: more("work", { share: "private" }), unshared: more("work", { share: undefined }),
   unapproved: more("lab", { approved: undefined }), half: more("lab", { approved: { by: "p1" } }), kept: more("lab", {}),
@@ -52,6 +56,16 @@ class Workspace(unittest.TestCase):
                 for a in r.get("actions", []):
                     self.assertIn(a["by"], people)
                     self.assertRegex(a["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_journal_records_join_the_same_screens(self):
+        """#169: made by prototypes/work-journal from a made-up conversation."""
+        got = self.got
+        self.assertTrue(got["realJournal"])
+        self.assertIs(got["journal"]["synthetic"], True)
+        self.assertEqual(len(got["both"]["work"]), len(got["data"]["work"]) + len(got["journal"]["work"]))
+        self.assertEqual([(r["title"], r["due"]["date"]) for r in got["next"]], [("급수펌프 점검", "2026-03-09"), ("비품 재고 알림 프로그램", None)])
+        self.assertEqual(got["days"], ["2026. 3. 10. 10:00", "날짜 미확정", "2026. 3. 10."])
+        self.assertTrue(all(re.fullmatch(r"팀원 [A-Z]|본인|미상|조치자 미상", p["name"]) for p in got["journal"]["people"]))
 
     def test_version_follows_the_contents(self):
         versions = dashboard_version.current(APP)

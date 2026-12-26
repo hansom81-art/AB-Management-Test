@@ -1,0 +1,82 @@
+{
+ "schema": "work-journal/1",
+ "synthetic": true,
+ "day": "2026-03-05",
+ "part": 1,
+ "final": false,
+ "turns": [
+  1,
+  4
+ ],
+ "skipped": {
+  "personal": [
+   2
+  ],
+  "sensitive": [],
+  "chat": [
+   4
+  ]
+ },
+ "entries": [
+  {
+   "id": "20260305-1",
+   "op": "new",
+   "turns": [
+    1
+   ],
+   "source": "text",
+   "area": "work",
+   "title": "복도 전등 교체",
+   "stage": "done",
+   "said": "어제 말한 복도 전등 교체, 팀원 A가 오늘 오전에 끝냈다고 연락 왔어",
+   "place": "복도",
+   "equipment": "전등",
+   "company": null,
+   "symptom": null,
+   "action": "교체",
+   "result": null,
+   "by": "팀원 A",
+   "owner": null,
+   "occurred": {
+    "said": "오늘 오전",
+    "date": "2026-03-05",
+    "time": null
+   },
+   "completed": {
+    "said": "오늘 오전",
+    "date": "2026-03-05",
+    "time": null
+   },
+   "due": null,
+   "confidence": "high"
+  },
+  {
+   "id": "20260305-2",
+   "op": "new",
+   "turns": [
+    3
+   ],
+   "source": "voice",
+   "area": "work",
+   "title": "급수펌프 점검",
+   "stage": "planned",
+   "said": "급수펌프 점검은 3월 10일 오전 열 시로 바뀌었어. 합성설비에서 두 명 온대",
+   "place": null,
+   "equipment": "급수펌프",
+   "company": "합성설비",
+   "symptom": null,
+   "action": "점검",
+   "result": null,
+   "by": null,
+   "owner": null,
+   "occurred": null,
+   "completed": null,
+   "due": {
+    "said": "3월 10일 오전 열 시",
+    "date": "2026-03-10",
+    "time": "10:00"
+   },
+   "confidence": "high"
+  }
+ ]
+}

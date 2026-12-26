@@ -1,5 +1,6 @@
 import data from "./demo.js";
-import { AREAS, STATES, empty, open, place, when } from "./model.js";
+import journal from "./journal.js";
+import { AREAS, STATES, dayText, empty, join, place, upcoming, when } from "./model.js";
 
 const $ = id => document.getElementById(id);
 const SVG = "http://www.w3.org/2000/svg";
@@ -10,7 +11,7 @@ const ICONS = {
   lab: "M9.5 3h5M10.5 3v6.5L5 18.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9.5V3M7.8 15h8.4",
   library: "M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20",
 };
-let shown = open(data), sample = true, offer = null;
+let shown = join(data, journal), sample = true, offer = null;
 
 /** Text always goes in as text, never as HTML. */
 function el(tag, attributes = {}, ...inside) {
@@ -41,13 +42,21 @@ function record(r) {
     el("div", { class: "body" }, el("p", {}, r.summary),
       r.approved ? el("p", { class: "soft" }, `공유 승인: ${r.approved.by} · ${when(r.approved.at)}`) : null,
       r.updated ? el("p", { class: "soft" }, `고친 시각: ${when(r.updated)}`) : null,
+      r.due ? el("p", { class: "soft" }, `예정: ${dayText(r.due.date, r.due.time)}`) : null,
+      r.check?.length ? el("p", { class: "soft" }, `확인할 것: ${r.check.join(", ")}`) : null,
+      r.from ? el("p", { class: "soft" }, `출처: 업무일지 ${r.from.map(d => dayText(d)).join(", ")}`) : null,
       r.state ? el("h3", {}, "조치 내역") : null,
       r.state && !r.actions.length ? el("p", { class: "soft" }, "아직 조치가 없습니다.") : null,
       r.actions.length ? el("ol", { class: "steps" }, ...r.actions.map(a => el("li", {}, el("p", {}, a.text), soft(`${a.by} · ${when(a.at)}`)))) : null)));
 }
 
+const plans = list => el("section", { class: "panel plans", "aria-labelledby": "plans" }, el("h3", { id: "plans" }, "후속 일정"),
+  el("ul", {}, ...list.map(r => el("li", {}, el("strong", {}, r.title),
+    soft([dayText(r.due.date, r.due.time), r.check?.length ? "확인 필요" : null].filter(Boolean).join(" · "))))));
+
 const area = id => [
   el("div", { class: "head" }, el("h2", { class: "title" }, AREAS[id].name), el("p", { class: "soft" }, AREAS[id].text)),
+  id === "work" && upcoming(shown).length ? plans(upcoming(shown)) : "",
   shown[id].length ? el("ul", { class: "list" }, ...shown[id].map(record)) : el("div", { class: "panel empty" }, icon(id), el("p", {}, AREAS[id].none)),
 ];
 
@@ -62,7 +71,7 @@ function draw() {
 }
 
 addEventListener("hashchange", () => { draw(); scrollTo(0, 0); $("view").focus({ preventScroll: true }); });
-$("sample").addEventListener("click", () => { sample = !sample; shown = sample ? open(data) : empty(); draw(); });
+$("sample").addEventListener("click", () => { sample = !sample; shown = sample ? join(data, journal) : empty(); draw(); });
 addEventListener("beforeinstallprompt", event => { event.preventDefault(); offer = event; $("install").hidden = false; });
 addEventListener("appinstalled", () => { $("install").hidden = true; });
 $("install").addEventListener("click", () => { offer?.prompt(); offer = null; $("install").hidden = true; });

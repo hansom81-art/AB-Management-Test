@@ -33,4 +33,19 @@ export const empty = () => Object.fromEntries(Object.keys(AREAS).map(area => [ar
 /** "#lab" → "lab". Anything unknown is the home screen. */
 export const place = hash => (Object.hasOwn(AREAS, hash.slice(1)) ? hash.slice(1) : "home");
 
-export const when = at => new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" }).format(new Date(at));
+/** Two sources of records as one. Each must say on its own that it is made up. */
+export function join(a, b) {
+  const [one, two] = [open(a), open(b)];
+  return Object.fromEntries(Object.keys(AREAS).map(area => [area,
+    [...one[area], ...two[area]].sort((x, y) => ORDER.indexOf(x.state) - ORDER.indexOf(y.state))]));
+}
+
+/** What is still to come, from every area. Without a settled day it comes last and says so. */
+export const upcoming = shown => Object.values(shown).flat().filter(r => r.due && r.state !== "done")
+  .sort((a, b) => (a.due.date ?? "9").localeCompare(b.due.date ?? "9"));
+
+/** "2026-03-10" and "14:00" → words. A date alone has no time zone to shift. */
+export const dayText = (date, time) => (date ? new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "UTC" })
+  .format(new Date(`${date}T00:00:00Z`)) + (time ? ` ${time}` : "") : "날짜 미확정");
+
+export const when = at => at.length === 10 ? dayText(at) : new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" }).format(new Date(at));
