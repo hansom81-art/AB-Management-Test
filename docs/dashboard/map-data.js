@@ -4,15 +4,17 @@
 // proof: which live records decide the state (see proofs() in map.js). Never set such a state by hand.
 // state: only for things without live records. "building", "plan", "optional" or "unknown", never "ok".
 // seen:  the last time somebody checked it, with the evidence. It becomes old after `days`.
-// needs: what has to be finished first. gate: what else has to happen before work may start.
+// needs: what has to be finished first. apart: no line is drawn to it, because it would look as if records went there.
+// gate: what else has to happen before work may start.
 export const MAP = {
   schema: 1,
   updated: "2026-12-26",
   width: 420,
-  height: 652,
+  height: 760,
   zones: [
     { name: "미래 로드맵", x: 1, y: 376, w: 326, h: 274, label: [44, 634] },
     { name: "분리 영역", x: 337, y: 258, w: 82, h: 300, label: [378, 274] },
+    { name: "장기 비전 · 지식 축적의 다음 단계", x: 1, y: 660, w: 418, h: 98, label: [210, 677] },
   ],
   nodes: [
     { id: "nexus", name: "NEXUS", x: 210, y: 312, w: 108, proof: "read", issues: [153, 154],
@@ -106,6 +108,18 @@ export const MAP = {
     { id: "store", name: "실제 기록", x: 380, y: 430, state: "plan", word: "승인 전", needs: ["logos"],
       role: "본인만 볼 수 있는 비공개 저장소에 실제 기록을 보관합니다.",
       gate: "개인 기록을 외부 서비스에 저장해도 되는지 사용자가 결정", source: "blob/main/docs/video-archive-app.md" },
+
+    // The long-term direction (#159). Public release, sales and payment are not approved.
+    { id: "product", name: "제품화", x: 40, y: 720, state: "plan", needs: ["logos"], apart: true,
+      role: "지식이나 아이디어 하나를 작은 앱이나 콘텐츠로 만들어 실제 사용자에게 시험합니다.",
+      note: "아직 시작하지 않았습니다. LOGOS 다음이라는 순서일 뿐이며, 개인 기록과 병원 자료는 공개 제품으로 옮기지 않습니다.",
+      gate: "공개는 별도 승인이 필요", source: "issues/159" },
+    { id: "global", name: "글로벌 배포", x: 210, y: 720, state: "plan", needs: ["product"],
+      role: "여러 나라에서 쓸 수 있게 언어, 시간대, 접근성을 갖춥니다.",
+      note: "아직 시작하지 않았습니다.", gate: "제품이 실제 사용자에게 검증된 뒤, 별도 승인이 필요", source: "issues/159" },
+    { id: "income", name: "수익 창출", x: 380, y: 720, state: "plan", needs: ["global"],
+      role: "판매, 유료 콘텐츠, 구독 가운데 검증된 방법으로 지속 가능한 수익을 만듭니다.",
+      note: "아직 시작하지 않았습니다.", gate: "비용, 권리, 법규 검토와 판매·결제의 별도 승인이 필요", source: "issues/159" },
   ],
   links: [
     { id: "command-in", from: "user", to: "gpt", name: "지휘", state: "unknown", word: "측정 안 함",

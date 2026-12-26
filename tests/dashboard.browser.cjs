@@ -181,7 +181,10 @@ async function main() {
         const [box, room] = await Promise.all([page.locator(selector).boundingBox(), page.locator("#map-canvas").boundingBox()]);
         return box.x >= room.x - 1 && box.y >= room.y - 1 && box.x + box.width <= room.x + room.width + 1 && box.y + box.height <= room.y + room.height + 1;
       };
-      for (const id of ["nexus", "user", "codex", "others", "ab"]) assert.ok(await inside(`#node-${id}`), `${name}: ${id} is seen without moving the map`);
+      for (const id of ["nexus", "user", "codex", "others", "ab", "product", "income"]) assert.ok(await inside(`#node-${id}`), `${name}: ${id} is seen without moving the map`);
+      const covered = await page.$$eval(".node", all => all.filter(g => { const b = g.getBoundingClientRect();
+        return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest(".node") !== g; }).map(g => g.id));
+      assert.deepEqual(covered, [], `${name}: every node can be touched`);
       const text = await page.$$eval(".node", all => all.filter(g => [...g.querySelectorAll("text")].some(t => t.getBBox().width > g.querySelector("rect").getBBox().width - 4)).map(g => g.id));
       assert.deepEqual(text, [], `${name}: names fit into their boxes`);
       const tiny = await page.$$eval(".node rect", all => all.map(r => r.getBoundingClientRect()).filter(b => b.width < 44 || b.height < 44).length);

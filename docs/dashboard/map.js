@@ -111,7 +111,7 @@ export function chart(map, facts, now) {
   const pick = ({ state, word, at, text, url, cause, fix, next }) => ({ state, word, at, text, url, cause, fix, next });
   const links = map.links.map(l => ({ ...l, ...(l.like ? pick(node.get(l.like)) : judge(l, facts, proof, now)) }));
   for (const n of nodes) {
-    for (const id of n.needs || []) links.push({ id: `${id}-${n.id}`, from: id, to: n.id, name: "먼저 필요", future: true, ...pick(n) });
+    for (const id of n.apart ? [] : n.needs || []) links.push({ id: `${id}-${n.id}`, from: id, to: n.id, name: "먼저 필요", future: true, ...pick(n) });
   }
   const counts = {};
   for (const n of nodes) counts[n.state] = (counts[n.state] || 0) + 1;

@@ -198,7 +198,7 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #map-board { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; }
 #map-canvas { flex: 1; min-height: 0; overflow: hidden; border-radius: var(--round); background: var(--card); }
 #map-canvas > svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
-#map-zoom { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; }
+#map-zoom { display: flex; flex: none; gap: 4px; justify-content: flex-end; padding-top: 4px; } /* never on top of the map */
 #map-zoom button { min-width: 44px; padding: 8px 12px; border-color: var(--edge); background: var(--card); }
 #map-canvas text { fill: var(--text); stroke: none; font-size: 14px; text-anchor: middle; }
 .zone rect { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
