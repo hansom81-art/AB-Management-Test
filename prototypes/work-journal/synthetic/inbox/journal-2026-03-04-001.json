@@ -1,0 +1,13 @@
+{"schema":"work-journal/1","synthetic":true,"day":"2026-03-04","part":1,"final":true,
+ "turns":[1,13],
+ "skipped":{"personal":[3,10],"sensitive":[12],"chat":[13]},
+ "entries":[
+ {"id":"20260304-1","op":"new","turns":[1],"source":"text","area":"work","title":"3층 회의실 냉방기 소음","stage":"mentioned","said":"오늘 아침 3층 회의실 냉방기에서 덜컹거리는 소리가 난다고 연락 받았어.","place":"3층 회의실","equipment":"냉방기","symptom":"덜컹거리는 소리","action":null,"result":null,"by":null,"owner":null,"occurred":{"said":"오늘 아침","date":"2026-03-04"},"completed":null,"due":null,"confidence":"high"},
+ {"id":"20260304-2","op":"new","turns":[2],"source":"photo","area":"work","title":"3층 회의실 냉방기 소음","stage":"mentioned","said":"냉방기 앞면 덮개가 한쪽으로 벌어져 있음","place":"3층 회의실","equipment":"냉방기","symptom":"앞면 덮개가 한쪽으로 벌어져 있음","action":null,"result":null,"by":null,"owner":null,"occurred":null,"completed":null,"due":null,"confidence":"high"},
+ {"id":"20260304-3","op":"new","turns":[4,8],"source":"voice","area":"work","title":"3층 회의실 냉방기 소음","stage":"done","said":"덮개 나사를 내가 다시 조였고 소리가 없어진 거 확인했어. 냉방기 건은 끝났어.","place":"3층 회의실","equipment":"냉방기","symptom":null,"action":"덮개 나사를 다시 조임","result":"소리가 없어진 것을 확인함","by":"내가","owner":null,"occurred":null,"completed":null,"due":null,"confidence":"high"},
+ {"id":"20260304-4","op":"new","turns":[5],"source":"text","area":"work","title":"창고 선반 정리","stage":"planned","said":"창고 선반 정리는 해야 되는데 언제 할지 모르겠네","place":"창고","equipment":"선반","symptom":null,"action":null,"result":null,"by":null,"owner":null,"occurred":null,"completed":null,"due":null,"confidence":"high"},
+ {"id":"20260304-5","op":"new","turns":[6],"source":"voice","area":"work","title":"급수펌프 점검","stage":"planned","said":"내일 오후 두 시에 합성설비에서 급수펌프 점검하러 오기로 했어. 담당은 팀원 B야.","place":null,"equipment":"급수펌프","symptom":null,"action":null,"result":null,"by":null,"owner":"팀원 B","occurred":null,"completed":null,"due":{"said":"내일 오후 두 시","date":"2026-03-05"},"confidence":"high"},
+ {"id":"20260304-6","op":"fix","target":"20260304-5","turns":[7],"said":"아 급수펌프 점검 내일 아니고 다음 주 월요일이래. 정정해줘.","due":{"said":"다음 주 월요일","date":"2026-03-09"}},
+ {"id":"20260304-7","op":"new","turns":[9],"source":"text","area":"projects","title":"비품 재고 알림 프로그램","stage":"doing","said":"비품 재고 알림 프로그램은 엑셀 읽는 부분까지 만들었고 금요일쯤 시험해 볼까 해","place":null,"equipment":null,"symptom":null,"action":"엑셀 읽는 부분까지 만듦","result":null,"by":null,"owner":null,"occurred":null,"completed":null,"due":{"said":"금요일쯤","date":null},"confidence":"high"},
+ {"id":"20260304-8","op":"new","turns":[11],"source":"text","area":"work","title":"복도 전등 교체","stage":"mentioned","said":"복도 전등 교체는 다 됐나? 팀원 A가 하는 것 같던데","place":"복도","equipment":"전등","symptom":null,"action":null,"result":null,"by":null,"owner":null,"occurred":null,"completed":null,"due":null,"confidence":"low"}
+ ]}

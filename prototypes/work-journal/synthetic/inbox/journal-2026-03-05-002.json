@@ -1,0 +1,68 @@
+{
+ "schema": "work-journal/1",
+ "synthetic": true,
+ "day": "2026-03-05",
+ "part": 2,
+ "final": true,
+ "turns": [
+  5,
+  7
+ ],
+ "skipped": {
+  "personal": [],
+  "sensitive": [],
+  "chat": [
+   7
+  ]
+ },
+ "entries": [
+  {
+   "id": "20260305-3",
+   "op": "new",
+   "turns": [
+    5
+   ],
+   "source": "photo",
+   "area": "work",
+   "title": "지하 기계실 배관 누수 의심",
+   "stage": "mentioned",
+   "said": "지하 기계실 배관 이음매 아래에 물이 고여 있음",
+   "place": "지하 기계실",
+   "equipment": "배관",
+   "company": null,
+   "symptom": "배관 이음매 아래에 물이 고여 있음",
+   "action": null,
+   "result": null,
+   "by": null,
+   "owner": null,
+   "occurred": null,
+   "completed": null,
+   "due": null,
+   "confidence": "low"
+  },
+  {
+   "id": "20260305-4",
+   "op": "new",
+   "turns": [
+    6
+   ],
+   "source": "text",
+   "area": "work",
+   "title": "창고 선반 정리",
+   "stage": "mentioned",
+   "said": "창고 선반 정리는 안 하기로 했어. 취소",
+   "place": "창고",
+   "equipment": null,
+   "company": null,
+   "symptom": null,
+   "action": null,
+   "result": "안 하기로 함(취소)",
+   "by": null,
+   "owner": null,
+   "occurred": null,
+   "completed": null,
+   "due": null,
+   "confidence": "low"
+  }
+ ]
+}
