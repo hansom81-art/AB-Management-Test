@@ -12,7 +12,13 @@
     "sha256": "516fa1cb2cf242346be05c2918da993c2d834265dade7985b08a4f1c6e4ee3f1",
     "file": null,
     "value": null,
-    "replaces": null
+    "replaces": null,
+    "covers": [
+      "ab-workspace",
+      "nexus"
+    ],
+    "vault": "1q2xSiQ2iE5wIRb37jdqJhnDRYSMIgP6W",
+    "checked_on": "2026-12-27"
   },
   {
     "id": "nexus/logo@2",
@@ -27,7 +33,10 @@
     "sha256": "79c80e6624c68e3d373117983e08bee6c90585f0c529623a901372874dbd61fb",
     "file": "design/approved/nexus-logo-2.png",
     "value": null,
-    "replaces": "nexus/logo@1"
+    "replaces": "nexus/logo@1",
+    "covers": null,
+    "vault": "1mK2j1NEO8H5KnTwiBgsxzOLMNYqgb1Bl",
+    "checked_on": "2026-12-27"
   },
   {
     "id": "ab-workspace/logo@1",
@@ -42,7 +51,13 @@
     "sha256": "516fa1cb2cf242346be05c2918da993c2d834265dade7985b08a4f1c6e4ee3f1",
     "file": null,
     "value": null,
-    "replaces": null
+    "replaces": null,
+    "covers": [
+      "ab-workspace",
+      "nexus"
+    ],
+    "vault": "1q2xSiQ2iE5wIRb37jdqJhnDRYSMIgP6W",
+    "checked_on": "2026-12-27"
   },
   {
     "id": "ab-workspace/logo@2",
@@ -57,7 +72,10 @@
     "sha256": "ea3e977c60baa6e0625dc644ed25893a9aea15a208f4d722b78e90e81766c20a",
     "file": "design/approved/ab-workspace-logo-2.png",
     "value": null,
-    "replaces": "ab-workspace/logo@1"
+    "replaces": "ab-workspace/logo@1",
+    "covers": null,
+    "vault": "1kzEY9Aigq8Ha9cBE4lNffgDoz1pS9DfU",
+    "checked_on": "2026-12-27"
   },
   {
     "id": "ab-workspace/home-subtitle@1",
@@ -72,7 +90,10 @@
     "sha256": null,
     "file": null,
     "value": "AI FACILITY CREW",
-    "replaces": null
+    "replaces": null,
+    "covers": null,
+    "vault": null,
+    "checked_on": null
   },
   {
     "id": "ab-workspace/team-abbreviation@1",
@@ -87,7 +108,10 @@
     "sha256": null,
     "file": null,
     "value": "ASC",
-    "replaces": null
+    "replaces": null,
+    "covers": null,
+    "vault": null,
+    "checked_on": null
   },
   {
     "id": "ab-workspace/home-layout@1",
@@ -102,7 +126,10 @@
     "sha256": null,
     "file": null,
     "value": null,
-    "replaces": null
+    "replaces": null,
+    "covers": null,
+    "vault": null,
+    "checked_on": null
   },
   {
     "id": "nexus/home-layout@1",
@@ -117,7 +144,10 @@
     "sha256": null,
     "file": null,
     "value": null,
-    "replaces": null
+    "replaces": null,
+    "covers": null,
+    "vault": null,
+    "checked_on": null
   },
   {
     "id": "common/app-design@1",
@@ -132,7 +162,10 @@
     "sha256": null,
     "file": null,
     "value": null,
-    "replaces": null
+    "replaces": null,
+    "covers": null,
+    "vault": null,
+    "checked_on": null
   },
   {
     "id": "nexus/overview@1",
@@ -147,7 +180,10 @@
     "sha256": null,
     "file": null,
     "value": null,
-    "replaces": null
+    "replaces": null,
+    "covers": null,
+    "vault": null,
+    "checked_on": null
   },
   {
     "id": "nexus/home-layout@2",
@@ -162,7 +198,10 @@
     "sha256": null,
     "file": null,
     "value": null,
-    "replaces": "nexus/home-layout@1"
+    "replaces": "nexus/home-layout@1",
+    "covers": null,
+    "vault": null,
+    "checked_on": null
   },
   {
     "id": "nexus/overview@2",
@@ -177,6 +216,9 @@
     "sha256": null,
     "file": null,
     "value": null,
-    "replaces": "nexus/overview@1"
+    "replaces": "nexus/overview@1",
+    "covers": null,
+    "vault": null,
+    "checked_on": null
   }
 ]

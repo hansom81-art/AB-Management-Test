@@ -1,16 +1,36 @@
-# 최종 승인본 목록
+# DESIGN VAULT: 최종 승인본 목록
 
 앱, 설계, UI, 로고에서 사용자가 최종 승인한 것이 무엇인지 모든 AI가 같은 답을 얻기 위한 목록이다(사용자 지시, 2026-12-26, #167). 원본은 [`design/approved.json`](../design/approved.json) 하나이고, 대화 기억이나 오래된 이슈의 설명보다 우선한다. 다만 목록에 없는 더 최신의 사용자 승인을 발견하면 먼저 등록한다.
+
+사용자는 NEXUS 첫 화면 맨 아래의 [DESIGN VAULT](https://hansom81-art.github.io/AB-Management-Test/dashboard/)에서 본다(#191).
+
+## 틀린 것을 보여 주지 않는 원칙 (#191)
+
+GPT가 "최종 승인한 3종 로고"를 묻는 사용자에게 승인되지 않은 생성본과 이전 합본을 승인본이라고 보여 준 일에서 정했다. **확인되지 않으면 아무것도 보여 주지 않는다.**
+
+- 목록에 없거나, 원본을 열 수 없거나, 해시가 다르면 "승인본 미확보"라고 답한다. 다른 시안, 이전 버전, 새로 만든 이미지로 대신하지 않는다.
+- 합본(여러 브랜드가 한 그림에 있는 것)과 개별 로고는 서로 대신하지 못한다. 목록의 `covers`가 합본에 든 브랜드이다.
+- 파일을 만든 시각, 이름의 "final", 비슷한 모양은 승인의 근거가 아니다.
+- 찾았지만 승인 근거나 원본이 없는 것은 [`design/wanted.json`](../design/wanted.json)에 미확보로 적는다. 지금은 3종 합본(NEXUS, AB WORKSPACE, BCH), BCH 로고, BCH 화면이다.
 
 ## 찾기
 
 ```
-python3 scripts/approved.py find ab workspace 로고
+python3 scripts/approved.py open ab workspace 로고    # 보여 주거나 쓸 파일 하나. 방금 해시를 대조한 것만
+python3 scripts/approved.py find ab workspace 로고    # 이전 버전과 초안까지 자세히
 ```
+
+| `open`의 종료 코드 | 뜻과 할 일 |
+|---|---|
+| 0 | `path`의 파일이나 `value`의 글자를 쓴다 |
+| 3 | 미확보이거나 여러 개가 맞음. 보여 주지 않는다. 여러 개이면 하나로 좁힌다 |
+| 4 | 파일이 승인본과 다름. 쓰지 않고 보고한다 |
+| 5 | 비공개 보관함에만 있음. `vault`의 파일을 내려받아 `verify --as ID 파일`이 0일 때만 쓴다 |
 
 - `current`: 지금 쓸 승인본. `original`이 "미확보"이면 원본 파일이 저장소에 없다.
 - `do_not_use`: 이전 승인본과 초안. 기록으로만 남긴 것이며 쓰지 않는다.
-- 결과가 없으면(종료 코드 3) 승인본이 없는 것이 아니라 **등록되지 않은 것**이다. 이슈에서 승인 근거를 찾거나 GPT에게 묻는다.
+- `missing`: 미확보로 확인된 것. 다시 찾기 전에 적힌 이슈를 읽는다.
+- 아무 결과도 없으면(종료 코드 3) 승인본이 없는 것이 아니라 **등록되지 않은 것**이다. 이슈에서 승인 근거를 찾거나 GPT에게 묻는다.
 
 파일을 받으면 쓰기 전에 대조한다. 모양이 아니라 해시로 판정한다.
 
@@ -24,7 +44,7 @@ GPT와 Claude가 모두 열 수 있는 곳에 원본을 둔다(사용자 지시,
 
 | 자산 | 원본을 두는 곳 |
 |---|---|
-| 모든 승인 이미지 | 사용자의 Google Drive [AI 공용 승인본 보관함](https://drive.google.com/drive/folders/1SJFWunMBt8QZACkYP5nefMVpj3yF20rC). 비공개 폴더 |
+| 모든 승인 이미지 | 사용자의 Google Drive [DESIGN VAULT (AI 공용 승인본 보관함)](https://drive.google.com/drive/folders/1SJFWunMBt8QZACkYP5nefMVpj3yF20rC). 비공개 폴더 |
 | 그중 공개해도 되는 것 | 저장소 `design/approved/`에도 보관. 앱에는 이 파일을 쓴다 |
 | 문구 | 목록의 `value` |
 
@@ -40,8 +60,19 @@ GPT와 Claude가 모두 열 수 있는 곳에 원본을 둔다(사용자 지시,
 ```
 python3 scripts/approved.py add --project ab-workspace --asset logo --describe "모양 설명" \
   --source "원본 위치와 파일 ID" --sha256 해시 --approved-on 2026-12-26 --evidence 승인이_적힌_링크
-python3 scripts/approved.py got ab-workspace/logo@2 받은파일     # 해시가 같을 때만 design/approved/에 보관
+python3 scripts/approved.py kept ab-workspace/logo@2 다시_받은파일 --drive 보관함_파일ID   # 보관함 사본을 대조하고 기록
+python3 scripts/approved.py got ab-workspace/logo@2 받은파일     # 공개해도 되는 것만. 해시가 같을 때만 design/approved/에 보관
 ```
+
+순서는 `add` → 보관함에 복사 → 복사본을 다시 내려받아 `kept` → (공개 가능하면) `got` → PR이다. 합본이면 `add`에 `--covers nexus,ab-workspace`처럼 적는다. 병합되면 NEXUS 화면은 바로 새 목록을 읽는다.
+
+`add`는 승인 근거를 GitHub에서 직접 읽고 아래 중 하나라도 어긋나면 거부한다. 거부되면 `--draft`로만 등록한다.
+
+- 사용자나 GPT가 이 저장소에 쓴 글이다. Claude의 보고와 자동 댓글은 승인이 아니다.
+- 승인했다는 말이 있고, 승인 날짜가 글을 쓴 날(한국 시간)이거나 글에 적힌 날짜이다.
+- 같은 이슈의 글이 그 파일을 해시나 Drive 링크로 가리킨다.
+
+GPT와 사용자는 같은 계정으로 글을 쓰므로, 도구는 GPT가 전한 승인이 실제 사용자의 말인지까지는 알 수 없다. `approved.py audit`은 현재 승인본 전체의 근거를 다시 읽는다.
 
 | 항목 | 뜻 |
 |---|---|
@@ -53,6 +84,8 @@ python3 scripts/approved.py got ab-workspace/logo@2 받은파일     # 해시가
 | `file` | 저장소에 보관한 원본. 없으면 비어 있음 |
 | `value` | 문구처럼 글자 자체가 승인본인 경우의 값 |
 | `replaces` | 바로 앞의 승인본 |
+| `covers` | 합본에 든 브랜드. 개별 자산은 비어 있음 |
+| `vault`, `checked_on` | 비공개 보관함의 파일 ID와, 내려받아 해시를 대조한 날 |
 
 새 승인본을 등록하면 이전 것은 자동으로 `superseded`가 된다. 이전 항목은 지우지 않는다. 목록이 어긋나면 `tests/test_approved.py`가 실패한다.
 
@@ -68,6 +101,15 @@ python3 scripts/approved.py got ab-workspace/logo@2 받은파일     # 해시가
 4. 받은 파일을 `verify`로 확인하고 `got`으로 보관한다. 다음부터는 1번에서 끝난다.
 
 그동안 앱은 지금 상태로 두고, 결과에 "승인본 미적용, 원본 미확보"라고 적는다.
+
+## NEXUS 화면
+
+- 열 때마다 `main`의 목록을 읽는다. 화면에 복사본을 두지 않으므로 오래된 답이 남지 않는다. 읽지 못하면 아무것도 표시하지 않는다.
+- 저장소의 공개 원본만 받아 브라우저에서 SHA-256을 대조하고, 일치할 때만 그림과 원본 링크를 보여 준다.
+- 비공개 원본은 화면에 싣지 않는다. 파일 ID도 표시하지 않고, 본인의 Google Drive에서 이름으로 찾는 링크만 둔다. 로그인하지 않으면 열리지 않는다.
+- `파일 검사`는 고른 이미지가 승인본인지 기기 안에서 판정한다. GPT가 보여 준 그림이 의심스러울 때 쓴다.
+
+[휴대폰 화면](screens/nexus-191-344.png)
 
 ## 적용하기
 

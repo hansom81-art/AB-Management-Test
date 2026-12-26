@@ -274,8 +274,8 @@ async function main() {
       page.on("console", m => problems.push(m.text()));
       await page.goto(`${url}?demo=1`);
       await page.waitForSelector(".card");
-      assert.deepEqual(await page.locator("#doors b").allTextContents(), ["Flow", "Map"]);
-      assert.equal(await page.locator("body > button:visible, #doors button").count(), 4, "two entries besides the two quiet lines");
+      assert.deepEqual(await page.locator("#doors b").allTextContents(), ["Flow", "Map", "DESIGN VAULT"]);
+      assert.equal(await page.locator("body > button:visible, #doors button").count(), 5, "three entries besides the two quiet lines");
       const [flow, entry, foot, cards] = await Promise.all(["#open-flow", "#open-map", "footer", "#cards"].map(s => page.locator(s).boundingBox()));
       assert.ok(entry.y > cards.y + cards.height && entry.y < foot.y, "at the end of the first screen");
       assert.deepEqual([flow.y, flow.width, flow.height], [entry.y, entry.width, entry.height]);
@@ -410,6 +410,69 @@ async function main() {
       await page.click("#map-close");
       assert.equal(await page.evaluate(() => document.activeElement.id), "open-map");
       assert.deepEqual(problems, [], name);
+      await context.close();
+    }
+
+    // DESIGN VAULT (#191): only a picture whose bytes are the approved ones appears, on every width.
+    const design = path.join(__dirname, "../design");
+    const shelf = JSON.parse(fs.readFileSync(path.join(design, "approved.json"), "utf8"));
+    const files = shelf.filter(i => i.state === "approved" && i.file);
+    for (const [name, width, height, how, extra] of [["folded", 344, 882, "good"], ["unfolded", 690, 829, "good"], ["pc", 1280, 800, "good"],
+      ["dark", 344, 882, "good", "dark"], ["swapped", 344, 882, "swapped"], ["no-picture", 344, 882, "gone"], ["no-list", 344, 882, "offline"]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR", serviceWorkers: "block", deviceScaleFactor: shots ? 2 : 1 });
+      const page = await context.newPage(), problems = [], drive = [];
+      page.on("pageerror", e => problems.push(e.message));
+      page.on("console", m => { if (m.type() === "error" && !/Failed to load/.test(m.text())) problems.push(m.text()); });
+      page.on("request", r => { if (/google/.test(r.url())) drive.push(r.url()); });
+      await context.route("https://raw.githubusercontent.com/**", route => {
+        const file = new URL(route.request().url()).pathname.split("/main/")[1], picture = /\.png$/.test(file);
+        if (how === "offline") return route.abort("connectionfailed");
+        if (picture && how === "gone") return route.fulfill({ status: 404, headers: headers() });
+        // A real picture, but of the other brand: it looks approved and is still the wrong one.
+        const from = picture && how === "swapped" ? files.find(i => i.file !== file).file : file;
+        return route.fulfill({ headers: headers(), body: fs.readFileSync(path.join(design, "..", from)) });
+      });
+      await page.goto(`${url}?demo=1`);
+      await page.waitForSelector(".card");
+      if (extra) await page.evaluate(() => window.nexusTheme.set("dark"));
+      await page.click("#open-vault");
+      if (how === "offline") {
+        await page.waitForSelector("#vault-note:has-text('읽지 못했습니다')");
+        assert.equal(await page.locator("#vault article, #vault img").count(), 0);
+        assert.ok(await page.isDisabled("#vault-file"));
+      } else {
+        await page.waitForFunction(n => [...document.querySelectorAll("#vault [role=status]")].filter(s => /일치|열지 못했|다릅니다/.test(s.textContent)).length === n, files.length);
+        assert.equal(await page.locator("#vault img").count(), how === "good" ? files.length : 0, name);
+        assert.equal(await page.locator("#vault a:has-text('원본 파일')").count(), how === "good" ? files.length : 0, name);
+        if (how === "swapped") assert.match(await page.textContent("#vault-nexus-logo"), /승인된 원본과 다릅니다/);
+        for (const id of ["common-logo-set", "bch-logo", "bch-ui"]) assert.match(await page.textContent(`#vault-${id}`), /승인본 미확보/);
+        assert.match(await page.textContent("#vault-nexus-logo"), /현재 승인본 버전 2 · 2026-12-26 승인.*이전 승인본 · 버전 1.*합본/);
+        // The address of a private file is not on the public page. The search needs the user's own login.
+        const html = await page.content();
+        for (const id of shelf.flatMap(i => [i.vault, ...(i.source ?? "").match(/(?<=\/d\/)[\w-]+/g) ?? []]).filter(Boolean)) assert.ok(!html.includes(id), id);
+        assert.equal(await page.getAttribute("#vault-nexus-logo a:has-text('비공개 보관함')", "href"), "https://drive.google.com/drive/search?q=nexus-logo-2");
+        await page.setInputFiles("#vault-file", path.join(design, "..", files[0].file));
+        await page.waitForSelector("#vault-verdict.good");
+        await page.setInputFiles("#vault-file", { name: "nexus-logo-2.png", mimeType: "image/png", buffer: Buffer.from("looks the same") });
+        await page.waitForSelector("#vault-verdict.failed:has-text('승인본이 아닙니다')");
+      }
+      for (const size of ["", "200%"]) {
+        await page.evaluate(s => { document.documentElement.style.fontSize = s; }, size);
+        const over = await page.$$eval("#vault, #vault article, #vault-check", all => all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id));
+        assert.deepEqual(over, [], `${name} ${size}`);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+      const low = await page.$$eval("#vault button, #vault a, #vault summary", all => all.filter(b => b.offsetParent && b.getBoundingClientRect().height < 43.5).map(b => b.textContent));
+      assert.deepEqual(low, [], name);
+      if (shots) {
+        await page.$eval("#vault", v => v.scrollTo(0, 0));
+        await page.screenshot({ path: `${shots}/${name}-vault.png` });
+      }
+      await page.click("#vault .top button");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "open-vault");
+      await page.waitForFunction(() => !document.querySelector("#vault img")); // the close event comes a moment later
+      if (shots) await page.locator("#doors").screenshot({ path: `${shots}/${name}-doors.png` });
+      assert.deepEqual([problems, drive], [[], []], name);
       await context.close();
     }
 

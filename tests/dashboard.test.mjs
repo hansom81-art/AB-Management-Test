@@ -9,6 +9,7 @@ import { entries, mask, message } from "../docs/dashboard/help.js";
 import { chart, place, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
 import { MAP } from "../docs/dashboard/map-data.js";
 import { holdup } from "../docs/dashboard/home-map.js";
+import { judge, shelves } from "../docs/dashboard/vault.js";
 import { existsSync, readFileSync } from "node:fs";
 
 const NOW = Date.parse("2026-12-25T06:00:00Z");
@@ -1159,4 +1160,16 @@ test("a reason is shown only for work that is held up, and hidden work keeps its
   assert.equal(holdup(card(907)), "설정 변경에 사용자 승인이 필요함");
   assert.equal(holdup(card(919)), "무료 등급 확인 필요");
   assert.doesNotMatch(holdup(card(918)), /비공개/);
+});
+
+test("the vault calls exactly one version current and never fills a gap (#191)", () => {
+  const item = (version, state, more) => ({ project: "app", asset: "logo", version, state, sha256: String(version).repeat(64), ...more });
+  const items = [item(1, "superseded"), item(2, "draft"), item(3, "approved")];
+  const [shelf] = shelves(items, []);
+  assert.deepEqual([shelf.now.version, shelf.before.map(i => i.version), shelf.drafts.map(i => i.version)], [3, [1], [2]]);
+  assert.throws(() => shelves([...items, item(4, "approved")], []));
+  const want = { project: "app", asset: "logo-set", reason: "x" };
+  assert.deepEqual(shelves(items, [want]).map(s => [s.key, Boolean(s.now)]), [["app/logo", true], ["app/logo-set", false]]);
+  assert.equal(shelves([item(1, "draft")], [{ ...want, asset: "logo" }])[0].now, null);
+  assert.deepEqual(["3", "1", "2", "9"].map(n => judge(items, n.repeat(64)).ok), [true, false, false, false]);
 });

@@ -254,6 +254,28 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 .dot { fill: var(--state); stroke: none; }
 .dot.s-plan, .dot.s-optional, .dot.s-unknown, .dot.s-stale { fill: var(--card); stroke: var(--state); stroke-width: 6; }
 
+/* DESIGN VAULT (#191): a third door below the two, over the whole width. */
+#doors #open-vault { grid-column: 1 / -1; }
+#doors #open-vault b { margin-top: 0; }
+#vault { width: min(100% - 32px, 720px); max-height: calc(100dvh - 32px); overscroll-behavior: contain; background: var(--bg); }
+#vault .top { display: flex; align-items: center; } #vault .top h2 { flex: 1; }
+#vault-note { color: var(--soft); font-size: .9375rem; }
+#vault-list, #vault-list section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#vault-list section + section { margin-top: var(--s1); }
+#vault article, #vault-check { min-width: 0; padding: var(--s2) 18px; border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
+#vault article > * + *, #vault-check > * + * { margin-top: var(--s1); }
+#vault h4 { margin: 0; font-size: var(--head); font-weight: 600; }
+#vault .badge, #vault .good { color: var(--ok); }
+#vault .value { font-size: 1.25rem; font-weight: 700; }
+#vault .original:empty { display: none; }
+#vault .original img { display: block; width: 100%; max-width: 320px; height: auto; margin: 0 auto; border-radius: 12px; }
+#vault ul { display: grid; gap: 4px; padding: 0; list-style: none; font-size: .9375rem; }
+#vault li a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+#vault-check label { display: block; }
+#vault-file { width: 100%; min-height: 44px; font: inherit; font-size: .9375rem; color: var(--text); }
+#vault-file::file-selector-button { min-height: 44px; margin-right: var(--s1); padding: 8px 16px; font: inherit; border: 1px solid var(--edge); border-radius: 24px; background: transparent; color: var(--text); }
+#vault-verdict { font-weight: 600; }
+
 #map { width: 100%; max-width: none; height: 100dvh; max-height: none; border-radius: 0; background: var(--bg);
   padding: max(var(--s1), env(safe-area-inset-top)) max(var(--s2), env(safe-area-inset-right)) max(var(--s1), env(safe-area-inset-bottom)) max(var(--s2), env(safe-area-inset-left)); }
 #map[open] { display: flex; flex-direction: column; gap: var(--s1); }
