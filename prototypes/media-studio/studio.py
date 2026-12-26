@@ -45,12 +45,12 @@ MODEL = {
 }
 DOWNLOAD_HOSTS = ("auth.docker.io", "registry-1.docker.io", "production.cloudflare.docker.com",
                   "production.cloudfront.docker.com")
-NEED = {"ram": 9 * GB, "disk": 1 * GB}  # measured peak is in docs/media-studio.md
+NEED = {"ram": 6 * GB, "disk": 1 * GB}  # measured peak is in docs/media-studio.md
 
 SIZES = {"square": (768, 768), "wide": (896, 512), "tall": (512, 896), "draft": (512, 512)}
 # The first picture is drawn at full size, then the video is made smaller: each redraw costs minutes on a CPU.
 VIDEO = {"square": (512, 512), "wide": (768, 448), "tall": (448, 768), "draft": (512, 512)}
-WEIGHTS = "q8_0"     # smaller weights while running: 3.7 instead of 6.4 GB at the same speed (docs/media-studio.md)
+WEIGHTS = "q8_0"     # smaller weights while running: 4.2 instead of 6.4 GB at the same speed (docs/media-studio.md)
 STEPS = 18
 FRAMES = 9          # pictures the model draws for one video
 STRENGTH = 0.25     # how much of each one is redrawn
