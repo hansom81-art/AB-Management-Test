@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- connect-src 'none': this page sends nothing itself. The registration goes to the user's own script by opening its address. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>업무 요청 알림 · AB WORKSPACE</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icons/ab-1-48.png">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../style.css">
+<script type="module" src="alert.js"></script>
+</head>
+<body>
+<header><div class="brand"><img src="../icons/ab-1-192.png" alt="" width="44" height="44"><h1><a href="../">AB WORKSPACE</a></h1></div></header>
+<main id="view">
+  <h2 class="title">업무 요청 알림</h2>
+  <p id="text" class="notice" role="status">확인하는 중</p>
+  <button id="on" class="main" type="button" hidden>알림 켜기</button>
+  <p class="soft">잠금 화면에는 “새 업무 요청”처럼 내용 없는 문구만 나옵니다. 내용은 Google 로그인 뒤에만 보입니다. 이 화면에는 업무 자료가 저장되지 않습니다.</p>
+</main>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>

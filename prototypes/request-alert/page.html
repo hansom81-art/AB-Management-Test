@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no">
+<head>
+<base target="_top">
+<style>/*BASE*/
+:root { --go: #00204f; }
+@media (prefers-color-scheme: dark) { :root { --go: #1cbcf8; } }
+body { max-width: 720px; margin: 0 auto; padding: var(--s2) var(--s2) 48px; }
+main { display: grid; gap: var(--s2); margin-top: var(--s2); outline: 0; }
+.badge { margin-right: 4px; }
+.brand img { border-radius: 50%; }
+.row { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: center; }
+.list { display: grid; gap: 10px; padding: 0; list-style: none; }
+.list button { display: grid; justify-content: stretch; width: 100%; padding: 14px 18px; text-align: left; border: 0; border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
+.list strong { font-size: var(--head); }
+dl { display: grid; gap: var(--s1); } dt { color: var(--soft); font-size: var(--sub); } dd { white-space: pre-wrap; }
+.panel ol { padding-left: 1.3em; display: grid; gap: 6px; }
+.check { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--text); font-size: 1rem; }
+.check input { flex: none; width: 24px; min-height: 24px; accent-color: var(--go); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s1); }
+@media (max-width: 380px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="brand"><img src="/*ICON*/" alt="" width="44" height="44"><h1>업무 요청</h1><button id="gear" type="button">설정</button></header>
+<main id="view" tabindex="-1"><p class="soft">불러오는 중</p></main>
+<div id="toast" class="toast" role="status" hidden></div>
+<script>
+const START = /*START*/null ?? {};
+const $ = id => document.getElementById(id);
+const call = (name, ...args) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
+function el(tag, attributes = {}, ...inside) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attributes)) if (typeof v === "function") node.addEventListener(k, v); else if (v !== false && v != null) node.setAttribute(k, v === true ? "" : v);
+  node.append(...inside.flat().filter(x => x != null && x !== false));
+  return node;
+}
+const soft = text => el("p", { class: "soft" }, text);
+const when = ms => new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" }).format(ms);
+let data, place = "list", timer;
+function toast(text) { $("toast").textContent = text; $("toast").hidden = false; clearTimeout(timer); timer = setTimeout(() => { $("toast").hidden = true; }, 6000); }
+/** Runs a button's work once and shows what went wrong. */
+const act = (work, done) => async event => {
+  const b = event.currentTarget; b.disabled = true;
+  try { await work(); if (done) toast(done); } catch (error) { toast(error.message ?? String(error)); } finally { b.disabled = false; }
+};
+const button = (text, work, done, kind) => el("button", { type: "button", class: kind, click: act(work, done) }, text);
+function show(...inside) { $("view").replaceChildren(...inside.flat().filter(Boolean)); scrollTo(0, 0); $("view").focus({ preventScroll: true }); }
+const STATE = { new: ["미확인", "ask"], seen: ["확인함 · 처리 전", "go"], done: ["처리 완료", "ok"] };
+const badges = x => [x.urgent && el("span", { class: "badge bad" }, "긴급"), el("span", { class: `badge ${STATE[x.state][1]}` }, STATE[x.state][0])];
+const cell = (x, id) => x.cells[data.fields.findIndex(f => f.id === id)];
+
+function warnings() {
+  const h = data.health, late = data.set && data.on && data.now - (h.ok ?? 0) > 20 * 60000;
+  const problem = data.error ? `시트를 읽지 못했습니다: ${data.error}` : h.fails ? `최근 확인 ${h.fails}회 실패: ${h.error}` : late ? "20분 넘게 시트를 확인하지 못했습니다. 설정에서 다시 시작해 주세요." : null;
+  return [
+    problem && el("p", { class: "notice" }, problem),
+    data.set && !data.on && el("p", { class: "notice" }, "확인이 꺼져 있습니다. 새 요청이 와도 알림이 오지 않습니다."),
+    !data.devices.length && el("p", { class: "notice" }, "알림을 받을 휴대폰이 없습니다. 설정에서 등록해 주세요."),
+    data.trouble && el("p", { class: "notice" }, `${data.trouble.text} (${when(data.trouble.at)})`),
+    data.extra > 0 && el("p", { class: "notice" }, `시트에 새 탭이 ${data.extra}개 생겼습니다. 새 탭의 요청은 확인하지 않습니다. 탭을 바꾸려면 설정에서 시트를 다시 연결하세요.`),
+  ];
+}
+function list() {
+  place = "list";
+  if (!data.set) return settings();
+  const order = { new: 0, seen: 1, done: 2 }, all = [...data.list].sort((a, b) => order[a.state] - order[b.state] || !!b.urgent - !!a.urgent || b.at - a.at);
+  const group = (title, items, open) => {
+    if (!items.length) return null;
+    const ul = el("ul", { class: "list" }, items.slice(0, 100).map(x => el("li", {}, el("button", { type: "button", click: act(() => detail(x.id)) },
+      el("span", {}, badges(x)), el("strong", {}, cell(x, "title")), el("span", { class: "soft" }, [cell(x, "dept"), cell(x, "person"), cell(x, "date")].filter(Boolean).join(" · "))))));
+    return open ? [el("h2", {}, `${title} ${items.length}건`), ul] : el("details", {}, el("summary", {}, `${title} ${items.length}건`), ul);
+  };
+  const of = (state, old) => all.filter(x => x.state === state && x.old === old);
+  const fresh = all.filter(x => x.state === "new");
+  show(warnings(), fresh.length ? group("미확인", fresh, true) : el("div", { class: "panel" }, el("h2", {}, "미확인 요청이 없습니다"), data.health.ok && soft(`마지막으로 확인한 시각: ${when(data.health.ok)}`)),
+    group("확인함 · 처리 전", of("seen", false), true), group("처리 완료", of("done", false)), group("시작하기 전부터 있던 요청", all.filter(x => x.old)),
+    el("div", { class: "row" }, button("새로 고침", refresh)));
+}
+async function detail(id) {
+  const x = data.list.find(x => x.id === id);
+  if (!x) { list(); return toast("이 요청은 시트에서 지워졌거나 아직 등록 중입니다."); }
+  if (x.state === "new" || !x.seen) { if (await call("see", id)) { x.seen = Date.now(); if (x.state === "new") x.state = "seen"; } }
+  place = "detail";
+  show(el("div", { class: "row" }, button("목록", list)), el("div", { class: "panel" }, el("p", {}, badges(x)), el("h2", {}, cell(x, "title")),
+    el("dl", {}, data.fields.map((f, i) => f.id !== "title" && x.cells[i] && el("div", {}, el("dt", {}, f.name), el("dd", {}, x.cells[i])))),
+    soft(`발견: ${when(x.at)}${x.edited ? ` · 시트에서 수정: ${when(x.edited)}` : ""} · 알림 ${x.alerts}회`),
+    x.inSheet ? soft("시트에 완료로 적혀 있습니다.") : x.state === "done"
+      ? button("처리 전으로 되돌리기", async () => { if (await call("finish", id, false)) x.state = "seen"; detail(id); })
+      : button("처리 완료", async () => { if (await call("finish", id, true)) x.state = "done"; detail(id); }, "처리 완료로 바꿨습니다. 시트는 바뀌지 않습니다.", "main")));
+}
+
+function connect(found) {
+  const link = el("input", { type: "url", placeholder: "https://docs.google.com/spreadsheets/…", autocomplete: "off" });
+  if (!found) return el("div", { class: "panel" }, el("h2", {}, "시트 연결"), soft("시트를 읽기만 합니다. 주소는 이 스크립트 안에만 저장됩니다. 기관의 승인을 받은 시트만 연결하세요."),
+    el("label", {}, "구글 시트 주소", link), button("시트 확인", async () => settings(await call("inspect", link.value)), null, "main"));
+  const again = async change => settings(await call("inspect", `/spreadsheets/d/${found.sheet}`, change.gid ?? found.gid, change.row));
+  const tab = el("select", { change: e => again({ gid: Number(e.target.value) }).catch(x => toast(x.message)) }, found.tabs.map(t => el("option", { value: t.gid, selected: t.gid === found.gid }, t.name)));
+  const row = el("input", { type: "number", min: 1, value: found.row + 1, change: e => again({ row: Number(e.target.value) - 1 }).catch(x => toast(x.message)) });
+  const picks = data.fields.map(f => [f, el("select", {}, el("option", { value: "" }, "없음"), found.headers.map(h => el("option", { value: h, selected: h === found.cols[f.id] }, h)))]);
+  return el("div", { class: "panel" }, el("h2", {}, "열 확인"), soft(`제목 줄 아래에 ${found.count}줄이 있습니다. 지금 있는 요청은 알리지 않고, 이후에 생기는 요청만 알립니다.`),
+    el("div", { class: "pair" }, el("label", {}, "탭", tab), el("label", {}, "제목 줄 번호", row)), picks.map(([f, s]) => el("label", {}, f.name, s)),
+    soft("줄을 넣을 때마다 바뀌는 순번은 요청 번호로 고르지 마세요."),
+    el("div", { class: "row" }, button("이 시트로 시작", async () => {
+      const cols = Object.fromEntries(picks.map(([f, s]) => [f.id, s.value]).filter(([, v]) => v));
+      if (!cols.title) throw new Error("요청 내용이 있는 열을 골라 주세요");
+      const n = await call("start", { sheet: found.sheet, gid: found.gid, row: found.row, cols });
+      await refresh(); toast(`시작했습니다. 이미 있던 요청 ${n}건은 알리지 않습니다.`);
+    }, null, "main"), button("취소", () => settings())));
+}
+function settings(found) {
+  place = "settings";
+  const p = data.policy, clock = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const field = {}, input = (id, name, type, value, more = {}) => el("label", {}, name, field[id] = el("input", { type, value, ...more }));
+  const check = (id, name, on) => el("label", { class: "check" }, field[id] = el("input", { type: "checkbox", checked: on }), name);
+  const days = ["일", "월", "화", "수", "목", "금", "토"].map((d, i) => check(`day${i}`, d, p.days.includes(i)));
+  const minutes = id => { const [h, m] = field[id].value.split(":").map(Number); return h * 60 + m; }, number = id => Number(field[id].value), words = id => field[id].value.split(",");
+  show(data.set && el("div", { class: "row" }, button("목록", refresh)), warnings(),
+    el("div", { class: "panel" }, el("h2", {}, "휴대폰"),
+      data.devices.map(d => el("div", { class: "row" }, el("span", {}, `등록됨 · ${when(d.at)}`), button("지우기", async () => { await call("forget", d.id); await reload(); settings(); }, "지웠습니다", "danger"))),
+      soft("알림을 받을 휴대폰에서 이 화면을 열고 누르세요."),
+      el("div", { class: "row" }, button("이 휴대폰에서 알림 받기", async () => {
+        const link = await call("phoneLink");
+        // The frame may leave this page only from a tap on a real link.
+        show(el("div", { class: "panel" }, el("h2", {}, "한 번 더 눌러 주세요"), el("a", { class: "button", href: link, target: "_top" }, "알림 켜는 화면 열기")));
+      }, null, data.devices.length ? null : "main"), data.devices.length > 0 && button("시험 알림 보내기", () => call("test"), "보냈습니다. 화면을 끄고 소리와 진동을 확인해 보세요.")),
+      data.receipts.length > 0 && el("details", {}, el("summary", {}, "받은 기록"), el("ul", {}, [...data.receipts].reverse().map(r => el("li", {}, `${when(r.s)} 발송, ${((r.g - r.s) / 1000).toFixed(1)}초 뒤 받음`)))),
+      el("details", {}, el("summary", {}, "소리, 진동, 팝업이 약할 때"), el("ol", {},
+        el("li", {}, "온 알림을 길게 누르고 설정을 여세요."), el("li", {}, "‘팝업으로 표시’를 켜고 소리와 진동을 고르세요. Chrome이 만드는 알림은 처음에 팝업이 꺼져 있을 수 있습니다."),
+        el("li", {}, "휴대폰 설정 → 배터리 → 백그라운드 사용 제한 → 절전 예외 앱에 Chrome과 AB WORKSPACE를 넣으세요."), el("li", {}, "방해 금지 모드에서는 소리가 나지 않습니다.")))),
+    found || !data.set ? connect(found) : el("div", { class: "panel" }, el("h2", {}, "시트"), data.health.ok && soft(`마지막으로 확인한 시각: ${when(data.health.ok)}`),
+      el("div", { class: "row" }, button("시트 다시 연결", () => { data.set = false; settings(); }), data.on && button("확인 멈추기", async () => { await call("stop"); await reload(); settings(); }, "멈췄습니다", "danger"))),
+    el("div", { class: "panel" }, el("h2", {}, "알림 시간"),
+      el("div", { class: "pair" }, input("start", "근무 시작", "time", clock(p.start)), input("end", "근무 끝", "time", clock(p.end))), el("div", { class: "row" }, days),
+      input("off", "쉬는 날 (쉼표로 구분, 예: 2027-01-01)", "text", p.off.join(", ")),
+      el("div", { class: "pair" }, input("every", "미확인 재알림 간격(분)", "number", p.every), input("max", "알림 최대 횟수", "number", p.max), input("urgentEvery", "긴급 재알림 간격(분)", "number", p.urgentEvery), input("urgentMax", "긴급 최대 횟수", "number", p.urgentMax)),
+      check("urgentAnytime", "긴급 요청은 근무시간 밖에도 알림", p.urgentAnytime), check("daily", "근무 시작 때 정상 작동 알림", p.daily),
+      input("urgentWords", "긴급으로 보는 값", "text", p.urgentWords.join(", ")), input("doneWords", "완료로 보는 값", "text", p.doneWords.join(", ")),
+      button("저장", () => call("setPolicy", { start: minutes("start"), end: minutes("end"), every: number("every"), max: number("max"), urgentEvery: number("urgentEvery"), urgentMax: number("urgentMax"),
+        urgentAnytime: field.urgentAnytime.checked, daily: field.daily.checked, days: [0, 1, 2, 3, 4, 5, 6].filter(i => field[`day${i}`].checked), off: words("off"), urgentWords: words("urgentWords"), doneWords: words("doneWords") }).then(reload), "저장했습니다. 다음 알림부터 적용됩니다.")));
+}
+async function reload() { data = await call("view"); }
+async function refresh() { await reload(); list(); }
+
+(async () => {
+  try {
+    if (START.s && START.g) await call("receipt", START.s, START.g);
+    await reload();
+    if (START.sub) show(el("div", { class: "panel" }, el("h2", {}, "이 휴대폰을 등록할까요?"), soft("방금 이 휴대폰에서 알림을 켠 경우에만 누르세요."),
+      button("등록하고 시험 알림 받기", async () => { await call("register", START.sub); await call("test"); await reload(); settings(); }, "등록했습니다. 곧 시험 알림이 옵니다.", "main")));
+    else if (START.r) await detail(START.r);
+    else list();
+  } catch (error) { show(el("p", { class: "notice" }, `열지 못했습니다: ${error.message ?? error}`), button("다시 시도", () => refresh())); }
+})();
+$("gear").addEventListener("click", () => data && settings());
+document.addEventListener("visibilitychange", () => { if (!document.hidden && data && place === "list") refresh().catch(() => {}); });
+</script>
+</body>
+</html>
