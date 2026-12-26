@@ -3,7 +3,7 @@
 const THEME = "nexus-theme";
 function applyTheme(name) {
   document.documentElement.dataset.theme = name;
-  document.querySelector('meta[name="theme-color"]').content = name === "dark" ? "#0d1117" : "#f5f5f7";
+  document.querySelector('meta[name="theme-color"]').content = name === "dark" ? "#000000" : "#f5f5f7";
 }
 function savedTheme() {
   try { return localStorage.getItem(THEME) === "dark" ? "dark" : "light"; } catch { return "light"; }
