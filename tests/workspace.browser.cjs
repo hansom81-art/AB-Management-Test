@@ -45,11 +45,94 @@ const cacheNames = page => page.evaluate(async () => (await caches.keys()).sort(
 async function fits(page, name) {
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(wide <= 0, `${name}: ${wide}px too wide`);
-  const small = await page.$$eval("button, a, summary", all => all.filter(b => b.offsetParent || b.closest(".tabs"))
+  const small = await page.$$eval("button, a, summary, select", all => all.filter(b => b.offsetParent || b.closest(".tabs"))
     .filter(b => !b.hidden && (b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44)).map(b => b.textContent));
   assert.deepEqual(small, [], name);
-  const cut = await page.$$eval(".tabs a, .item, summary", all => all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent));
+  const cut = await page.$$eval(".tabs a, .item, .row, .views a, .button, .stages li, summary", all => all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent));
   assert.deepEqual(cut, [], `${name}: text sticks out`);
+}
+
+/** The calendar, the cases and the requests show the same records, on a phone and with the keyboard. */
+async function works(browser, url) {
+  for (const [name, width, extra] of [["344", 344], ["1280", 1280], ["dark", 344, { colorScheme: "dark" }], ["large", 344]]) {
+    const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, ...extra });
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    for (const [view, hash] of Object.entries({ day: "work/2026-12-21", cases: "work/cases", case: "work/cases/w1", hold: "work/cases/w3",
+      requests: "work/requests", project: "projects/j1", missing: "work/cases/none" })) {
+      await page.evaluate(h => { location.hash = h; }, hash);
+      await page.waitForFunction(() => document.querySelector("h2.title"));
+      await page.waitForTimeout(100);
+      await fits(page, `${name} ${view}`);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-${view}.png`, fullPage: true });
+    }
+    assert.deepEqual(page.problems, [], name);
+    await page.context().close();
+  }
+
+  const page = await open(browser, url);
+  const go = async hash => { await page.evaluate(h => { location.hash = h; }, hash); await page.waitForTimeout(100); };
+  const cell = day => page.locator(`td a[href="#work/${day}"]`);
+  await go("work");
+  assert.match(await page.textContent("#day"), /12월 26일.*오늘/);
+  assert.match(await cell("2026-12-21").getAttribute("aria-label"), /12월 21일.*발생 1, 진행 1/);
+  await cell("2026-12-21").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /12월 21일/.test(document.activeElement.textContent) && document.activeElement.id === "day");
+  assert.match(await page.textContent(".day"), /사진 요약: 수도꼭지 끝에 물방울/);
+  assert.equal(await page.locator(".day .row").count(), 2);
+  await page.click(".day .row >> nth=0");
+  await page.waitForFunction(() => document.querySelector("h2.title").textContent === "공용 세면대 수도꼭지 고장");
+  assert.match(await page.textContent("main"), /출처나 확인 날짜가 없어 확인 필요/);
+  assert.equal(await page.locator("a[href^='tel:']").count(), 0);
+  await page.goBack();
+  await page.waitForSelector("table");
+
+  // Another month and back to today.
+  for (const [button, title] of [["다음 달", "2027년 1월"], ["이전 달", "2026년 12월"], ["이전 달", "2026년 11월"]]) {
+    await page.click(`[aria-label="${button}"]`);
+    await page.waitForFunction(t => document.getElementById("month").textContent === t, title);
+  }
+  assert.equal(await page.locator(".mark").count(), 4); // an empty month: only the legend
+  await page.click(".bar >> text=오늘");
+  await page.waitForFunction(() => /오늘/.test(document.getElementById("day").textContent));
+
+  // One choice for the calendar and the list.
+  await page.selectOption("[data-key=who]", "p2");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), "who");
+  assert.match(await cell("2026-12-21").getAttribute("aria-label"), /, 진행 1$/);
+  await go("work/cases");
+  assert.equal(await page.inputValue("[data-key=who]"), "p2");
+  await page.selectOption("[data-key=who]", "");
+  assert.match(await page.textContent("#total"), /안건 10건 \(자체 업무 8 · 협조 요청 2\)/);
+  await page.selectOption("[data-key=origin]", "request");
+  assert.equal(await page.locator(".list .row").count(), 2);
+  await page.selectOption("[data-key=origin]", "");
+
+  // Records that arrive change every view at once, and arriving twice changes nothing.
+  await go("work/2026-12-30");
+  assert.equal(await page.locator(".day .row").count(), 1);
+  await page.click("#receive");
+  const first = "예시 기록 5건: 새 안건 1, 기존 안건에 추가 1, 고침 1, 중복 제외 1, 확인이 필요해 넣지 않음 1";
+  assert.equal(await page.textContent("#said"), first);
+  assert.equal(await page.locator(".day .row").count(), 2);
+  await go("work/2026-12-29");
+  assert.equal(await page.locator(".day .row").count(), 0);
+  await go("work/cases/w1");
+  assert.match(await page.textContent("main"), /업체 방문 수리12월 30일/);
+  await go("work/requests");
+  assert.match(await page.textContent("#total"), /요청 2건 · 연결된 안건 3건/);
+  await page.click("#receive");
+  assert.match(await page.textContent("#said"), /새 안건 0, 기존 안건에 추가 0, 고침 0, 중복 제외 4/);
+  await go("work/cases");
+  assert.match(await page.textContent("#total"), /안건 11건/);
+  await page.reload();
+  await page.waitForSelector("#total");
+  assert.match(await page.textContent("#total"), /안건 10건/); // nothing was kept
+  await page.click("#sample");
+  assert.match(await page.textContent("main"), /해당하는 안건이 없습니다/);
+  assert.equal(await page.locator("#receive").isHidden(), true);
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
 }
 
 async function main() {
@@ -93,6 +176,8 @@ async function main() {
     await page.context().close();
   }
 
+  await works(browser, url);
+
   // Tabs, the back button, the keyboard and the empty state.
   const page = await open(browser, url);
   await page.click(".tabs a[href='#lab']");
@@ -108,6 +193,14 @@ async function main() {
   await fits(page, "empty");
   await page.click("#sample");
   assert.equal(await page.locator("details").count(), 1);
+
+  // Records from the work journal: what comes next, and what a person still has to check.
+  await page.goto(`${url}#work/cases`);
+  await page.click(".plans summary");
+  assert.match(await page.textContent(".plans"), /급수펌프 점검3월 9일.*확인 필요.*날짜 미정/);
+  await page.click(".list .row:has-text('급수펌프')");
+  await page.waitForFunction(() => document.querySelector("h2.title").textContent === "급수펌프 점검");
+  assert.match(await page.textContent("main"), /확인할 것: 예정일 상충.*출처: 업무일지 3월 4일/);
   await page.evaluate(() => navigator.serviceWorker.ready);
 
   // Installable, and an app of its own.

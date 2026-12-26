@@ -11,15 +11,56 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import dashboard_version  # noqa: E402
 
 RULES = """
-import data from "./docs/workspace/demo.js";
-import { open, place } from "./docs/workspace/model.js";
+import data, { incoming } from "./docs/workspace/demo.js";
+import journal from "./docs/workspace/journal.js";
+import { add, count, day, days, open, pick, place, take, upcoming, weeks } from "./docs/workspace/model.js";
 const refused = d => { try { open(d); return false; } catch { return true; } };
 const more = (area, change) => open({ ...data, [area]: [{ ...data[area][0], ...change }] })[area].length;
-console.log(JSON.stringify({ data, shown: open(data),
-  real: refused({ ...data, synthetic: false }), unmarked: refused({ ...data, synthetic: undefined }),
-  mine: more("work", { share: "private" }), unshared: more("work", { share: undefined }),
+const find = (d, id) => open(d).cases.find(c => c.id === id);
+const flat = d => [...days(open(d).cases)].flatMap(([on, list]) => list.map(e => [on, e.case.id, (e.action ?? e.plan).text, e.mark]));
+const before = JSON.stringify(data);
+let after = data;
+const results = incoming.map(r => { const done = add(after, r); after = done.data; return done.result; });
+const again = incoming.map(r => add(after, r).result);
+const tap = { title: "공용 세면대  수도꼭지 고장!", by: "p2", share: "team" };
+const put = r => add(data, { id: "t1", at: "2026-12-26T03:00:00Z", by: "p2", share: "team", ...r });
+const seen = r => JSON.stringify(open(put(r).data));
+const priv = put({ ...tap, text: "비공개 메모", stage: "done", share: undefined });
+const hidden = structuredClone(data);
+hidden.cases[1].share = "private";
+hidden.cases[0].actions[0].evidence[0].share = "private";
+const big = { ...data, cases: Array.from({ length: 3000 }, (_, i) => ({ ...data.cases[0], id: `x${i}` })) };
+const start = performance.now();
+days(open(big).cases);
+const slow = performance.now() - start;
+const joined = take(data, journal), both = open(joined.data);
+const realJournal = (() => { try { take(data, { ...journal, synthetic: false }); return false; } catch { return true; } })();
+const secret = take(data, { ...journal, work: [{ ...journal.work[0], share: "private" }], projects: [{ ...journal.projects[0], share: "private" }] });
+console.log(JSON.stringify({ slow, journal, both, realJournal, joined: joined.results, secret: JSON.stringify(open(secret.data)),
+  twice: take(joined.data, journal).results, next: upcoming(both.cases).map(e => [e.case.title, e.plan.date]), data, incoming, shown: open(data),
+  real: refused({ ...data, synthetic: false }), unmarked: refused({ ...data, synthetic: undefined }), old: refused({ ...data, schema: 1 }),
+  mine: more("cases", { share: "private" }), unshared: more("cases", { share: undefined }), request: more("requests", { share: "private" }),
   unapproved: more("lab", { approved: undefined }), half: more("lab", { approved: { by: "p1" } }), kept: more("lab", {}),
-  places: ["", "#home", "#lab", "#nothing", "#constructor"].map(place) }));
+  hidden: { text: JSON.stringify(open(hidden)), request: open(hidden).requests.find(r => r.id === "r1").cases.map(c => c.id) },
+  places: ["", "#home", "#nothing", "#constructor", "#lab", "#work", "#work/2026-12", "#work/2026-12-21", "#work/2026-02-30", "#work/2026-13",
+    "#work/cases", "#work/cases/w1", "#work/requests", "#projects/j1"].map(place),
+  results, again, untouched: before === JSON.stringify(data), flat: flat(data), flatAfter: flat(after),
+  tap: find(after, "w1"), form: find(after, "w4"), chairs: find(data, "w3"),
+  append: put({ ...tap, text: "진행", stage: "done" }).case,
+  late: find(put({ ...tap, at: "2026-12-20", text: "그 전날 들음", stage: "found" }).data, "w1").stage,
+  retold: put({ ...tap, at: "2026-12-22T09:00:00Z", text: "패킹을 교체했으나, 물이 계속 떨어짐" }).result,
+  closedTitle: put({ title: "월간 일정표 배포", text: "또 배포" }).result,
+  unknown: [put({ case: "nope", text: "x" }).result, put({ op: "fix", target: "nope", set: {} }).result, put({ title: " ", text: "x" }).result,
+    put({ title: "새 일", origin: "request", text: "x" }).result, put({ title: "새 일", at: undefined, text: "x" }).result],
+  secretFix: put({ op: "fix", target: "w1-1", share: undefined, set: { text: "비밀" } }).result,
+  priv: [priv.result, JSON.stringify(open(priv.data)).includes("비공개 메모"), find(priv.data, "w1").stage],
+  privateCase: seen({ title: "혼자 볼 일", text: "비공개 새 일", share: undefined }).includes("비공개 새 일"),
+  dropped: find(put({ op: "drop", target: "w1-4" }).data, "w1"),
+  reopened: find(put({ case: "w5", text: "다시 발견", stage: "found" }).data, "w5").stage,
+  seoul: [day("2026-12-20T15:00:00Z"), day("2026-12-20T14:59:59Z"), day("2026-12-20")],
+  same: count(days(open(data).cases).get("2026-12-21")),
+  who: [...days(pick(open(data).cases, { who: "p2" }), "p2").values()].flat().every(e => (e.action?.byId ?? e.case.ownerId) === "p2"),
+  weeks: ["2026-02", "2026-12", "2028-02"].map(weeks) }));
 """
 
 
@@ -33,11 +74,67 @@ class Workspace(unittest.TestCase):
 
     def test_hides_what_was_not_shared_and_refuses_real_records(self):
         got = self.got
-        self.assertTrue(got["real"] and got["unmarked"])
-        self.assertEqual([got[k] for k in ("mine", "unshared", "unapproved", "half", "kept")], [0, 0, 0, 0, 1])
-        self.assertEqual(got["places"], ["home", "home", "lab", "home", "home"])
-        times = [a["at"] for a in got["shown"]["work"][0]["actions"]]
-        self.assertEqual(times, sorted(times, reverse=True))
+        self.assertTrue(got["real"] and got["unmarked"] and got["old"])
+        self.assertEqual([got[k] for k in ("mine", "unshared", "request", "unapproved", "half", "kept")], [0, 0, 0, 0, 0, 1])
+        self.assertEqual(got["hidden"]["request"], ["w3"])
+        for secret in ("회의실 전등 교체", "물방울이 맺혀"):
+            self.assertNotIn(secret, got["hidden"]["text"])
+
+    def test_places(self):
+        calendar = {"area": "work", "view": "calendar"}
+        self.assertEqual(self.got["places"], [
+            *[{"area": "home"}] * 4, {"area": "lab"}, {**calendar, "month": None, "day": None},
+            {**calendar, "month": "2026-12", "day": None}, {**calendar, "month": "2026-12", "day": "2026-12-21"},
+            {**calendar, "month": "2026-02", "day": None}, {**calendar, "month": None, "day": None},
+            {"area": "work", "view": "cases"}, {"area": "work", "view": "case", "id": "w1"},
+            {"area": "work", "view": "requests"}, {"area": "projects", "view": "case", "id": "j1"}])
+
+    def test_calendar(self):
+        got = self.got
+        self.assertEqual(got["seoul"], ["2026-12-21", "2026-12-20", "2026-12-20"])
+        self.assertEqual([sum(d is not None for w in m for d in w) for m in got["weeks"]], [28, 31, 29])
+        self.assertTrue(all(len(w) == 7 for m in got["weeks"] for w in m))
+        self.assertEqual(got["weeks"][1][0], [None, None, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"])
+        self.assertEqual(got["same"], {"found": 1, "doing": 1})  # one case, two records
+        self.assertTrue(got["who"])
+
+    def test_years_of_records_open_quickly(self):
+        self.assertLess(self.got["slow"], 1000)  # 12,000 records took 3.7 s when every day() made a formatter
+
+    def test_every_view_reads_the_same_cases(self):
+        """Each record is on the calendar once, and a request's cases are the cases of the list."""
+        self.assertEqual(len(self.got["flat"]), sum(len(c["actions"]) + sum(bool(p["date"]) for p in c["plans"])
+                                                    for c in self.got["shown"]["cases"]))
+        cases = {c["id"]: c for c in self.got["shown"]["cases"]}
+        linked = [c["id"] for r in self.got["shown"]["requests"] for c in r["cases"]]
+        self.assertEqual(sorted(linked), sorted(i for i, c in cases.items() if c["origin"] == "request"))
+        self.assertEqual(len(linked), len(set(linked)))
+        self.assertEqual({r["id"]: r["state"][0] for r in self.got["shown"]["requests"]}, {"r1": "진행 중", "r2": "접수"})
+        self.assertEqual((self.got["chairs"]["owner"], self.got["chairs"]["stage"]), ("팀원 B", "hold"))
+
+    def test_incoming_records_join_their_case_once(self):
+        got = self.got
+        self.assertEqual(got["results"], ["updated", "fixed", "duplicate", "ask", "created"])
+        self.assertEqual(got["again"], ["duplicate", "duplicate", "duplicate", "ask", "duplicate"])
+        self.assertTrue(got["untouched"])
+        self.assertEqual(got["tap"]["plans"][0]["date"], "2026-12-30")
+        self.assertIn(["2026-12-30", "w1", "업체 방문 수리", "plan"], got["flatAfter"])
+        self.assertNotIn(["2026-12-29", "w1", "업체 방문 수리", "plan"], got["flatAfter"])
+        self.assertEqual((got["form"]["stage"], got["form"]["plans"]), ("verify", []))
+        corrected = got["form"]["actions"][1]
+        self.assertIn("7개", corrected["text"])
+        self.assertIn("8개", corrected["history"][0]["text"])
+
+    def test_unclear_records_change_nothing(self):
+        got = self.got
+        self.assertEqual((got["append"], got["late"], got["retold"], got["closedTitle"]), ("w1", "doing", "duplicate", "ask"))
+        self.assertEqual(set(got["unknown"]), {"ask"})
+        self.assertEqual((got["reopened"], got["dropped"]["stage"], got["dropped"]["plans"]), ("found", "acted", []))
+
+    def test_incoming_records_are_private_unless_shared(self):
+        self.assertEqual(self.got["priv"], ["updated", False, "doing"])
+        self.assertIs(self.got["privateCase"], False)
+        self.assertEqual(self.got["secretFix"], "ask")
 
     def test_nothing_hidden_is_in_the_public_file(self):
         """Hiding on the screen protects nothing, so the file itself may hold only what is shown."""
@@ -45,13 +142,41 @@ class Workspace(unittest.TestCase):
         self.assertIs(data["synthetic"], True)
         people = {p["id"] for p in data["people"]}
         self.assertTrue(all(re.fullmatch(r"팀원 [A-Z]", p["name"]) for p in data["people"]))
-        for area, shown in self.got["shown"].items():
-            self.assertEqual(len(shown), len(data[area]), area)
-            for r in data[area]:
-                self.assertIn(r["owner"], people)
-                for a in r.get("actions", []):
-                    self.assertIn(a["by"], people)
-                    self.assertRegex(a["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        for area in ("cases", "requests", "lab", "library"):
+            self.assertEqual(len(self.got["shown"][area]), len(data[area]), area)
+        self.assertTrue(all(r["from"].startswith("가상 부서") for r in data["requests"]))
+        ids = [a["id"] for c in data["cases"] for a in c["actions"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        for c in data["cases"]:
+            self.assertIn(c["owner"], people)
+            self.assertEqual(c["origin"] == "request", bool(c["request"]))
+            for v in c.get("vendors", []):
+                self.assertIn("지어낸 업체", v["name"])
+                self.assertTrue(v["phone"].startswith("000-"))
+            for a in c["actions"]:
+                self.assertIn(a["by"], people)
+                self.assertNotIn("share", a)
+                self.assertTrue(all(e["share"] == "team" for e in a.get("evidence", [])))
+                self.assertRegex(a["at"], r"^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\dZ)?$")
+
+    def test_journal_records_join_the_same_cases(self):
+        """#169: made by prototypes/work-journal from a made-up conversation."""
+        got = self.got
+        self.assertTrue(got["realJournal"])
+        self.assertIs(got["journal"]["synthetic"], True)
+        self.assertTrue(all(re.fullmatch(r"팀원 [A-Z]|본인|미상|조치자 미상", p["name"]) for p in got["journal"]["people"]))
+        self.assertEqual(got["joined"], ["created", "created", "created", "updated"])
+        self.assertEqual(set(got["twice"]), {"duplicate"})
+        cases = {c["title"]: c for c in got["both"]["cases"]}
+        self.assertEqual(len(cases), len(got["both"]["cases"]))
+        program, pump = cases["비품 재고 알림 프로그램"], cases["급수펌프 점검"]
+        self.assertEqual((program["id"], program["stage"], len(program["actions"]), program["check"]), ("j1", "doing", 3, ["예정일 미확정"]))
+        self.assertEqual((pump["stage"], pump["owner"], pump["check"], pump["plans"][0]["date"]), ("plan", "팀원 B", ["예정일 상충"], "2026-03-09"))
+        self.assertEqual(cases["3층 회의실 냉방기 소음"]["owner"], "확인되지 않음")
+        self.assertIn(["비품 재고 알림 프로그램", None], got["next"])
+        self.assertEqual(got["next"][0], ["급수펌프 점검", "2026-03-09"])
+        for text in ("냉방기", "엑셀"):
+            self.assertNotIn(text, got["secret"])
 
     def test_version_follows_the_contents(self):
         versions = dashboard_version.current(APP)
@@ -64,7 +189,7 @@ class Workspace(unittest.TestCase):
         self.assertFalse(re.findall(r'(?:src|href)="(?:/|http|\.\.)', page))
         for path in APP.glob("*.js"):
             code = path.read_text()
-            self.assertNotRegex(code, r"localStorage|sessionStorage|indexedDB|document\.cookie|sendBeacon|WebSocket|innerHTML", path)
+            self.assertNotRegex(code, r"tel:|localStorage|sessionStorage|indexedDB|document\.cookie|sendBeacon|WebSocket|innerHTML", path)
             self.assertNotRegex(code.replace("http://www.w3.org/2000/svg", ""), r"https?://|\.\./", path)
             if path.name != "sw.js":
                 self.assertNotRegex(code, r"fetch\(|XMLHttpRequest", path)
