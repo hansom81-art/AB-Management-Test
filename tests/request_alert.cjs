@@ -320,3 +320,84 @@ test("every known error is recognised, and an unknown one is shown as it is", ()
     ["This operation is not supported for this document", "엑셀"], ["Requested entity was not found.", "보기 권한"]]) assert.ok(explain(new Error(words)).includes(answer), words);
   assert.equal(explain("처음 보는 오류"), "처음 보는 오류");
 });
+
+/** A phone registered at 01:07 in Korea whose first test was accepted (#186). */
+function phone() {
+  const w = world("2026-12-26T16:07:00Z");
+  w.run("doGet", {});
+  w.run("register", w.device("one"));
+  w.run("test");
+  w.now += 60000;
+  return w;
+}
+const step = (w, name) => w.run("setupCheck").find(x => x.name === name);
+
+test("registering again is not reported as expired because the old address is dead", () => {
+  const w = phone(), key = w.props.vapid;
+  w.code = url => (url.endsWith("one") ? 410 : 201);
+  w.run("register", w.device("two"));
+  w.run("test");
+  const { devices, trouble } = w.run("view");
+  assert.deepEqual(devices.map(d => d.sent), ["Google 알림 서버가 받음"]);
+  assert.equal(trouble.old, 1);
+  assert.match(trouble.text, /할 일이 없습니다/);
+  assert.ok(step(w, "이 휴대폰 등록").ok);
+  assert.equal(w.props.vapid, key, "the key stays, so other registrations stay valid");
+  w.now += 25 * 3600000;
+  w.run("test");
+  assert.equal(w.run("view").trouble, null);
+});
+
+test("the address the phone gave up is replaced without being tried", () => {
+  const w = phone();
+  w.run("register", w.device("two", { was: "https://fcm.googleapis.com/fcm/send/one" }));
+  w.run("test");
+  assert.deepEqual(w.pushes.map(p => p.url.slice(-3)), ["one", "two"]);
+  assert.equal(w.run("view").trouble, null);
+});
+
+test("a new registration refused at once is tried once more, then explained and not accepted again", () => {
+  for (const code of [404, 410]) {
+    const w = phone();
+    w.run("forget", w.run("view").devices[0].id);
+    w.code = code;
+    w.run("register", w.device("two"));
+    assert.throws(() => w.run("test"), new RegExp(`방금 만든 등록.*${code}.*Chrome`));
+    assert.equal(w.pushes.filter(p => p.url.endsWith("two")).length, 2);
+    assert.deepEqual(w.run("view").devices, []);
+    assert.throws(() => w.run("register", w.device("two")), /이미 만료된/);
+    assert.match(w.run("phoneLink"), /&gone=[\w-]{8}$/);
+    assert.doesNotMatch(JSON.stringify(w.run("view")), /fcm\/send|googleapis/);
+  }
+  const w = phone(); // a passing refusal does not cost the registration
+  let first = true;
+  w.code = () => (first ? (first = false, 410) : 201);
+  w.run("test");
+  assert.deepEqual([w.run("view").devices.length, w.run("view").trouble ?? null], [1, null]);
+});
+
+test("each kind of refusal says what to do and keeps the registration", () => {
+  const w = phone();
+  for (const [code, words] of [[403, /거부했습니다\(403\)/], [302, /거부했습니다\(302\)/], [429, /잠시.*429/], [503, /잠시.*503/], ["down", /연결하지 못했습니다/]]) {
+    w.code = code;
+    assert.throws(() => w.run("test"), words);
+    assert.equal(w.run("view").devices.length, 1);
+    assert.match(step(w, "이 휴대폰 등록").fix, words);
+  }
+  w.code = 201;
+  w.run("test");
+  assert.equal(w.run("view").trouble, null);
+});
+
+test("a registration cannot slip in while alerts are being sent, and an old receipt proves nothing about a new one", () => {
+  const w = phone();
+  w.run("receipt", String(w.now), String(w.now + 500));
+  assert.ok(step(w, "시험 알림 수신").ok);
+  w.now += 60000;
+  w.run("register", w.device("two"));
+  assert.match(step(w, "시험 알림 수신").fix, /시험 알림 보내기/);
+  w.run("test");
+  assert.match(step(w, "시험 알림 수신").fix, /알림 서버까지는/);
+  w.locked = true;
+  for (const [name, ...args] of [["register", w.device("three")], ["test"], ["phoneLink"]]) assert.throws(() => w.run(name, ...args), /다른 작업/);
+});

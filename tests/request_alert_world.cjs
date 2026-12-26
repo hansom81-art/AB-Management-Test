@@ -8,7 +8,7 @@ function world(at) {
   const w = { now: Date.parse(at), values: [], tabs: [{ sheetId: 7, title: "요청'접수", gridProperties: {} }], props: {}, triggers: [], pushes: [], mails: [], code: 201, broken: null, locked: false };
   const ecdh = crypto.createECDH("prime256v1"), auth = crypto.randomBytes(16);
   ecdh.generateKeys();
-  w.device = (name = "one") => Buffer.from(JSON.stringify({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, p256dh: ecdh.getPublicKey("base64url"), auth: auth.toString("base64url") })).toString("base64url");
+  w.device = (name = "one", more = {}) => Buffer.from(JSON.stringify({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, p256dh: ecdh.getPublicKey("base64url"), auth: auth.toString("base64url"), ...more })).toString("base64url");
   const blob = data => ({ getBytes: () => signed(data), getDataAsString: () => data.toString("utf8"), data });
   const store = {
     getProperty: k => w.props[k] ?? null, getProperties: () => ({ ...w.props }), deleteProperty: k => { delete w.props[k]; },
@@ -32,7 +32,7 @@ function world(at) {
       Values: { get: (id, range) => { if (range !== "'요청''접수'") throw new Error("range " + range); return w.values.length ? { values: w.values.map(r => [...r]) } : {}; } },
     } },
     Utilities: {
-      DigestAlgorithm: { SHA_256: "sha256" }, getUuid: () => crypto.randomUUID(),
+      DigestAlgorithm: { SHA_256: "sha256" }, getUuid: () => crypto.randomUUID(), sleep: ms => { w.now += ms; },
       computeDigest: (a, data) => signed(crypto.createHash(a).update(raw(data)).digest()),
       computeHmacSha256Signature: (data, key) => signed(crypto.createHmac("sha256", raw(key)).update(raw(data)).digest()),
       base64Encode: data => raw(data).toString("base64"), base64Decode: t => signed(Buffer.from(t, "base64")),
