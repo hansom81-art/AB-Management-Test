@@ -29,7 +29,7 @@ function icon(name) {
 const soft = text => el("span", { class: "soft" }, text);
 
 const home = () => [
-  el("div", { class: "head" }, el("p", { class: "eyebrow" }, "MANAGEMENT SUPPORT"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
+  el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
   el("div", { class: "cards" }, ...Object.entries(AREAS).map(([id, a]) =>
     el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, a.name), soft(a.text))))),
 ];
