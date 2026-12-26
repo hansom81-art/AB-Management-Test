@@ -25,12 +25,62 @@ footer { display: grid; gap: var(--s1); justify-items: start; padding-bottom: va
 .steps li { padding-left: 14px; border-left: 2px solid var(--line); }
 .empty { justify-items: center; padding-block: 40px; text-align: center; }
 
+main:focus-visible { outline: 0; } /* It takes the focus after a move and is not a control. */
+
+/* Work area */
+.words .badge { justify-self: start; }
+.row { display: block; padding: 14px 18px; background: var(--card); border-radius: var(--round); box-shadow: var(--shadow); color: var(--text); text-decoration: none; }
+.views { display: flex; gap: 4px; }
+.views a { display: grid; flex: 1; place-items: center; min-height: 44px; padding: 4px 8px; border-radius: 24px; color: var(--soft); text-align: center; text-decoration: none; }
+.views a[aria-current] { background: var(--card); color: var(--go); box-shadow: var(--shadow); font-weight: 700; }
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.split, .day { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.day h3 { outline: 0; scroll-margin-bottom: 200px; }
+.month { padding-inline: 0; gap: 12px; }
+.month > :not(table) { margin-inline: 14px; }
+.bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.bar h3 { flex: 1; text-align: center; }
+.bar .button { min-width: 44px; padding-inline: 12px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { padding: 4px 0; color: var(--soft); font-size: var(--tiny); font-weight: 500; }
+td { padding: 0; }
+td a { display: grid; align-content: start; justify-items: center; gap: 4px; min-height: 52px; padding-top: 4px; border-radius: 12px; color: var(--text); text-decoration: none; }
+td a.today .number { color: var(--go); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+td a.selected { box-shadow: inset 0 0 0 2px var(--go); }
+.marks { display: flex; gap: 3px; min-height: 8px; }
+/* Four shapes, so the marks can be told apart without colour. */
+.mark { display: inline-block; flex: none; width: 8px; height: 8px; border: 2px solid var(--ask); border-radius: 50%; }
+.mark.doing { border-color: var(--go); background: var(--go); }
+.mark.done { border-color: var(--ok); background: var(--ok); border-radius: 1px; }
+.mark.plan { border-color: var(--soft); border-width: 0 0 2px; border-radius: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--tiny); }
+.legend span { display: inline-flex; gap: 5px; align-items: center; }
+.more { display: flex; align-items: center; min-height: 44px; }
+.links { padding: 0; list-style: none; }
+.links a { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-height: 44px; border-top: 1px solid var(--line); text-decoration: none; }
+.links .badge { flex: none; }
+.stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; list-style: none; }
+.stages li { display: grid; padding-top: 6px; border-top: 3px solid var(--line); color: var(--soft); }
+.stages .past { border-color: var(--edge); color: var(--text); }
+.stages .now { border-color: var(--go); color: var(--go); font-weight: 700; }
+.facts { display: grid; gap: 8px; }
+.facts div { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.facts dt { flex: 0 0 7rem; color: var(--soft); }
+.facts dd { flex: 1 1 8rem; min-width: 0; }
+main > .button { justify-self: start; }
+.tries { display: flex; flex-wrap: wrap; gap: var(--s1); }
+
 .tabs a { padding: 4px; font-size: var(--sub); text-align: center; }
 
 @media (min-width: 640px) { header, main, footer { padding-inline: var(--s3); } }
 @media (min-width: 900px) {
   .tabs { max-width: 1080px; margin: 0 auto; padding-inline: var(--s3); }
   .tabs a { padding-inline: 18px; font-size: .9375rem; }
+  .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); }
+  .stages { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .views { justify-self: start; }
+  .views a { flex: none; padding-inline: 18px; }
+  .choices { max-width: 480px; }
   .cards { gap: var(--s2); }
   .cards .item { min-height: 200px; padding: var(--s3); }
 }
