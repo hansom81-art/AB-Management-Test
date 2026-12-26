@@ -104,7 +104,7 @@ function compare(items, rows, now, policy, newId) {
   }
   const here = new Set(rows.map(r => r.id));
   for (const x of old) {
-    if (!here.has(x.i)) x.g ??= now;
+    if (!here.has(x.i) && x.g == null) x.g = now;
     if (!x.g || now - x.g < DAY) next.push(x); // cut now, pasted back a minute later: still the same request
   }
   return { items: next, added, first };

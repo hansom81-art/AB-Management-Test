@@ -1,36 +1,38 @@
 // Web Push without a library: Apps Script has HMAC-SHA-256 but no P-256 and no AES-GCM.
 // RFC 8291 (message encryption), RFC 8188 (aes128gcm), RFC 8292 (VAPID). Bytes are arrays of 0-255.
-const P = 2n ** 256n - 2n ** 224n + 2n ** 192n + 2n ** 96n - 1n;
-const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
-const B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
-const G = [0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n,
-  0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n];
+// Built from text: the editor's parser refuses number literals that end in n.
+const [I0, I1, I2, I3, I4, I8] = [0, 1, 2, 3, 4, 8].map(i => BigInt(i));
+const P = BigInt("0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
+const N = BigInt("0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+const B = BigInt("0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b");
+const G = [BigInt("0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"),
+  BigInt("0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")];
 const mod = (a, m) => ((a % m) + m) % m;
 function inverse(a, m) {
-  let [x, y, u, v] = [mod(a, m), m, 1n, 0n];
-  while (x > 1n) { const q = y / x; [x, y, u, v] = [y - q * x, x, v - q * u, u]; }
+  let [x, y, u, v] = [mod(a, m), m, I1, I0];
+  while (x > I1) { const q = y / x; [x, y, u, v] = [y - q * x, x, v - q * u, u]; }
   return mod(u, m);
 }
 // Points are Jacobian [X, Y, Z]; null is the point at infinity.
-function double(p) {
+function doubled(p) {
   if (!p || !p[1]) return null;
-  const [x, y, z] = p, yy = mod(y * y, P), s = mod(4n * x * yy, P), zz = mod(z * z, P);
-  const m = mod(3n * (x - zz) * (x + zz), P), x3 = mod(m * m - 2n * s, P);
-  return [x3, mod(m * (s - x3) - 8n * yy * yy, P), mod(2n * y * z, P)];
+  const [x, y, z] = p, yy = mod(y * y, P), s = mod(I4 * x * yy, P), zz = mod(z * z, P);
+  const m = mod(I3 * (x - zz) * (x + zz), P), x3 = mod(m * m - I2 * s, P);
+  return [x3, mod(m * (s - x3) - I8 * yy * yy, P), mod(I2 * y * z, P)];
 }
 function add(p, q) {
   if (!p) return q;
   if (!q) return p;
   const z1 = mod(p[2] * p[2], P), z2 = mod(q[2] * q[2], P);
   const u1 = mod(p[0] * z2, P), u2 = mod(q[0] * z1, P), s1 = mod(p[1] * z2 * q[2], P), s2 = mod(q[1] * z1 * p[2], P);
-  if (u1 === u2) return s1 === s2 ? double(p) : null;
+  if (u1 === u2) return s1 === s2 ? doubled(p) : null;
   const h = mod(u2 - u1, P), r = mod(s2 - s1, P), hh = mod(h * h, P), hhh = mod(h * hh, P), v = mod(u1 * hh, P);
-  const x = mod(r * r - hhh - 2n * v, P);
+  const x = mod(r * r - hhh - I2 * v, P);
   return [x, mod(r * (v - x) - s1 * hhh, P), mod(h * p[2] * q[2], P)];
 }
 function times(k, point) {
   let sum = null;
-  for (const bit of k.toString(2)) { sum = double(sum); if (bit === "1") sum = add(sum, [...point, 1n]); }
+  for (const bit of k.toString(2)) { sum = doubled(sum); if (bit === "1") sum = add(sum, [...point, I1]); }
   const z = inverse(sum[2], P), zz = mod(z * z, P);
   return [mod(sum[0] * zz, P), mod(sum[1] * zz * z, P)];
 }
@@ -41,10 +43,10 @@ const encodePoint = ([x, y]) => [4, ...toBytes(x), ...toBytes(y)];
 function decodePoint(bytes) {
   if (bytes.length !== 65 || bytes[0] !== 4) throw new Error("알림 등록 정보가 올바르지 않습니다");
   const x = toInt(bytes.slice(1, 33)), y = toInt(bytes.slice(33));
-  if (x >= P || y >= P || mod(y * y - x * x * x + 3n * x - B, P)) throw new Error("알림 등록 정보가 올바르지 않습니다");
+  if (x >= P || y >= P || mod(y * y - x * x * x + I3 * x - B, P)) throw new Error("알림 등록 정보가 올바르지 않습니다");
   return [x, y];
 }
-const scalar = bytes => mod(toInt(bytes), N - 1n) + 1n;
+const scalar = bytes => mod(toInt(bytes), N - I1) + I1;
 const publicKey = secret => encodePoint(times(secret, G));
 
 /** ES256 over a SHA-256 digest. */
@@ -96,13 +98,14 @@ function gcm(key, iv, plain) {
     const pad = block(w, counter(n));
     plain.slice(i, i + 16).forEach((b, j) => out.push(b ^ pad[j]));
   }
-  const big = bytes => bytes.reduce((n, b) => (n << 8n) | BigInt(b), 0n), h = big(block(w, Array(16).fill(0)));
+  const big = bytes => bytes.reduce((n, b) => (n << I8) | BigInt(b), I0), h = big(block(w, Array(16).fill(0)));
+  const top = BigInt(0xe1) << BigInt(120);
   const multiply = x => {
-    let z = 0n, v = h;
-    for (let i = 127n; i >= 0n; i--) { if ((x >> i) & 1n) z ^= v; v = v & 1n ? (v >> 1n) ^ (0xe1n << 120n) : v >> 1n; }
+    let z = I0, v = h;
+    for (let i = BigInt(127); i >= I0; i--) { if ((x >> i) & I1) z ^= v; v = v & I1 ? (v >> I1) ^ top : v >> I1; }
     return z;
   };
-  let y = 0n;
+  let y = I0;
   for (let i = 0; i < out.length; i += 16) y = multiply(y ^ big([...out.slice(i, i + 16), ...Array(16).fill(0)].slice(0, 16)));
   y = multiply(y ^ BigInt(out.length * 8));
   const tag = y.toString(16).padStart(32, "0").match(/../g).map(x => parseInt(x, 16)), pad = block(w, counter(1));

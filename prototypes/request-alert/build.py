@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Joins the sources into one Code.gs that can be pasted into Apps Script. See docs/request-alert.md."""
 import base64
+import hashlib
 import json
 import pathlib
 
@@ -17,7 +18,9 @@ def code():
         assert page.count(name) == 1, name
         page = page.replace(name, text)
     parts = [(HERE / name).read_text() for name in ("rules.js", "push.js", "server.js")]
-    return "\n".join([*parts, f"const PAGE = {json.dumps(page, ensure_ascii=False)};\n"])
+    text = "\n".join([*parts, f"const PAGE = {json.dumps(page, ensure_ascii=False)};\n"])
+    # The first line tells an old copy in the editor from the current one.
+    return f"// AB WORKSPACE 업무 요청 알림 · 코드 버전 {hashlib.sha256(text.encode()).hexdigest()[:8]}\n{text}"
 
 
 TARGET = ROOT / "docs" / "workspace" / "alert" / "code.js"

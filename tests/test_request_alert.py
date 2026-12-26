@@ -3,6 +3,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).parents[1]
@@ -25,6 +26,25 @@ class RequestAlert(unittest.TestCase):
             self.skipTest("Playwright가 없습니다")
         done = node("tests/request_alert.browser.cjs")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def syntax(self, path):
+        return node("--expose-internals", "tests/apps_script_syntax.cjs", str(path))
+
+    def test_the_editor_of_apps_script_accepts_the_published_code(self):
+        done = self.syntax(build.TARGET)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_the_syntax_check_finds_what_the_editor_refuses(self):
+        good = "function doGet() {}\nfunction f(a) { return { ...a, b: a.b ?? 1 }; }\n"
+        bad = {"a.b ??= 1;": "Unexpected token", "a ||= 1;": "Unexpected token", "a &&= 1;": "Unexpected token", "a = 1n;": "BigInt literal",
+               "a = 1_000;": "after number", "class A { b = 1 }": "Unexpected token", "a?.b;": "optional chaining", "try {} catch {}": "catch without",
+               "a.at(-1);": "newer method", 'const g = () => 1; call("g");': "g is not a function declaration"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "Code.gs")
+            for line, words in {"": "ok", **bad}.items():
+                path.write_text(good + line)
+                done = self.syntax(path)
+                self.assertEqual((done.returncode, words in done.stdout), (1 if line else 0, True), f"{line} {done.stdout}{done.stderr}")
 
     def test_reads_the_sheet_only_and_opens_to_the_owner_only(self):
         manifest = json.loads((HERE / "appsscript.json").read_text())
@@ -52,6 +72,7 @@ class RequestAlert(unittest.TestCase):
         code = build.code()
         self.assertEqual(code.count("/*START*/null"), 2)  # where it is put and where it is filled in
         self.assertNotIn("/*BASE*/", code)
+        self.assertRegex(code, r"^// AB WORKSPACE 업무 요청 알림 · 코드 버전 [0-9a-f]{8}\n")
 
 
 if __name__ == "__main__":
