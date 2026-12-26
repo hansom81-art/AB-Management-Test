@@ -65,6 +65,31 @@ class BrandAssets(unittest.TestCase):
             self.assertEqual(image.getpixel((0, 0)), (255, 255, 255))
         self.assertLessEqual((width ** 2 + height ** 2) ** .5, 512 * brand_assets.SAFE + 2)
 
+    def test_the_word_mark_is_part_of_the_home_screen_icons_and_survives_a_round_cut(self):
+        with self.assertRaises(ValueError):  # a cut through the word mark changes nothing
+            brand_assets.apply(self.source, BOX, "test-1", self.app, word=(480, 130, 700, 270))
+        brand_assets.apply(self.source, BOX, "test-1", self.app, word=(480, 130, 820, 270))
+        for key, share in (("192", 1), ("512", 1), ("maskable-192", .8), ("maskable-512", .8)):
+            image, _ = self.painted(f"test-1-{key}.png")
+            size, dark, blue = image.width, [], []
+            for y in range(size):
+                for x in range(size):
+                    pixel = image.getpixel((x, y))
+                    if pixel != (255, 255, 255):
+                        self.assertLessEqual(((x + .5 - size / 2) ** 2 + (y + .5 - size / 2) ** 2) ** .5,
+                                             size * share / 2 + 1.5, key)
+                    if max(pixel) < 40:
+                        dark.append((x, y))
+                    elif pixel == BLUE:
+                        blue.append((x, y))
+            self.assertGreater(min(y for x, y in dark), max(y for x, y in blue), "the word mark is below")
+            width = max(x for x, y in dark) - min(x for x, y in dark)
+            height = max(y for x, y in dark) - min(y for x, y in dark)
+            self.assertAlmostEqual(width / height, 3, delta=.25)
+            self.assertGreater(width, size * .5)
+        image, _ = self.painted("test-1-48.png")
+        self.assertFalse([p for _, p in image.getcolors(9999) if max(p) < 40], "too small to read there")
+
     def test_refuses_without_changing_anything(self):
         version = dashboard_version.digest(self.app)
         used = next((self.app / "icons").glob("*-512.png")).name.split("-512")[0].removesuffix("-maskable")
