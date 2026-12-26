@@ -1,5 +1,6 @@
 // Reads the public GitHub REST API without a token and decides when to ask again.
 import { mask } from "./help.js";
+import { readRuns } from "./map.js";
 import { decisions, PASSING, readCheck, readIssue, REPO, readComment } from "./model.js";
 
 const API = `https://api.github.com/repos/${REPO}`;
@@ -21,6 +22,7 @@ const LATER = 2 * 60e3;      // after that, because each question costs one or t
 const KEEP = 24 * 3600e3;    // older saved records are read again from the start
 const SCHEMA = 1;            // of pack(); another number is not read
 const OVERLAP = 2 * 60e3;    // a merge may appear in the list later than a newer change
+const RUNS_EVERY = 30 * 60e3; // for the map only, and only while it is open: one request
 const RECHECK = 5 * 60e3;    // a conflict or a failed check can end without a change to the PR
 
 export class FeedError extends Error {
@@ -29,7 +31,7 @@ export class FeedError extends Error {
 
 export class Feed {
   constructor({ fetch, now = Date.now, online = () => true }) {
-    Object.assign(this, { fetch, now, online, issues: [], comments: new Map(), checks: new Map(), since: null,
+    Object.assign(this, { fetch, now, online, issues: [], comments: new Map(), checks: new Map(), runs: {}, runsAt: 0, since: null,
       truncated: false, readAt: null, fullAt: 0, failures: 0, error: null,
       remaining: null, resetAt: null, limit: null, status: null,
       at: 0, spent: 0, cost: 2, fullCost: 2, others: 0, again: false, probedAt: 0 });
@@ -133,9 +135,9 @@ export class Feed {
 
   /**
    * `readAt` moves only when every request succeeded, so it is true for issues, PRs and comments alike.
-   * `check`: a PR to ask about again even if it was just checked.
+   * `check`: a PR to ask about again even if it was just checked. `runs`: the map is open.
    */
-  async read({ check = null } = {}) {
+  async read({ check = null, runs = false } = {}) {
     this.spent = 0;
     this.at = this.now();
     try {
@@ -147,6 +149,7 @@ export class Feed {
       await this.checkPulls(check);
       if (full) this.fullCost = this.spent; else this.cost = (this.cost + this.spent) / 2;
       Object.assign(this, { readAt: this.now(), failures: 0, error: null });
+      if (runs && this.runsDue()) await this.readRuns();
     } catch (err) {
       this.failures += 1;
       this.error = err instanceof FeedError ? err : new FeedError("data");
@@ -155,6 +158,21 @@ export class Feed {
       }
     }
     return this.error;
+  }
+
+  /** Worth a request: the last look is old and enough is left for what the user does. */
+  runsDue() {
+    return this.now() - this.runsAt > RUNS_EVERY && !(this.left() !== null && this.left() <= RESERVE);
+  }
+
+  /** Verification, deployment and Gemini leave no comments. Without this list the map shows older proof, so a failure is no error. */
+  async readRuns() {
+    this.runsAt = this.now();
+    const status = this.status;
+    try {
+      const { data } = await this.page(`${API}/actions/runs?per_page=50`);
+      if (Array.isArray(data?.workflow_runs)) this.runs = readRuns(data.workflow_runs, this.runs);
+    } catch { this.status = status; }
   }
 
   async readAll() {
@@ -229,7 +247,7 @@ export class Feed {
     const secret = new Set(this.issues.filter(i => !shown(i)).map(i => i.number));
     return { ...out, data: { readAt: this.readAt, since: this.since, truncated: this.truncated, again: this.again,
       issues: this.issues.map(slim), comments: [...this.comments].map(([id, rec]) => [id, trim(rec, secret.has(rec.issue))]),
-      checks: [...this.checks] } };
+      checks: [...this.checks], runs: this.runs, runsAt: this.runsAt } };
   }
 
   /** Takes over newer results from pack(). True: something changed. */

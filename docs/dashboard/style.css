@@ -162,3 +162,108 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #themes [aria-pressed="true"] { border-color: var(--edge); background: var(--bg); color: var(--text); font-weight: 600; }
 #facts { padding-bottom: 12px; }
 #facts dt { flex-basis: 7em; }
+
+/* Flow and Map (#153 to #155). Two equal cards at the end of the first screen, one panel for everything else.
+   Every state has its own line pattern and its own words, so colour is never the only sign. */
+.s-ok { --state: var(--ok); } .s-building { --state: var(--go); } .s-bad { --state: var(--bad); }
+.s-plan, .s-none, .s-optional, .s-unknown, .s-stale { --state: var(--off); }
+.wire { stroke: var(--state); stroke-width: 2.5; stroke-linecap: butt; fill: none; }
+.wire.s-building { stroke-dasharray: 7 5; }
+.wire.s-bad { stroke-width: 4.5; }
+.wire.s-plan { stroke-width: 2; stroke-dasharray: 2 5; }
+.wire.s-unknown, .wire.s-stale { stroke-width: 2; stroke-dasharray: 11 4 2 4; }
+.wire.s-optional { stroke-width: 1.2; }
+.wire.way { stroke-width: 6; }
+#doors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: var(--s2); }
+#doors button {
+  flex-direction: column; align-items: flex-start; justify-content: flex-start; min-width: 0; padding: 18px; border-color: transparent;
+  border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); color: var(--soft); font-size: var(--sub); font-weight: 400; text-align: left;
+}
+#doors b { margin: 12px 0 2px; color: var(--text); font-size: var(--head); font-weight: 600; }
+#doors svg { display: block; width: 100%; max-width: 112px; height: auto; }
+#doors .wire { stroke-width: 6; stroke-dasharray: none; }
+.dot { fill: var(--state); stroke: none; }
+.dot.s-plan, .dot.s-optional, .dot.s-unknown, .dot.s-stale { fill: var(--card); stroke: var(--state); stroke-width: 6; }
+
+#map { width: 100%; max-width: none; height: 100dvh; max-height: none; border-radius: 0; background: var(--bg);
+  padding: max(var(--s1), env(safe-area-inset-top)) max(var(--s2), env(safe-area-inset-right)) max(var(--s1), env(safe-area-inset-bottom)) max(var(--s2), env(safe-area-inset-left)); }
+#map[open] { display: flex; flex-direction: column; gap: var(--s1); }
+#map > *, #map-body > *, #map section > * { margin-top: 0; }
+#map-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px var(--s1); align-items: center; }
+#map-views { display: flex; max-width: 480px; grid-column: 1 / -1; gap: 4px; padding: 4px; border-radius: 26px; background: var(--card); }
+#map-views button { flex: 1; padding: 8px 4px; border-color: transparent; color: var(--soft); }
+#map-views [aria-pressed="true"] { border-color: var(--edge); background: var(--bg); color: var(--text); font-weight: 600; }
+#map-note { grid-column: 1 / -1; color: var(--soft); font-size: var(--tiny); }
+#map-body { position: relative; display: flex; flex: 1; min-height: 0; gap: var(--s2); }
+#map-board { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; }
+#map-canvas { flex: 1; min-height: 0; overflow: hidden; border-radius: var(--round); background: var(--card); }
+#map-canvas > svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+#map-zoom { display: flex; flex: none; gap: 4px; justify-content: flex-end; padding-top: 4px; } /* never on top of the map */
+#map-zoom button { min-width: 44px; padding: 8px 12px; border-color: var(--edge); background: var(--card); }
+#map-canvas text { fill: var(--text); stroke: none; font-size: 14px; text-anchor: middle; }
+.zone rect { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
+#map-canvas .zone text { fill: var(--soft); font-size: 12px; font-weight: 600; }
+.node { cursor: pointer; outline: none; }
+.node rect { fill: var(--card); stroke: var(--state); stroke-width: 2; }
+.node.s-building rect { stroke-dasharray: 7 5; } .node.s-plan rect { stroke-dasharray: 2 4; }
+.node.s-unknown rect, .node.s-stale rect { stroke-dasharray: 11 4 2 4; } .node.s-optional rect { stroke-width: 1.2; } .node.s-bad rect { stroke-width: 4; }
+#map-canvas .node .name { font-size: 13px; font-weight: 600; } #map-canvas .node .word { fill: var(--state); font-size: 12px; font-weight: 600; }
+#map-canvas .node.main .name { font-size: 19px; font-weight: 800; }
+.node[aria-pressed="true"] rect { stroke-width: 4; stroke-dasharray: none; }
+.node:focus-visible rect { stroke: var(--text); stroke-width: 4; stroke-dasharray: none; }
+.sign rect { fill: var(--card); stroke: var(--state); stroke-width: 1.5; }
+#map-canvas .sign text { fill: var(--state); font-size: 13px; font-weight: 700; }
+.sign.way rect { fill: var(--state); } #map-canvas .sign.way text { fill: var(--card); font-size: 12px; }
+#map-path { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: center; padding-bottom: var(--s1); font-size: var(--sub); }
+#map-path p { flex: 1 1 12rem; }
+
+.sample { width: 40px; height: 10px; }
+#map-legend { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 0; list-style: none; color: var(--soft); font-size: var(--tiny); }
+#map-legend li { display: flex; gap: 6px; align-items: center; }
+#map #map-legend .sample { width: 32px; margin: 0; }
+#map-detail, #map-flow, #map-list { overflow-y: auto; overscroll-behavior: contain; }
+#map-detail {
+  position: absolute; inset: auto 0 0; max-height: 58%; padding: var(--s2) 18px; border: 1px solid var(--line);
+  border-radius: var(--round); background: var(--card); box-shadow: 0 -4px 24px rgb(0 0 0 / 14%);
+}
+#map #map-detail > * + *, #map-steps > * + *, #map-list > * + * { margin-top: 12px; }
+#map-detail .top { display: flex; gap: var(--s1); align-items: center; }
+#map-detail h3 { flex: 1; font-size: 1.25rem; font-weight: 700; outline: none; }
+#map-detail h4 { margin: 0; font-size: .9375rem; }
+#map-detail ul, #map-flow ul, #map-list ul { display: grid; gap: var(--s1); padding: 0; list-style: none; font-size: .9375rem; }
+#map-detail li p { margin-left: 48px; }
+.state, #map-detail li, #map-list .blocked, #map-flow li { overflow-wrap: anywhere; }
+.state { display: flex; gap: var(--s1); align-items: center; }
+#map .sample { flex: none; margin-right: var(--s1); vertical-align: middle; }
+#map [class*="s-"] > strong, #map [class*="s-"] > span > strong, .route p strong { color: var(--state); }
+#map a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+#map dt { flex-basis: 5em; }
+#map dd { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: center; }
+#map-flow, #map-list { flex: 1; min-width: 0; }
+select { width: 100%; min-height: 48px; padding: 8px 12px; font: inherit; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--text); }
+#map-flow label { display: block; margin-bottom: 4px; }
+#map-steps { margin-top: 12px; }
+#map-steps section, #map-list section { padding: var(--s2) 18px; border-radius: var(--round); background: var(--card); }
+#map-steps section h3, #map-list h3 { margin-bottom: var(--s1); }
+#map-list li button { width: 100%; justify-content: flex-start; gap: 0 var(--s1); padding: 8px 0; border-color: transparent; border-radius: 12px; text-align: left; }
+#map-list li button span { flex: 1; }
+.route { padding: 4px 18px; border-radius: var(--round); background: var(--card); list-style: none; }
+.route li { position: relative; display: flex; gap: 14px; padding: 12px 0; }
+.route li:not(:last-child)::before { content: ""; position: absolute; top: 44px; bottom: -8px; left: 15px; border-left: 2px dashed var(--edge); }
+.route li:not(:last-child)::after { content: "▾" / ""; position: absolute; bottom: -14px; left: 9px; width: 14px; background: var(--card); color: var(--edge); line-height: 14px; text-align: center; }
+.route li.s-ok:not(:last-child)::before { border-left: 2px solid var(--ok); }
+.route li > div { flex: 1; min-width: 0; }
+.route small { color: var(--soft); font-size: var(--tiny); font-weight: 400; }
+.route p { font-size: .9375rem; } .route .small { font-size: var(--sub); }
+.number { flex: none; width: 32px; height: 32px; border: 2px solid var(--state); border-radius: 50%; background: var(--card); color: var(--state); font-weight: 700; line-height: 28px; text-align: center; }
+.s-plan > .number, .s-none > .number { border-style: dotted; } .s-unknown > .number { border-style: dashed; }
+.s-ok > .number, .here > .number { background: var(--state); color: var(--card); }
+.branch::before { content: "↳ " / ""; }
+@media (min-width: 900px) {
+  #map-detail { position: static; flex: 0 0 380px; max-height: none; box-shadow: none; }
+  #map-steps, #map-task { max-width: 760px; }
+}
+@media (max-height: 520px) { #map-legend { display: none; } }
+@media (max-width: 639px) { /* from edge to edge, so that every part stays large enough to touch */
+  #map-canvas { margin: 0 calc(-1 * var(--s2)); border-radius: 0; }
+}

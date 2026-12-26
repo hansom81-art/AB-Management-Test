@@ -43,12 +43,13 @@ export function ofDevice() {
  * Reads unless another window just did, or a limit is in force. `gap`: a result this recent is good enough.
  * True: GitHub was asked.
  */
-export function readOnce(feed, share, { check = null, gap = 0 } = {}) {
+export function readOnce(feed, share, { check = null, gap = 0, runs = false } = {}) {
   return share.alone(async () => {
     feed.adopt(share.load());
     const now = feed.now();
-    if (feed.error?.until > now || (!feed.error && feed.readAt && now - feed.readAt < gap)) return false;
-    await feed.read({ check });
+    if (feed.error?.until > now || (!feed.error && feed.readAt && now - feed.readAt < gap
+      && !(runs && feed.runsDue()))) return false;
+    await feed.read({ check, runs });
     share.save(feed.pack());
     return true;
   });

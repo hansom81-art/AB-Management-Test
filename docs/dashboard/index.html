@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261226-cc1774d2">
+<meta name="version" content="20261226-a4d68ba3">
 <meta name="theme-color" content="#f5f5f7">
 <title>NEXUS</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -26,6 +26,7 @@
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.4 2.9 7.9 7 9.5 4.1-1.6 7-5.1 7-9.5V6ZM9 12l2.2 2.2L15 10"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 5h16v4H4ZM5.5 9v10h13V9M10 13h4"/></symbol>
 </svg>
 <header>
@@ -51,6 +52,10 @@
 <main id="cards"></main>
 <p id="missing" class="notice" hidden></p>
 <button id="tab-past" class="more" type="button">정리된 기록</button>
+<section id="doors" aria-label="협업 흐름과 지도">
+  <button id="open-flow" type="button" aria-haspopup="dialog"><span id="flow-mini"></span><b>Flow</b><span id="flow-line">명령이 가는 순서</span></button>
+  <button id="open-map" type="button" aria-haspopup="dialog"><span id="map-mini"></span><b>Map</b><span id="map-line">협업망과 미래 계획</span></button>
+</section>
 <p id="said" role="status"></p>
 <footer>
   <div id="read">
@@ -78,6 +83,28 @@
     <dl id="facts"></dl>
   </details>
   <form method="dialog"><button>닫기</button></form>
+</dialog>
+<dialog id="map" aria-labelledby="map-title">
+  <div id="map-head">
+    <h2 id="map-title">Map</h2>
+    <button id="map-close" class="icon" type="button" aria-label="닫기"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    <div id="map-views" role="group" aria-label="보기 방법"></div>
+    <p id="map-note" role="status"></p>
+  </div>
+  <div id="map-body">
+    <div id="map-board" hidden>
+      <div id="map-canvas"></div>
+      <div id="map-zoom" role="group" aria-label="지도 크기">
+        <button id="map-in" type="button" aria-label="확대">+</button>
+        <button id="map-out" type="button" aria-label="축소">−</button>
+        <button id="map-fit" type="button">전체</button>
+      </div>
+    </div>
+    <div id="map-flow" hidden></div>
+    <div id="map-list" hidden></div>
+    <section id="map-detail" aria-labelledby="map-detail-title" hidden></section>
+  </div>
+  <ul id="map-legend" aria-label="선의 뜻"></ul>
 </dialog>
 <noscript>이 화면은 JavaScript가 필요합니다.</noscript>
 </body>
