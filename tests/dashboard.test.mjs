@@ -197,6 +197,14 @@ test("parallel requests in both directions are followed one by one", () => {
   assert.equal(c.next.who, "GPT");
 });
 
+test("an order for Muse is not shown as one for Claude, and nothing proves that Muse got it", () => {
+  const c = card(907, d => { say(46, "[GPT → Muse] ping", GPT)(d); say(5, "확인: M-99990", "claude", 99991)(d); });
+  const found = c.requests.find(r => r.id === "M-99990");
+  assert.deepEqual([found.to, found.state, found.text], ["Muse", "unknown", "ping"]);
+  assert.ok(!c.timeline.some(e => e.id === "C-99990"));
+  assert.ok(c.flow.some(f => f.to === "Muse" && !f.bad));
+});
+
 test("registering or running alone never counts as having received an order", () => {
   assert.equal(flow(card(901))[0], "GPT→Claude 수신 대기");
   assert.equal(order(say(10, ORDER, GPT)).state, "waiting");

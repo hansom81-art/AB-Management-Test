@@ -4,7 +4,7 @@ import { mask } from "./help.js";
 import { LIMIT, REPO, WEB } from "./model.js";
 
 const APPS = { "chatgpt-codex-connector": "GPT", claude: "Claude" };
-const ORDER = /^\s*\[GPT\s*(?:→|->)\s*Claude\]\s*/;
+const ORDER = /^\s*\[GPT\s*(?:→|->)\s*(Claude|Muse)\]\s*/; // Muse: docs/muse-mailbox.md
 const RECEIPT = /^[\s*#>]*(확인|답변|불가|종료)[\s*]*[:：][\s*]*((?:[CQ]-\d+(?:-\d+)?[\s,*]*)+)/gm;
 const REPLIED = { 확인: "received", 답변: "answered", 불가: "declined", 종료: "stopped" };
 const ASKED = { open: "waiting", acked: "received", answered: "answered", declined: "declined",
@@ -21,7 +21,7 @@ export function readNote(raw) {
   const issue = Number(/\/issues\/(\d+)$/.exec(raw.issue_url || "")?.[1]);
   const receipts = [...body.matchAll(RECEIPT)].flatMap(([, word, ids]) =>
     ids.match(/[CQ]-\d+(?:-\d+)?/g).map(id => ({ id, state: REPLIED[word] })));
-  return { id: raw.id, issue, note: true, from, at, receipts, order: from === "GPT" && ORDER.test(body),
+  return { id: raw.id, issue, note: true, from, at, receipts, order: from === "GPT" && (ORDER.exec(body)?.[1] ?? null), // the AI it is for
     text: mask(body.replace(ORDER, "").split("\n")[0].replace(/^(?:#+\s|>)\s*/, "")).slice(0, 160),
     url: `${WEB}/issues/${issue}#issuecomment-${Number(raw.id)}` };
 }
@@ -44,7 +44,8 @@ export function requestsOf(facts) {
     .filter(r => r.id === id).at(-1)?.state;
   // The watcher delivers an order that came after the work was finished, so it is still on its way.
   const late = n => rec?.state === "succeeded" && n.at > (rec.history.at(-1)?.at ?? rec.beat);
-  const orderState = n => proof(n.id_) ?? (moved.has(n.id_) ? "moved" : all.some(r => r.attempt && r.created > n.at)
+  // Muse cannot write here yet, so nothing on GitHub can prove that it received an order.
+  const orderState = n => n.order === "Muse" ? "unknown" : proof(n.id_) ?? (moved.has(n.id_) ? "moved" : all.some(r => r.attempt && r.created > n.at)
     || ["done", "past"].includes(status.tab) && !late(n) ? "unknown" : now - n.at > LIMIT.resume ? "stalled" : "waiting");
   const askState = q => q.state === "expired" && (q.taken && q.taken !== "새 세션 대기"
     || all.some(r => r.attempt && r.created > q.due)) ? "skipped"
@@ -54,8 +55,8 @@ export function requestsOf(facts) {
     { id: main, parent: issue.parent ? `#${issue.parent}` : null, to: "Claude", at: issue.created,
       from: issue.from === "직접 등록" ? "사용자" : issue.from, state: mainState(facts),
       text: hidden ? null : mask(issue.title), url: `${WEB}/issues/${issue.number}` },
-    ...notes.filter(n => n.order).map(n => ({ ...n, id_: `C-${n.id}` })).map(n => ({ id: n.id_, parent: main,
-      from: "GPT", to: "Claude", at: n.at, state: orderState(n), text: hidden ? null : n.text, url: n.url })),
+    ...notes.filter(n => n.order).map(n => ({ ...n, id_: `${n.order === "Muse" ? "M" : "C"}-${n.id}` })).map(n => ({ id: n.id_, parent: main,
+      from: "GPT", to: n.order, at: n.at, state: orderState(n), text: hidden ? null : n.text, url: n.url })),
     ...questions.map(q => ({ id: q.name || "Q-?", parent: main, from: q.watch ? "자동 감시" : "Claude", to: "GPT",
       at: q.created, state: askState(q), text: hidden ? null : mask(q.question), url: q.url })),
   ].map(r => ({ ...r, label: LABEL[r.state] })).sort((a, b) => a.at - b.at);
