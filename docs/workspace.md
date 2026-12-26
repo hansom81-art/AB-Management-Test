@@ -37,7 +37,7 @@
 | `work.js` | 달력, 안건, 협조 요청 화면 |
 | `app.js`, `ui.js`, `style.css` | 나머지 화면과 배치 |
 | `base.css` | [공통 디자인](app-design.md)의 복사본 |
-| `icons/` | **이전 승인본**에서 자른 임시 아이콘. 최종 로고는 원본 미확보로 아직 적용하지 않음([설명](brand.md#ab-workspace-임시-이전-승인본), #167) |
+| `icons/` | 최종 승인본에서 자른 아이콘([설명](brand.md#ab-workspace), #167) |
 
 파일을 고친 뒤 화면 버전을 다시 만든다.
 
@@ -134,6 +134,6 @@ python3 -c "import sys, pathlib; sys.path.insert(0, 'scripts'); import dashboard
 
 ## 검증
 
-`tests/test_workspace.py`가 형식과 공개 범위를 검사하고, Playwright가 있으면 `tests/workspace.browser.cjs`로 화면, 설치 조건, 오프라인, 버전 교체, 다른 앱과의 분리를 확인한다. 화면은 [홈](screens/workspace-162.png)과 [업무 현황](screens/workspace-170.png)에 있다.
+`tests/test_workspace.py`가 형식과 공개 범위를 검사하고, Playwright가 있으면 `tests/workspace.browser.cjs`로 화면, 설치 조건, 오프라인, 버전 교체, 다른 앱과의 분리를 확인한다. 화면은 [홈](screens/workspace-167.png)과 [업무 현황](screens/workspace-170.png)에 있다.
 
 실제 휴대폰의 설치와 아이콘 모양은 확인하지 못했다. 아이콘이 다르게 보이면 이슈에 홈 화면 사진 한 장을 올리면 된다.

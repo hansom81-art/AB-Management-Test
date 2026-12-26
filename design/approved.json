@@ -53,9 +53,9 @@
     "approved_on": "2026-12-26",
     "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/167",
     "describe": "AB WORKSPACE 최종 로고. 흰 배경, 네이비 원형 테두리, 얇은 네이비 AB 연결 글자, A 안의 가로로 긴 얇은 시안 평행사변형",
-    "source": "ChatGPT Library /AB_WORKSPACE_LOGO_FINAL_2026-12-26.png, library_file_id libfile_d4c420c8cd288191b653b022d11d922c, 생성 ID b472999e-8784-4a16-b00d-f6c88993155e",
+    "source": "ChatGPT Library /AB_WORKSPACE_LOGO_FINAL_2026-12-26.png, library_file_id libfile_d4c420c8cd288191b653b022d11d922c, 생성 ID b472999e-8784-4a16-b00d-f6c88993155e. Google Drive 사본 https://drive.google.com/file/d/1OrJ6yATeuviQ0MMcbOzVSjkxEb-3tA49/view",
     "sha256": "ea3e977c60baa6e0625dc644ed25893a9aea15a208f4d722b78e90e81766c20a",
-    "file": null,
+    "file": "design/approved/ab-workspace-logo-2.png",
     "value": null,
     "replaces": "ab-workspace/logo@1"
   },
