@@ -2,6 +2,7 @@
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-run"))
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -194,6 +195,20 @@ class AskTest(unittest.TestCase):
         self.assertEqual((got["state"], got["taken"]), ("answered", "s1"))
         ar.finish(self.led, "s1", "blocked", reason="x", needs="로그인", action="로그인한다")
         self.assertEqual(ask.settle(self.gh), [])  # it was read, so nothing restarts
+
+    def test_waiting_stops_for_an_order_without_a_question_number(self):  # regression: #141
+        self.claim()
+        q = self.put()
+        order = self.reply("[GPT → Claude] 상세 브리핑")
+        with mock.patch.object(ask.time, "sleep", side_effect=AssertionError("kept waiting")):
+            got = ask.wait(self.box, q["id"], "s1", 540)
+        self.assertEqual((got["state"], got["orders"]), ("open", [f"C-{order['id']}"]))
+        self.reply(f"확인: C-{order['id']}", app="claude")
+        self.assertNotIn("orders", ask.wait(self.box, q["id"], "s1", 0))
+        self.reply(f"답변: {q['id']}\n예")
+        late = self.reply("[GPT → Claude] 또 다른 요구")
+        got = ask.wait(self.box, q["id"], "s1", 0)
+        self.assertEqual((got["state"], got["orders"]), ("answered", [f"C-{late['id']}"]))
 
     def test_only_gpt_or_the_user_can_answer(self):
         self.claim()
