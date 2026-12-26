@@ -11,6 +11,8 @@ const BASE = "/AB-Management-Test/";
 const AREAS = { work: "업무 현황", projects: "프로젝트", lab: "AI Lab", library: "자료실" };
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
   ".webmanifest": "application/manifest+json" };
+const APPROVED = JSON.parse(fs.readFileSync(path.join(__dirname, "../design/approved.json")));
+const SUBTITLE = APPROVED.find(i => i.project === "ab-workspace" && i.asset === "home-subtitle" && i.state === "approved").value;
 const shots = process.env.SHOTS, site = process.env.SITE;
 let change = body => body; // lets a check pretend that another version was deployed
 
@@ -64,6 +66,7 @@ async function main() {
     page.problems.length = 0;
     await fits(page, `${name} home`);
     assert.equal(await page.textContent("h2.title"), "함께 만드는 더 나은 업무.");
+    assert.equal(await page.textContent(".eyebrow"), SUBTITLE);
     const boxes = await page.$$eval(".cards .item", all => all.map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
     assert.equal(new Set(boxes.map(b => b[0])).size, 2, `${name}: two columns`);
     assert.equal(new Set(boxes.map(b => b[1])).size, 2, `${name}: two rows`);

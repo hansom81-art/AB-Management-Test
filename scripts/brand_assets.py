@@ -129,6 +129,7 @@ def main():
     args = parser.parse_args()
     try:
         box, small = (text and tuple(int(n) for n in text.split(",")) for text in (args.box, args.small))
+        check_source(args.source, args.app)
         print(json.dumps(apply(args.source, box, args.name, args.app, small=small)))
     except (ValueError, OSError) as error:
         sys.exit(f"거부: {error}")
