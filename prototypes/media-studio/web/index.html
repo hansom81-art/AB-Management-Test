@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
+<title>이미지·영상 제작</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="icon.svg" alt="" width="44" height="44"><h1>이미지·영상 제작</h1></div>
+</header>
+<main>
+  <p id="problem" class="notice" role="alert" hidden></p>
+  <form id="login" class="panel" hidden>
+    <h2>이 컴퓨터에 연결</h2>
+    <label>연결 코드 <input id="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></label>
+    <p class="soft">제작 프로그램을 켠 컴퓨터의 pairing-code 파일에 있습니다.</p>
+    <button class="main">연결</button>
+  </form>
+  <div id="studio" hidden>
+    <form id="ask" class="panel">
+      <h2 class="title">무엇을 만들까요?</h2>
+      <label>설명 (영어로 적으면 더 정확합니다)
+        <textarea id="prompt" maxlength="500" required placeholder="a red wooden boat on a calm lake at sunrise"></textarea></label>
+      <div class="pick">
+        <label>종류 <select id="kind"><option value="image">이미지</option><option value="video">짧은 영상 (약 4초)</option></select></label>
+        <label>크기 <select id="size"><option value="square">정사각형</option><option value="wide">가로</option><option value="tall">세로</option><option value="draft">빠른 초안</option></select></label>
+      </div>
+      <button class="main">만들기</button>
+      <p class="soft">추가 요금 없이 이 컴퓨터에서만 만듭니다. 환자나 개인을 알아볼 수 있는 내용은 적지 마세요.</p>
+      <p id="machine" class="soft"></p>
+    </form>
+    <section aria-label="만든 것"><div id="jobs"></div><p id="empty" class="soft" hidden>아직 만든 것이 없습니다.</p></section>
+  </div>
+</main>
+<p id="notice" class="toast" role="status" hidden></p>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>
