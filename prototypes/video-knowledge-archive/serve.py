@@ -13,13 +13,14 @@ import threading
 import urllib.parse
 
 import analyze
-from archive import CATEGORIES, Archive, Bad, now
+from archive import SECTIONS, Archive, Bad, now
 
 WEB = pathlib.Path(__file__).parent / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".png": "image/png", ".webmanifest": "application/manifest+json"}
 FILES = {f"/{p.relative_to(WEB).as_posix()}": p for p in WEB.rglob("*") if p.is_file()} | {"/": WEB / "index.html"}
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://i.ytimg.com; connect-src 'self'; "
+       "frame-src https://www.youtube-nocookie.com; "  # YouTube's own thumbnails and player, nothing else.
        "manifest-src 'self'; worker-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 LARGEST = 20_000_000
@@ -85,7 +86,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == ("GET", "videos", False, None):
             asked = dict(urllib.parse.parse_qsl(url.query))
             found = store.find(*(asked.get(k, "") for k in ("q", "category", "tag", "state")))
-            return {**found, "categories": CATEGORIES, "provider": server.provider.name,
+            return {**found, "provider": server.provider.name,
                     "examples": sorted(getattr(server.provider, "videos", []))},
         if route == ("GET", "export", False, None):
             name = f'attachment; filename="video-archive-{now()[:10]}.json"'
@@ -95,10 +96,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == ("POST", "videos", False, None):
             done = store.add(sent.get("url"), sent.get("duration"))
             if done["created"]:
-                server.analyze(done["id"])
+                if type(sent.get("title")) is str and sent["title"].strip():
+                    store.edit(done["id"], {"title": sent["title"].strip()[:200]})
+                if hasattr(server.provider, "about"):
+                    store.learn(done["id"], **server.provider.about(store.get(done["id"])["url"]))
+                else:
+                    server.analyze(done["id"])
             return done,
         if route == ("GET", "videos", True, None):
-            return {**store.get(key), "categories": CATEGORIES, "provider": server.provider.name},
+            return {**store.get(key), "categories": sorted({*SECTIONS["words"], *store.find()["categories"]}), "provider": server.provider.name},
         if route == ("PATCH", "videos", True, None):
             store.edit(key, sent)
             return store.get(key),
@@ -137,8 +143,8 @@ def main():
     top = argparse.ArgumentParser(description=__doc__)
     top.add_argument("--port", type=int, default=8068)
     top.add_argument("--store", default="~/.video-knowledge-archive/archive.db", help="where records are kept")
-    top.add_argument("--provider", choices=("mock", "gemini", "relay"), default="mock",
-                     help="gemini sends the link to Google and needs GEMINI_API_KEY; mock sends nothing; "
+    top.add_argument("--provider", choices=("keep", "mock", "gemini", "relay"), default="keep",
+                     help="keep analyses nothing and asks YouTube for title and picture; gemini sends the link to Google and needs GEMINI_API_KEY; mock sends nothing; "
                           "relay takes public test videos only and leaves link and answer in a public log")
     top.add_argument("--relay-ref", default="main", help="branch whose gemini-check workflow answers the relay")
     top.add_argument("--daily", type=int, default=20, help="most Gemini requests in one day (UTC)")
@@ -147,7 +153,7 @@ def main():
         import gemini_relay  # Needs scripts/gemini-check, so only this choice loads it.
         provider = gemini_relay.Relay(args.relay_ref)
     else:
-        provider = analyze.Gemini() if args.provider == "gemini" else analyze.Mock()
+        provider = {"keep": analyze.Keep, "gemini": analyze.Gemini, "mock": analyze.Mock}[args.provider]()
     server = Server(args.store, provider, args.port, args.daily)
     print(f"http://localhost:{server.server_port}/", flush=True)
     try:

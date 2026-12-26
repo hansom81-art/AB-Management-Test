@@ -19,16 +19,19 @@ SCHEMA = json.loads((HERE / "schema.json").read_text(encoding="utf-8"))
 CATEGORIES = SCHEMA["$defs"]["content"]["properties"]["category"]["enum"]
 YOUTUBE = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
            "youtube-nocookie.com", "www.youtube-nocookie.com"}
+SECTIONS = json.loads((HERE / "sections.json").read_text(encoding="utf-8"))
 OWNER = "사용자"
 TRACKING = re.compile(r"utm_.*|fbclid|gclid|si|feature", re.I)
 TABLES = """
 CREATE TABLE videos (id TEXT PRIMARY KEY, url TEXT UNIQUE, duration INTEGER, job TEXT NOT NULL DEFAULT 'idle',
-  error TEXT, edit TEXT NOT NULL DEFAULT '{}', added TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, tried_at TEXT);
+  error TEXT, edit TEXT NOT NULL DEFAULT '{}', added TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, tried_at TEXT,
+  title TEXT, channel TEXT, tall INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE analyses (n INTEGER PRIMARY KEY, video TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE ON UPDATE CASCADE,
   hash TEXT NOT NULL, body TEXT NOT NULL, review TEXT, UNIQUE (video, hash));
 CREATE TABLE calls (day TEXT PRIMARY KEY, used INTEGER NOT NULL);
 """
-LATER = {"tries": "INTEGER NOT NULL DEFAULT 0", "tried_at": "TEXT"}  # Columns older stores do not have yet.
+LATER = {"tries": "INTEGER NOT NULL DEFAULT 0", "tried_at": "TEXT",
+         "title": "TEXT", "channel": "TEXT", "tall": "INTEGER NOT NULL DEFAULT 0"}  # Columns older stores do not have yet.
 
 
 class Bad(Exception):
@@ -169,6 +172,15 @@ def folded(text):
     return unicodedata.normalize("NFKC", text).casefold()
 
 
+def section(words):
+    """The section whose words appear most often, or None. Latin words must stand alone, so "ai" is not in "daily"."""
+    text = folded(words)
+    score = {name: sum(len(re.findall(rf"(?<![a-z]){w}(?![a-z])" if w.isascii() else w, text)) for w in known)
+             for name, known in SECTIONS["words"].items()}
+    best = max(score, key=score.get)
+    return best if score[best] else None
+
+
 def interests(views):
     """Tags of the videos the owner marked as interesting, strongest first. Worked out from the marks
     each time and never stored, so changing or removing a mark changes the result at once."""
@@ -220,9 +232,18 @@ class Archive:
         with self.db() as db:
             fresh = db.execute("INSERT OR IGNORE INTO videos (id, url, duration, added) VALUES (?, ?, ?, ?)",
                                (key, plain, duration, now())).rowcount
+            if urllib.parse.urlsplit(url.strip()).path.startswith("/shorts/"):
+                db.execute("UPDATE videos SET tall = 1 WHERE id = ?", (key,))
             if duration and not fresh:
                 db.execute("UPDATE videos SET duration = ? WHERE id = ? AND duration IS NULL", (duration, key))
         return {"id": key, "created": bool(fresh)}
+
+    def learn(self, key, title=None, channel=None, tall=False):
+        """What the video's own site says about it. The owner's edits still come first."""
+        with self.db() as db:
+            self.row(db, key)
+            db.execute("UPDATE videos SET title = coalesce(?, title), channel = coalesce(?, channel), tall = max(tall, ?) WHERE id = ?",
+                       (title, channel, int(tall), key))
 
     def take(self, body, review=None):
         """Files one analysis. The same analysis twice changes nothing."""
@@ -384,13 +405,18 @@ class Archive:
         edit = json.loads(row["edit"])
         out = {"id": row["id"], "url": row["url"], "added": row["added"], "job": row["job"], "error": row["error"],
                "tries": row["tries"], "tried_at": row["tried_at"], "duration": row["duration"], "state": state, "newer": latest if shown else None,
-               "title": row["url"] or "제목 없음", "category": "기타", "tags": [], "note": "",
+               "title": row["url"] or "제목 없음", "named": True, "category": None, "tall": bool(row["tall"]), "tags": [], "note": "",
                "interest": None, "channel": "", "language": "", "versions": len(rows),
                "analysis": None}
         if rows:
             made = self.show(json.loads(rows[shown]["body"]), reviews[shown], row)
             out.update({k: made.pop(k) for k in ("title", "category", "tags")}, analysis=made)
-        return {**out, **edit}
+        elif not row["title"] and "title" not in edit:
+            out["named"] = False
+        out.update({k: row[k] for k in ("title", "channel") if row[k]})
+        out.update(edit)
+        chosen = edit.get("category") or section("\n".join([out["title"] if out["named"] else "", *out["tags"]])) or out["category"]
+        return {**out, "category": SECTIONS["renamed"].get(chosen, chosen) or SECTIONS["none"]}
 
     @staticmethod
     def show(body, review, row):
@@ -459,13 +485,14 @@ class Archive:
             return (all(w in text for w in wanted) and category in ("", v["category"])
                     and (not tag or tag in v["tags"]) and state in ("", v["state"]))
         return {"videos": [v for v in views if matches(v)], "total": len(views),
-                "tags": sorted({t for v in views for t in v["tags"]}), "interests": interests(views)}
+                "categories": sorted({v["category"] for v in views}), "tags": sorted({t for v in views for t in v["tags"]}), "interests": interests(views)}
 
     # Moving
 
     def export(self):
         with self.db() as db:
-            videos = [{"url": r["url"], "duration": r["duration"], "added": r["added"], "edit": json.loads(r["edit"]), "analyses": [
+            videos = [{"url": r["url"], "duration": r["duration"], "added": r["added"],
+                       "title": r["title"], "channel": r["channel"], "tall": r["tall"], "edit": json.loads(r["edit"]), "analyses": [
                 {"analysis": json.loads(a["body"]), "review": json.loads(a["review"]) if a["review"] else None}
                 for a in db.execute("SELECT * FROM analyses WHERE video = ? ORDER BY n", (r["id"],))]}
                 for r in db.execute("SELECT * FROM videos ORDER BY added, rowid").fetchall()]
@@ -497,6 +524,7 @@ class Archive:
             if done["created"]:
                 created += 1
                 self.edit(done["id"], video["edit"])
+                self.learn(done["id"], video.get("title"), video.get("channel"), video.get("tall", 0))
                 if "added" in video:
                     with self.db() as db:
                         db.execute("UPDATE videos SET added = ? WHERE id = ?", (video["added"], done["id"]))
