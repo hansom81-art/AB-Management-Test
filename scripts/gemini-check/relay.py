@@ -67,6 +67,7 @@ def payload(req):
             how = {"type": "static", "start_offset": f"{int(clip[1])}s", "end_offset": f"{int(clip[2])}s"}
         elif req["kind"] == "sound":  # Without the frames, on-screen text cannot pass for speech.
             how = {"type": "static", "content_layers": ["audio"]}
+            text += "\n\nYou received only the sound, no picture. Never describe the screen; say it was not received."
         body["input"] = [{"type": "video", "uri": req["url"], "processing": how},
                          {"type": "text", "text": text + gemini.PROMPT_SUFFIX}]
     elif req["kind"] == "page":

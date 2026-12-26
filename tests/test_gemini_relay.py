@@ -69,6 +69,7 @@ class GeminiRelay(unittest.TestCase):
         sound, clip = relay.request("sound", "q", VIDEO), relay.request("clip:47-50", "q", VIDEO)
         self.assertEqual(how(relay.request("video", "q", VIDEO)), "agentic")
         self.assertEqual(how(sound), {"type": "static", "content_layers": ["audio"]})
+        self.assertIn("Never describe the screen", relay.payload(sound)["input"][1]["text"])
         self.assertEqual(how(clip), {"type": "static", "start_offset": "47s", "end_offset": "50s"})
         frames, heard = [{"modality": "video", "tokens": 9}], [{"modality": "audio", "tokens": 9}]
         for req, seen, state in ((sound, [], "unproven"), (sound, frames, "answered"), (sound, heard, "answered"),
