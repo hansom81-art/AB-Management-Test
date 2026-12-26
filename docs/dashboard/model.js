@@ -202,7 +202,7 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
     ? heir ? passed() : heldAs(pull.hold, HOLD[pull.hold]) : null;
   if (!rec) {
     if (held) return held;
-    if (pull?.state === "open") return as("decide", "ask", "내 조치 필요 · 병합 결정 (실행 기록 없음)");
+    if (pull?.state === "open") return as("decide", "ask", `내 조치 필요 · PR #${pull.number} 병합 결정 (실행 기록 없음)`);
     if (pull?.state === "merged") return merged();
     if (heir) return passed();
     if (!issue.open) return as("past", "off", { not_planned: "진행하지 않고 닫힘", duplicate: "중복으로 닫힘",
@@ -229,7 +229,7 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
   if (rec.pr && rec.state !== "failed" && !(pull?.state === "merged" && unfinished(rec, mail))) {
     if (held) return held;
     if (!pull) return as("trouble", "wait", "PR 상태 확인 불가");
-    if (pull.state === "open") return as("decide", "ask", "내 조치 필요 · 병합 결정");
+    if (pull.state === "open") return as("decide", "ask", `내 조치 필요 · PR #${pull.number} 병합 결정`);
     if (pull.state === "merged") return rec.state !== "succeeded" ? merged()
       : as("done", "ok", rec.verified ? "검증 완료 · 병합됨" : "완료 · 병합됨");
     if (rec.state === "succeeded") return as("past", "off", "PR이 병합 없이 닫힘");
@@ -403,8 +403,9 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       p.state === "open" && !claimed.has(p.number) && new RegExp(`#${issue.number}(?!\\d)`).test(p.title));
     if (left) {
       pull = left;
-      status = HOLD[left.hold] ? heldAs(left.hold, `남은 ${HOLD[left.hold]}`)
-        : { tab: "decide", tone: "ask", label: "내 조치 필요 · 남은 PR 병합 결정" };
+      // With its number: the title may name another PR that was merged long ago (#139).
+      status = HOLD[left.hold] ? heldAs(left.hold, `남은 ${HOLD[left.hold].replace(/^PR/, `PR #${left.number}`)}`)
+        : { tab: "decide", tone: "ask", label: `내 조치 필요 · 남은 PR #${left.number} 병합 결정` };
     }
     judged.set(issue.number, { issue, rec, status, heir: /^후속 #/.test(status.label) ? heir : null });
     const evidence = rec?.evidence ? { url: rec.evidence, tested: rec.verified }
