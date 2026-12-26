@@ -15,7 +15,7 @@ import dashboard_version
 ROOT = pathlib.Path(__file__).parents[1]
 SOURCE = ROOT / "prototypes" / "video-knowledge-archive"
 APP = ROOT / "docs" / "archive"
-COPIED = ("app.js", "style.css", "icons/icon-192.png", "icons/icon-512.png",
+COPIED = ("app.js", "base.css", "style.css", "icons/icon-192.png", "icons/icon-512.png",
           "icons/maskable-192.png", "icons/maskable-512.png")
 WHEN = "2026-12-25T00:00:00+00:00"
 # Marks on made-up videos, so that the topics on the first screen have something to show.
