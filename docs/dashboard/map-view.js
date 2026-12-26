@@ -91,7 +91,8 @@ export class MapView {
     const { nodes, counts, trouble, node, links } = this.model, moving = this.moving(), way = moving && track(moving, Date.now());
     const line = [["bad", trouble.length], ...["ok", "building"].map(s => [s, counts[s]]), ["unknown", (counts.unknown || 0) + (counts.stale || 0)]]
       .filter(([, n]) => n).map(([s, n]) => `${STATES[s]} ${n}`).join(" · ");
-    const now = way ? `#${moving.number} ${way.steps.find(s => s.id === way.current)?.name ?? moving.status.label}` : "진행 중인 업무 없음";
+    // Not being able to read is not the same as having nothing to do.
+    const now = !this.model.read ? "아직 확인하지 못함" : (this.model.stale ? "이전 정보 · " : "") + (way ? `#${moving.number} ${way.steps.find(s => s.id === way.current)?.name ?? moving.status.label}` : "진행 중인 업무 없음");
     const look = JSON.stringify([line, now, nodes.map(n => n.state), way?.steps.map(s => s.state)]);
     if (this.looked === look) return;
     this.looked = look;
