@@ -181,7 +181,7 @@ async function main() {
         const [box, room] = await Promise.all([page.locator(selector).boundingBox(), page.locator("#map-canvas").boundingBox()]);
         return box.x >= room.x - 1 && box.y >= room.y - 1 && box.x + box.width <= room.x + room.width + 1 && box.y + box.height <= room.y + room.height + 1;
       };
-      for (const id of ["nexus", "user", "codex", "others", "ab", "product", "income"]) assert.ok(await inside(`#node-${id}`), `${name}: ${id} is seen without moving the map`);
+      for (const id of ["nexus", "user", "codex", "logos"]) assert.ok(await inside(`#node-${id}`), `${name}: ${id} is seen without moving the map`);
       const covered = await page.$$eval(".node", all => all.filter(g => { const b = g.getBoundingClientRect();
         return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest(".node") !== g; }).map(g => g.id));
       assert.deepEqual(covered, [], `${name}: every node can be touched`);
@@ -211,7 +211,13 @@ async function main() {
       assert.equal(await page.evaluate(() => document.activeElement.id), "node-gemini");
       // Zoom, move and back. Moving never opens a node.
       const scale = () => page.$eval("#map-canvas svg > g", g => +/scale\(([\d.]+)/.exec(g.getAttribute("transform"))[1]);
+      // It opens at a size that can be read (#155); "전체" then shows all of it.
+      await page.click("#map-close");
+      await page.click("#open-map");
+      const smallest = await page.$$eval("#map-canvas text", all => Math.min(...all.map(t => parseFloat(getComputedStyle(t).fontSize) * t.getScreenCTM().a)));
+      assert.ok(smallest >= 11, `${name}: map text of ${smallest}px`);
       await page.click("#map-fit");
+      for (const id of ["user", "codex", "others", "ab", "product", "income"]) assert.ok(await inside(`#node-${id}`), `${name}: ${id} is seen in the whole map`);
       const fit = await scale(), box = await page.locator("#node-nexus").boundingBox();
       await page.click("#map-in");
       assert.ok(await scale() > fit * 1.3);
