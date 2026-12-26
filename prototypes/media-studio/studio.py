@@ -52,9 +52,9 @@ SIZES = {"square": (768, 768), "wide": (896, 512), "tall": (512, 896), "draft": 
 VIDEO = {"square": (512, 512), "wide": (768, 448), "tall": (448, 768), "draft": (512, 512)}
 STEPS = 18
 FRAMES = 9          # pictures the model draws for one video
-STRENGTH = 0.35     # how much each one is redrawn from the last
+STRENGTH = 0.25     # how much of each one is redrawn
 ZOOM = 1.05
-AVOID = "blurry, text, watermark, deformed"
+AVOID = "blurry, text, watermark, deformed, picture frame, border"
 
 
 class Refused(Exception):
@@ -347,27 +347,26 @@ class Studio:
 
     def execute(self, job):
         folder, video = self.folder(job["id"]), job["kind"] == "video"
-        redraw = 10  # the engine runs about STRENGTH of these for each redrawn picture
-        per = int(redraw * STRENGTH)
+        redraw = 10  # the engine runs only the last part of these, plus one
+        per = int(redraw * STRENGTH) + 1
         first = 0 if job["source"] else STEPS
         self.change(job["id"], total=first + (per * (FRAMES - 1) if video else 0))
         if not video:
             self.draw(job, "result.png", STEPS)
             return "result.png"
         if job["source"]:
-            shutil.copy(self.folder(job["source"]) / "result.png", folder / "f000.png")
+            shutil.copy(self.folder(job["source"]) / "result.png", folder / "first.png")
         else:
-            self.draw(job, "f000.png", STEPS)
+            self.draw(job, "first.png", STEPS)
         width, height = VIDEO[job["size"]]
-        self.call(job, ["ffmpeg", "-v", "error", "-y", "-i", "f000.png", "-vf", f"scale={width}:{height}:"
-                        "force_original_aspect_ratio=increase:flags=lanczos,crop="
-                        f"{width}:{height}", "first.png"])
-        (folder / "first.png").replace(folder / "f000.png")
-        for i in range(1, FRAMES):
-            self.call(job, ["ffmpeg", "-v", "error", "-y", "-i", f"f{i - 1:03}.png", "-vf",
-                            f"crop=iw/{ZOOM}:ih/{ZOOM},scale={width}:{height}:flags=lanczos", "in.png"])
-            self.draw({**job, "seed": job["seed"] + i}, f"f{i:03}.png", redraw,
-                      ["-i", "in.png", "--strength", STRENGTH], VIDEO)
+        for i in range(FRAMES):
+            # Always cut from the first picture: redrawing a redrawn one blurs a little more each time.
+            cut = f"crop=iw/{ZOOM ** i:.4f}:ih/{ZOOM ** i:.4f}," if i else ""
+            self.call(job, ["ffmpeg", "-v", "error", "-y", "-i", "first.png", "-vf",
+                            f"{cut}scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+                            f"crop={width}:{height}", "in.png" if i else "f000.png"])
+            if i:
+                self.draw(job, f"f{i:03}.png", redraw, ["-i", "in.png", "--strength", STRENGTH], VIDEO)
         self.call(job, ["ffmpeg", "-v", "error", "-y", "-framerate", 2, "-i", "f%03d.png", "-vf",
                         "tpad=stop_mode=clone:stop_duration=0.5,minterpolate=fps=24:mi_mode=mci:mc_mode=aobmc:vsbmc=1",
                         "-c:v", "libx264", "-crf", 18, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "result.mp4"])

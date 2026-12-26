@@ -30,7 +30,7 @@ for host in ("1.1.1.1", "169.254.169.254"):
         socket.create_connection((host, 443), 3); print("REACHED", host)
     except OSError: print("BLOCKED", host)
 steps = int(args[args.index("--steps") + 1])
-steps = int(steps * float(args[args.index("--strength") + 1])) if "--strength" in args else steps
+steps = int(steps * float(args[args.index("--strength") + 1])) + 1 if "--strength" in args else steps
 for i in range(1, steps + 1): print(f"\r  |==>  | {i}/{steps} -  0.01s/it", end="", flush=True)
 if "wait" in args: import time; time.sleep(60)
 print()
