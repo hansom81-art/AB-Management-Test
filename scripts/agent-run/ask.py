@@ -262,14 +262,15 @@ def deliver(ledger, records, questions):
     opens only for these messages: Actions cannot register an issue that Claude would accept."""
     gh, last = ledger.gh, records[-1] if records else {}
     state = last.get("state")
-    if not (state in ("succeeded", "failed") or state == "blocked" and last.get("waits")):
+    user = state == "blocked" and last.get("needs")  # an answer may make the user's step needless, an order does not (#169)
+    if not (state in ("succeeded", "failed") or user or state == "blocked" and last.get("waits")):
         return None
     if (last.get("reason") or "").startswith("중복"):
         return None
     # "종료" also ends what was written before it.
     since = max([last["heartbeat_at"], *(q["answered_at"] for q in questions if q["state"] == "stopped")])
     comments = Mailbox(gh, ledger.issue).comments()
-    came = {**orders(comments, gh.owner), **answers(questions)}
+    came = {**({} if user else orders(comments, gh.owner)), **answers(questions)}
     queued = {i for r in records for i in r.get("late", [])}
     late = sorted(i for i, at in came.items() if at > since and i not in queued)
     late = late and sorted(set(late) - moved(gh, ledger.issue))

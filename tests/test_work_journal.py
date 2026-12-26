@@ -54,6 +54,20 @@ class EndToEnd(unittest.TestCase):
         for e in json.loads(INBOX["journal-2026-03-04-001.json"])["entries"]:
             self.assertIn(e["said"], chat)
 
+    def test_the_file_chatgpt_saved_gives_the_same_work(self):  # synthetic/gpt: downloaded from Drive unchanged (#169)
+        name = "journal-2026-03-04-001.json"
+        text = (HERE / "synthetic" / "gpt" / name).read_text("utf-8")
+        chat = (HERE / "synthetic" / "chat.md").read_text("utf-8")
+        for e in json.loads(text)["entries"]:
+            self.assertIn(e["said"], chat)
+        state = daily.build({**INBOX, name: text})
+        self.assertEqual((state["failures"], state["held"], state["days"]), ([], [], self.state["days"]))
+        same = ("area", "stage", "place", "equipment", "company", "by", "owner")
+        self.assertEqual({r["title"]: [r[k] for k in same] + [(r["due"] or {}).get("date")] for r in state["records"]},
+                         {t: [r[k] for k in same] + [(r["due"] or {}).get("date")] for t, r in self.by.items()})
+        # It wrote "오늘" as the day of completion, which the message does not say.
+        self.assertIsNone(state["records"][0]["completed"]["date"])
+
     def test_mention_plan_and_completion_stay_apart(self):
         self.assertEqual({t: r["stage"] for t, r in self.by.items()}, {
             "3층 회의실 냉방기 소음": "done", "창고 선반 정리": "planned", "급수펌프 점검": "planned",
@@ -126,14 +140,14 @@ class Rules(unittest.TestCase):
         for said, date, want in (("내일", "2026-03-05", "2026-03-05"), ("내일", "2026-03-06", None), ("금요일쯤", "2026-03-06", None),
                                  ("3월 10일", "2026-03-10", "2026-03-10"), ("9월 10일", "2026-09-10", None),
                                  ("월말", None, None), ("2월 30일", None, None)):
-            record = one(entry(due={"said": said, "date": date}))
+            record = one(entry(said=said, due={"said": said, "date": date}))
             self.assertEqual(record["due"]["date"], want, said)
             self.assertEqual(bool(record["notes"]), want is None, said)
-        self.assertEqual(one(entry(due={"said": "1월 2일", "date": "2027-01-02"}), day="2026-12-30")["due"]["date"], "2027-01-02")
+        self.assertEqual(one(entry(said="1월 2일", due={"said": "1월 2일", "date": "2027-01-02"}), day="2026-12-30")["due"]["date"], "2027-01-02")
 
     def test_repeats_corrections_and_cancellations(self):
         due = {"said": "내일 두 시", "date": "2026-03-05", "time": "14:00"}
-        fixed = one(entry(due=due), {"id": "e2", "op": "fix", "target": "e1", "turns": [1], "said": "모레로 바꿔줘",
+        fixed = one(entry(said="내일 두 시", due=due), {"id": "e2", "op": "fix", "target": "e1", "turns": [1], "said": "모레로 바꿔줘",
                                     "due": {"said": "모레", "date": "2026-03-06"}})
         self.assertEqual(fixed["due"]["date"], "2026-03-06")
         self.assertEqual(fixed["steps"][1]["changed"]["due"][0]["date"], "2026-03-05")
@@ -150,6 +164,13 @@ class Rules(unittest.TestCase):
                                    entry(id="e3", title="합성 점검", equipment="송풍기")))
         self.assertEqual(len(state["records"]), 3)
         self.assertTrue(state["records"][1]["notes"])
+
+    def test_a_day_that_was_not_said_is_not_a_date(self):
+        due = {"said": "내일", "date": "2026-03-05"}
+        self.assertEqual(one(entry(said="합성 점검은 내일 하기로 했어", due=due))["due"]["date"], "2026-03-05")
+        record = one(entry(due=due))
+        self.assertIsNone(record["due"]["date"])
+        self.assertEqual(daily.app_state(record), "review")
 
     def test_done_then_doing_again_asks(self):
         record = one(entry(stage="done", said="점검 끝났어"), entry(id="e2", stage="doing", said="점검 아직 하는 중"))
