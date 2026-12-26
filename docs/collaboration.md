@@ -2,6 +2,10 @@
 
 사용자의 지시(2026-12-25, #92, #106)를 GPT, Claude, Gemini와 앞으로 참여할 AI가 똑같이 따르기 위한 원본이다. 사용자는 목표를 정하고, 중요한 결정을 하고, 결과를 본다. 두 AI 사이에서 말을 전하거나 기술 문제를 푸는 사람이 아니다.
 
+## 장기 목표
+
+사용자의 지식과 아이디어를 제품으로 만들어 전 세계와 나누고, 지속 가능한 수익을 내는 것이다(사용자 지시, 2026-12-26, #159). NEXUS와 LOGOS는 그 기반이다. 새 앱이나 큰 기능을 지시하거나 설계하는 AI는 먼저 [vision.md](vision.md)를 본다. 이 목표는 공개, 판매, 결제, 외부 자료 전송의 승인이 아니다.
+
 ## 역할
 
 | GPT | Claude |
@@ -81,6 +85,7 @@
 | 질문·답변 형식, GPT 예약 작업 지시문, 자동 재개, 지연 시간 | [gpt-mailbox.md](gpt-mailbox.md) |
 | 지시 등록과 결과 대조 순서 | [work-id.md](work-id.md) |
 | 착수, heartbeat, 시간 제한, 완료 증거 | [agent-run.md](agent-run.md) |
+| 장기 목표, 단계, 새 제품을 설계할 때 확인할 것 | [vision.md](vision.md) |
 | 무료 이미지·영상 제작 모듈, 모델과 라이선스 비교 | [media-studio.md](media-studio.md) |
 | 앱을 만들거나 화면을 바꿀 때의 기본 디자인과 점검표 | [app-design.md](app-design.md). Claude는 `.claude/skills/app-design/` |
 | 화면의 상태 구분 | [dashboard.md](dashboard.md) |
