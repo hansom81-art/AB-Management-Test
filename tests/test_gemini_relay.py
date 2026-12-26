@@ -35,7 +35,9 @@ class GeminiRelay(unittest.TestCase):
         for args in (("video", "q", "https://example.com/a.mp4"), ("page", "q", "http://w3.org/"),
                      ("page", "q", "https://user:pw@w3.org/"), ("page", "q", "https://w3.org/?token=a"),
                      ("page", "q", "https://localhost/"), ("search", "q", VIDEO), ("search", " "),
-                     ("search", "가" * 2001), ("shell", "q"), ("search", "q", "", "gemini-3-pro")):
+                     ("search", "가" * 2001), ("shell", "q"),
+                     ("sound", "q", "https://example.com/a.mp4"), ("clip:5-9", "q", "https://example.com/a.mp4"),
+                     ("clip:9-5", "q", VIDEO), ("clip:0-601", "q", VIDEO), ("clip:1-2;x", "q", VIDEO), ("search", "q", "", "gemini-3-pro")):
             with self.subTest(args), self.assertRaises(self.relay.Refused):
                 self.relay.request(*args)
 
@@ -61,6 +63,35 @@ class GeminiRelay(unittest.TestCase):
         for req, data, state in cases:
             with self.subTest(req["kind"], state=state):
                 self.assertEqual(read(req, data)["state"], state)
+
+    def test_sound_and_clip_send_only_that_part_and_need_their_own_proof(self):
+        relay, how = self.relay, lambda req: self.relay.payload(req)["input"][0]["processing"]
+        sound, clip = relay.request("sound", "q", VIDEO), relay.request("clip:47-50", "q", VIDEO)
+        self.assertEqual(how(relay.request("video", "q", VIDEO)), "agentic")
+        self.assertEqual(how(sound), {"type": "static", "content_layers": ["audio"]})
+        self.assertIn("Never describe the screen", relay.payload(sound)["input"][1]["text"])
+        self.assertEqual(how(clip), {"type": "static", "start_offset": "47s", "end_offset": "50s"})
+        frames, heard = [{"modality": "video", "tokens": 9}], [{"modality": "audio", "tokens": 9}]
+        for req, seen, state in ((sound, [], "unproven"), (sound, frames, "answered"), (sound, heard, "answered"),
+                                 (clip, heard, "unproven"), (clip, frames, "answered")):
+            with self.subTest(req["kind"], state=state):
+                self.assertEqual(relay.read(req, reply(input_tokens_by_modality=seen))["state"], state)
+
+    def test_verify_is_blind_and_defaults_to_unconfirmed(self):
+        def run(at, claim, **got):
+            asked = []
+            result = self.relay.verify(VIDEO, at, claim, "main", ask=lambda req, ref: asked.append(req) or got)
+            self.assertNotIn(claim, asked[0]["question"])
+            return result["check"], asked[0]["kind"]
+
+        self.assertEqual(run("00:48", "원본 영상 보러가기!", state="answered", text="- '원본영상 보러가기'"),
+                         ("구간 확인", "clip:47-50"))
+        self.assertEqual(run("1:00:00", "가나", state="answered", text="다른 글자"), ("미확인", "clip:3599-3602"))
+        self.assertEqual(run("00:00", "가나", state="unproven", text="가나"), ("미확인", "clip:0-2"))
+        self.assertEqual(run("00:59", "가나", state="failed", reason="HTTP 400"), ("미확인", "clip:58-61"))
+        for at, text in (("48", "가나"), ("00:61", "가나"), ("00:48", "가!")):
+            with self.subTest(at, text=text), self.assertRaises(self.relay.Refused):
+                self.relay.verify(VIDEO, at, text, "main", ask=None)
 
     def test_hostile_text_and_key_stay_inside_one_line(self):
         req = self.relay.request("search", "q")

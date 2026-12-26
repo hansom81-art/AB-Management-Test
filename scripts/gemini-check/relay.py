@@ -23,8 +23,11 @@ REPO = "hansom81-art/AB-Management-Test"
 WORKFLOW = "gemini-check.yml"
 MARK = "GEMINI_RELAY_RESULT "
 MODELS = ("gemini-3.5-flash-lite", "gemini-3.7-flash")
-KINDS = ("video", "page", "search")
+KINDS = ("video", "sound", "page", "search")  # and "clip:START-END" in seconds
+CLIP = re.compile(r"clip:(\d{1,5})-(\d{1,5})")
 LIMIT = 2000
+# Does not say what is expected there, so the answer cannot just agree.
+BLIND = "이 구간의 화면에 보이는 글자를 모두 그대로 옮겨 적고, 들리는 말도 그대로 옮겨 적어라. 없거나 읽을 수 없으면 없다고 적어라."
 
 
 class Refused(Exception):
@@ -34,11 +37,14 @@ class Refused(Exception):
 def request(kind, question, url="", model=MODELS[0]):
     """The checked request. Its id depends only on its content, so a repeat is recognised."""
     question, url = " ".join(question.split()), url.strip()
-    if kind not in KINDS or model not in MODELS:
+    clip = CLIP.fullmatch(kind)
+    if clip and not 0 < int(clip[2]) - int(clip[1]) <= 600:
+        raise Refused("구간은 1~600초여야 함")
+    if not (clip or kind in KINDS) or model not in MODELS:
         raise Refused("지원하지 않는 종류 또는 모델")
     if not 1 <= len(question) <= LIMIT:
         raise Refused(f"질문은 1~{LIMIT}자여야 함")
-    if kind == "video" and not gemini.is_youtube(url):
+    if (clip or kind in ("video", "sound")) and not gemini.is_youtube(url):
         raise Refused("공개 YouTube 주소만 가능")
     if kind == "page":
         parts = urlsplit(url)
@@ -54,8 +60,15 @@ def request(kind, question, url="", model=MODELS[0]):
 def payload(req):
     text = req["question"]
     body = {"model": req["model"], "store": False}
-    if req["kind"] == "video":
-        body["input"] = [{"type": "video", "uri": req["url"], "processing": "agentic"},
+    clip = CLIP.fullmatch(req["kind"])
+    if clip or req["kind"] in ("video", "sound"):
+        how = "agentic"
+        if clip:  # Only this part is sent, so what comes back was really there at that time.
+            how = {"type": "static", "start_offset": f"{int(clip[1])}s", "end_offset": f"{int(clip[2])}s"}
+        elif req["kind"] == "sound":  # Without the frames, on-screen text cannot pass for speech.
+            how = {"type": "static", "content_layers": ["audio"]}
+            text += "\n\nYou received only the sound, no picture. Never describe the screen; say it was not received."
+        body["input"] = [{"type": "video", "uri": req["url"], "processing": how},
                          {"type": "text", "text": text + gemini.PROMPT_SUFFIX}]
     elif req["kind"] == "page":
         body["input"] = [{"type": "text", "text": f"{text}\n\nRead this page and answer only from it: {req['url']}"}]
@@ -88,9 +101,12 @@ def read(req, data):
     cited = [{"title": a.get("title"), "url": a.get("url")} for p in parts for a in p.get("annotations") or []
              if a.get("type") == "url_citation"]
     used = {"video": seen.get("video", 0) > 0,
+            "clip": seen.get("video", 0) > 0,
+            # Only the audio was sent, yet the API counts it as video (#137: 25 tokens a second).
+            "sound": seen.get("audio", 0) + seen.get("video", 0) > 0,
             # Gemini may open another page when the requested one fails; that is not this page.
             "page": any(r.get("status") == "success" and same_page(r.get("url"), req["url"]) for r in opened),
-            "search": bool(searches)}[req["kind"]]
+            "search": bool(searches)}[req["kind"].split(":")[0]]
     return {"state": "answered" if text and used else "unproven", "text": text,
             "evidence": {"interaction": data.get("id"), "tokens_by_modality": seen, "total_tokens": usage.get("total_tokens"),
                          "opened": opened, "searches": searches, "citations": cited,
@@ -177,14 +193,35 @@ def ask(req, ref, send=send):
     return {**second, "overloaded": {"model": req["model"], "run": first["run"]}}
 
 
+def plain(text):
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
+def verify(url, at, text, ref, ask=ask):
+    """Whether `text` is seen or heard around `at`, asked without naming it. Anything short of that is unconfirmed."""
+    if not re.fullmatch(r"(\d{1,2}:)?\d{1,2}:[0-5]\d", at) or len(plain(text)) < 2:
+        raise Refused("시각은 MM:SS, 문구는 두 글자 이상이어야 함")
+    second = 0
+    for part in at.split(":"):
+        second = second * 60 + int(part)
+    got = ask(request(f"clip:{max(second - 1, 0)}-{second + 2}", BLIND, url), ref)
+    found = got["state"] == "answered" and plain(text) in plain(got["text"])
+    return {"at": at, "text": text, "check": "구간 확인" if found else "미확인", "got": got}
+
+
 def main(argv=None):
     top = argparse.ArgumentParser(description=__doc__)
     sub = top.add_subparsers(dest="command", required=True)
     cmd = sub.add_parser("send", help="질문을 보내고 답을 받음 (공개됨)")
-    cmd.add_argument("kind", choices=KINDS)
+    cmd.add_argument("kind", help=f"{', '.join(KINDS)}, clip:시작초-끝초")
     cmd.add_argument("--question", required=True)
     cmd.add_argument("--url", default="")
     cmd.add_argument("--model", choices=MODELS, default=MODELS[0])
+    cmd.add_argument("--ref", default="main")
+    cmd = sub.add_parser("verify", help="영상의 그 시각에 문구가 있는지 다시 확인 (공개됨)")
+    cmd.add_argument("--url", required=True)
+    cmd.add_argument("--at", required=True)
+    cmd.add_argument("--text", required=True)
     cmd.add_argument("--ref", default="main")
     cmd = sub.add_parser("answer", help="Actions 안에서만 사용")
     cmd.add_argument("--free-tier-confirmed", action="store_true", required=True)
@@ -193,6 +230,10 @@ def main(argv=None):
         if args.command == "send":
             result = ask(request(args.kind, args.question, args.url, args.model), args.ref)
             print(json.dumps(result, ensure_ascii=False, indent=2))
+        elif args.command == "verify":
+            result = verify(args.url, args.at, args.text, args.ref)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["check"] == "구간 확인" else 1
         else:
             env = os.environ
             key = env.get("GEMINI_API_KEY", "").strip()
