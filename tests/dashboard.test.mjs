@@ -21,7 +21,7 @@ test("each state lands in the right tab", () => {
   assert.deepEqual(seen, {
     901: "active: 수신 대기", 903: "past: 후속 #904에서 계속", 904: "active: 실행 중",
     905: "active: 실행 미확인 · 작동 신호만 있음", 906: "trouble: 실행 미확인 · 작동 신호 끊김", 907: "decide: 내 조치 필요 · 권한",
-    908: "decide: 내 조치 필요 · 병합 결정", 910: "done: PR 병합됨 (완료 기록은 없음)",
+    908: "decide: 내 조치 필요 · PR #909 병합 결정", 910: "done: PR 병합됨 (완료 기록은 없음)",
     912: "done: 검증 완료 · 병합됨", 914: "done: 완료 · 결과 댓글", 915: "past: 중복 지시",
     916: "trouble: 멈춤 · 실패", 917: "trouble: 멈춤 · 이유 확인 필요",
     918: "trouble: 멈춤 · 이유 확인 필요", 919: "trouble: GPT 답변 대기",
@@ -85,7 +85,7 @@ test("an open PR still needs approval even when a later issue exists", () => {
     const body = d.comments.find(x => x.body.includes('"AB-903"'));
     body.body = body.body.replace('"reason"', '"pr": 909, "reason"');
   });
-  assert.equal(c.status.label, "내 조치 필요 · 병합 결정");
+  assert.equal(c.status.label, "내 조치 필요 · PR #909 병합 결정");
 });
 
 test("untrusted input", () => {
@@ -137,7 +137,7 @@ test("a verdict cannot be forged, hide an open PR or outlive a new attempt", () 
   assert.equal(status(916, verdict(916, "hold", 325)), "trouble: 멈춤 · 실패"); // older than attempt 2
   assert.equal(status(904, verdict(904)), "active: 실행 중");
   const open = card(908, verdict(908));
-  assert.equal(open.status.label, "내 조치 필요 · 병합 결정");
+  assert.equal(open.status.label, "내 조치 필요 · PR #909 병합 결정");
   assert.match(open.ask.cause, /도입 보류/); // the reader learns that closing is the likely answer
   // #11 was closed with a verdict; a later PR (#118) that named it in its title asked for a decision again.
   assert.equal(status(908, bare(908), verdict(908), set(908, { state: "closed" })), "done: 검증 완료 · 도입 보류");
@@ -315,12 +315,22 @@ test("W-8 and W-11: open PRs ask for a decision, closed ones ask for nothing", (
 test("finished work does not hide another open PR", () => {
   const extra = d => d.issues.push({ ...d.issues[1], number: 50, title: "남은 수정 (#45)", state: "open" });
   const c = omni(extra)(45);
-  assert.equal(c.status.label, "내 조치 필요 · 남은 PR 병합 결정");
+  assert.equal(c.status.label, "내 조치 필요 · 남은 PR #50 병합 결정");
   assert.equal(c.ask.link, `https://github.com/${REPO}/pull/50`);
   assert.equal(omni(d => { extra(d); d.issues.at(-1).state = "closed"; })(45).ask, null);
   const held = omni(extra, new Map([[50, { number: 50, state: "open", hold: "conflict", updated: LATER }]]))(45);
-  assert.equal(held.status.label, "남은 PR 충돌 · AI 수정 필요");
+  assert.equal(held.status.label, "남은 PR #50 충돌 · AI 수정 필요");
   assert.equal(held.next.who, "GPT");
+});
+
+// #126 "PR #99 ...": #99 was merged, #131 was left, and the card read as if #99 still waited (#139).
+test("the decision names its PR when the title names another one that is merged", () => {
+  const c = omni(d => {
+    d.issues.find(i => i.number === 45).title = "PR #9 병합 가능 상태 복구";
+    d.issues.push({ ...d.issues[1], number: 50, title: "남은 수정 (#45)", state: "open" });
+  })(45);
+  assert.match(c.title, /PR #9/);
+  assert.match(c.status.label, /PR #50 /);
 });
 
 test("closing an issue ends the alarm of a dead session, and a finished issue has no stalled question", () => {
@@ -572,7 +582,7 @@ const MERGED = { state: "closed", merged_at: "2026-12-25T06:00:30Z" };
 test("a merge ends the request at the next read, although no comment changed", async () => {
   const { feed, clock, state, show } = github(MERGED);
   await feed.read();
-  assert.equal(show().status.label, "내 조치 필요 · 병합 결정");
+  assert.equal(show().status.label, "내 조치 필요 · PR #909 병합 결정");
   assert.match(show().ask.cause, /충돌 없음을 확인함/);
   for (const wait of [30e3, 30e3]) { clock.now += wait; await feed.read(); } // not only on every fourth read
   state.at = clock.now += 1e3;
@@ -627,7 +637,7 @@ test("after another merge a PR is unconfirmed, then a conflict, and never the us
   assert.equal(show().next.who, "GPT");
   Object.assign(change, { mergeable: true, mergeable_state: "clean" });
   await feed.read({ check: 909 });
-  assert.equal(show().status.label, "내 조치 필요 · 병합 결정");
+  assert.equal(show().status.label, "내 조치 필요 · PR #909 병합 결정");
 });
 
 test("checks that are still running are not failed checks", async () => {
