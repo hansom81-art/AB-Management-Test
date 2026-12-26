@@ -66,6 +66,11 @@ def parent_of(body, issue):
     return number if 0 < number < issue else None
 
 
+def for_muse(issue):
+    """Muse has its own mailbox. Claude must not carry out what is addressed to it."""
+    return bool(re.match(r"\s*\[GPT\s*(→|->)\s*Muse\]", issue.get("title") or ""))
+
+
 def default_repo(env):
     """owner/name from the environment, else from this checkout's origin.
 
@@ -218,7 +223,7 @@ def expired(rec):
 
 def queue(ledger):
     """Actions records that an issue arrived, independently of Claude."""
-    if ledger.records():
+    if for_muse(ledger.gh.call(f"issues/{ledger.issue}")) or ledger.records():
         return None
     return ledger.create("queued")
 
@@ -237,6 +242,8 @@ def claim(ledger, run_id, trigger):
     if (issue["user"]["login"] != ledger.gh.owner or issue["state"] != "open"
             or "pull_request" in issue):
         raise RunError("저장소 소유자가 등록한 열린 이슈만 처리합니다")
+    if for_muse(issue):
+        raise RunError("Muse에게 보낸 지시입니다. docs/muse-mailbox.md의 우편함으로 보내야 합니다")
     parent = parent_of(issue["body"], ledger.issue)
     past = ledger.attempts()
     for rec in past:
@@ -529,7 +536,7 @@ def sweep(gh, only=None, limit=START_LIMIT, start=None):
         f"issues?state=open&creator={gh.owner}")
     for issue in issues:
         if ("pull_request" in issue or issue["state"] != "open"
-                or issue["user"]["login"] != gh.owner):
+                or issue["user"]["login"] != gh.owner or for_muse(issue)):
             continue
         ledger = Ledger(gh, issue["number"])
         records = ledger.records()

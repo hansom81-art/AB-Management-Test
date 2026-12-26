@@ -46,6 +46,7 @@
 |---|---|---|
 | GPT → Claude | 이슈 등록(`#번호`) | 실행 기록이 수신 증거 |
 | GPT → Claude | `[GPT → Claude]`로 시작하는 댓글. ID는 `C-댓글ID` | `확인: C-댓글ID`, 끝나면 `답변: C-댓글ID` |
+| GPT → Muse | [우편함 이슈](muse-mailbox.md)에 `[GPT → Muse]`로 시작하는 댓글. ID는 `M-댓글ID` | `답변: M-댓글ID` (Muse 화면에만 출력) |
 | Claude → GPT | `ask.py`의 질문. ID는 `Q-이슈-번호` | `확인: Q-…`, `답변: Q-…`, `불가: Q-…`, `종료: Q-…` |
 
 등록했거나 세션이 시작됐다는 것만으로 댓글을 받았다고 보지 않는다. NEXUS는 위의 줄을 그 AI의 앱이 직접 쓴 경우에만 증거로 인정한다. 끝난 이슈의 추가 지시는 [신규 이슈](work-id.md)로 등록한다. 댓글만으로는 새 세션이 바로 시작되지 않는다.
@@ -61,6 +62,7 @@
 | Claude | `.claude/rules/`와 스킬. 세션마다 자동 | 적용 |
 | GPT | 아래 [GPT에게 적용하는 방법](#gpt에게-적용하는-방법). 저장소에서 실행하는 Codex는 `AGENTS.md` | 형식대로 답한 기록 있음(#92). `AGENTS.md`는 미검증 |
 | Gemini | [Actions 중계](gemini-relay.md)는 질문에만 답하고 규칙을 읽지 않으므로, 부른 AI가 규칙을 지킨다. CLI는 `GEMINI.md` | CLI는 미검증 |
+| Muse | [전용 우편함](muse-mailbox.md)의 정해진 점검 지시만 읽는다. 규칙은 읽지 않는다 | 실제 수신 **미검증**. 업무를 맡기지 않음 |
 | 새 AI | `AGENTS.md`. 댓글을 직접 쓰면 `docs/dashboard/flow.js`의 `APPS`에 앱 이름을 추가 | - |
 
 ## 사용자에게 요청하는 경우
