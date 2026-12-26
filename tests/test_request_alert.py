@@ -67,6 +67,7 @@ class RequestAlert(unittest.TestCase):
 
     def test_the_copied_code_is_current(self):
         self.assertTrue(build.TARGET.read_text() == build.module(), "python3 prototypes/request-alert/build.py를 실행하세요")
+        self.assertEqual(build.LATEST.read_text(), build.latest(), "python3 prototypes/request-alert/build.py를 실행하세요")
 
     def test_builds_one_file(self):
         code = build.code()

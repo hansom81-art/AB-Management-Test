@@ -119,6 +119,17 @@ function health() {
   }, error => box.replaceChildren(el("h2", {}, "설치 점검"), soft(`점검하지 못했습니다: ${error.message ?? error}`)));
   return box;
 }
+/** Which code is running here, and whether a newer one matters. Only the public number is read; nothing is sent. */
+function running() {
+  const box = el("div", { class: "panel", id: "running" }, el("h2", {}, "코드"), soft(`코드 버전 ${data.version}`));
+  fetch(`${data.site}version.json`, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }).then(r => r.json()).then(latest => {
+    if (!Number.isInteger(latest.level)) throw new Error("version.json");
+    if (latest.level <= data.level) return box.append(soft("바꿀 필요가 없습니다."));
+    box.append(el("p", { class: "notice" }, "고친 코드가 있습니다. 설정과 휴대폰 등록은 그대로 두고 코드만 한 번 바꾸면 됩니다."),
+      el("a", { class: "button", href: `${data.site}#update`, target: "_top" }, "바꾸는 순서 보기"));
+  }).catch(() => box.append(soft("새 코드가 있는지 확인하지 못했습니다. 알림은 그대로 작동합니다.")));
+  return box;
+}
 function settings(found) {
   place = "settings";
   const p = data.policy, clock = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -148,7 +159,7 @@ function settings(found) {
       check("urgentAnytime", "긴급 요청은 근무시간 밖에도 알림", p.urgentAnytime), check("daily", "근무 시작 때 정상 작동 알림", p.daily),
       input("urgentWords", "긴급으로 보는 값", "text", p.urgentWords.join(", ")), input("doneWords", "완료로 보는 값", "text", p.doneWords.join(", ")),
       button("저장", () => call("setPolicy", { start: minutes("start"), end: minutes("end"), every: number("every"), max: number("max"), urgentEvery: number("urgentEvery"), urgentMax: number("urgentMax"),
-        urgentAnytime: field.urgentAnytime.checked, daily: field.daily.checked, days: [0, 1, 2, 3, 4, 5, 6].filter(i => field[`day${i}`].checked), off: words("off"), urgentWords: words("urgentWords"), doneWords: words("doneWords") }).then(reload), "저장했습니다. 다음 알림부터 적용됩니다.")));
+        urgentAnytime: field.urgentAnytime.checked, daily: field.daily.checked, days: [0, 1, 2, 3, 4, 5, 6].filter(i => field[`day${i}`].checked), off: words("off"), urgentWords: words("urgentWords"), doneWords: words("doneWords") }).then(reload), "저장했습니다. 다음 알림부터 적용됩니다.")), !found && running());
 }
 /** Shows the state after a failure too, so that the same registration is not sent again. */
 async function trial() { try { await call("test"); } finally { await reload(); settings(); } }

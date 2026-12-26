@@ -21,6 +21,7 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   const w = world("2026-03-02T01:00:00Z");
   w.values = [HEAD, ["R-1", "2026-03-01", "부서 가", "직원 A", "전구 교체", "1층", "", "", "완료"], ["R-2", "2026-03-02", "부서 나", "직원 B", "의자 바퀴 수리", "2층", "", "", ""]];
   await context.exposeFunction("server", (name, args) => { try { return { ok: w.run(name, ...args) }; } catch (e) { return { no: e.message }; } });
+  let latest = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/workspace/alert/version.json"), "utf8"));
   const open = async (query = {}) => {
     const page = await context.newPage();
     watch(page);
@@ -30,6 +31,7 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
       window.google = { script: { run: runner() } };
     });
     await page.route(APP + "*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: w.code_("doGet")({ parameter: query }).html.replace("<head>", '<head><meta name="viewport" content="width=device-width, initial-scale=1">') }));
+    await page.route("https://hansom81-art.github.io/**/version.json", route => (latest ? route.fulfill({ json: latest, headers: { "Access-Control-Allow-Origin": "*" } }) : route.abort()));
     await page.goto(APP);
     return page;
   };
@@ -67,10 +69,10 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   await phone.goto(base);
   await phone.getByRole("heading", { name: "처음 한 번 설치하기" }).waitFor();
   await context.grantPermissions(["notifications", "clipboard-read", "clipboard-write"], { origin: new URL(base).origin });
-  await phone.getByRole("button", { name: "코드 복사" }).click();
+  await phone.getByRole("button", { name: "코드 복사", exact: true }).click();
   await phone.getByText("복사했습니다.").waitFor();
   assert.equal(await phone.evaluate(async () => (await navigator.clipboard.readText()) === (await import(new URL("code.js", location.href).href)).code), true);
-  assert.match(await phone.textContent("#version"), /코드 버전 [0-9a-f]{8}/);
+  assert.match(await phone.textContent("#setup .version"), /코드 버전 [0-9a-f]{8}/);
   for (const [words, answer] of [["ParseError: Unexpected token =", /모두 지우고 붙여/], ["ReferenceError: Sheets is not defined", /설정 복사/], ["알 수 없는 말", /아는 오류가 아닙니다/]]) {
     await phone.locator("#trouble").fill(words);
     assert.match(await phone.textContent("#answer"), answer);
@@ -98,7 +100,7 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   await phone.route(APP + "*", route => { landed = route.request().url(); return route.fulfill({ contentType: "text/html", body: "ok" }); });
   await phone.getByRole("button", { name: "알림 켜기" }).click();
   await phone.waitForURL(APP + "*");
-  // Pressed again: a working registration is kept, a dead or foreign one is replaced and named, and an earlier script gets a new one.
+  // Pressed again: a working registration is kept, a dead or foreign one is replaced and named, and with an earlier script nothing is renewed (#195).
   const again = await context.newPage(), registered = new URL(landed).searchParams.get("sub");
   watch(again);
   await again.route(APP + "*", route => { landed = route.request().url(); return route.fulfill({ contentType: "text/html", body: "ok" }); });
@@ -107,7 +109,7 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
     const bytes = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
     const made = (endpoint, key) => ({ endpoint, options: { applicationServerKey: bytes(key).buffer }, unsubscribe: async () => true, toJSON: () => ({ endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }) });
     const { old, oldKey } = JSON.parse(decodeURIComponent(location.search.slice(1)) || "{}");
-    PushManager.prototype.getSubscription = async () => made(old, oldKey);
+    PushManager.prototype.getSubscription = async () => (old ? made(old, oldKey) : null);
     PushManager.prototype.subscribe = async o => made("https://fcm.googleapis.com/fcm/send/fresh", o.applicationServerKey);
   }, device);
   const old = "https://fcm.googleapis.com/fcm/send/old", mark = w.code_("idOf")(old), other = w.code_("web(publicKey(scalar(random(32))))");
@@ -115,7 +117,8 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
     ["kept", { old, oldKey: key }, "&gone=", old, undefined], ["kept beside another dead one", { old, oldKey: key }, "&gone=AAAAAAAA", old, undefined],
     ["dead", { old, oldKey: key }, `&gone=AAAAAAAA,${mark}`, "https://fcm.googleapis.com/fcm/send/fresh", old],
     ["another key", { old, oldKey: other }, "&gone=", "https://fcm.googleapis.com/fcm/send/fresh", old],
-    ["earlier script", { old, oldKey: key }, "", "https://fcm.googleapis.com/fcm/send/fresh", old]]) {
+    ["earlier script, first time on this phone", {}, "", "https://fcm.googleapis.com/fcm/send/fresh", undefined],
+    ["earlier script, registration of another one", { old, oldKey: other }, "", "https://fcm.googleapis.com/fcm/send/fresh", old]]) {
     await again.goto("about:blank");
     await again.goto(`${base}?${encodeURIComponent(JSON.stringify(state))}#key=${key}&app=${encodeURIComponent(APP)}${gone}`);
     await again.getByRole("button", { name: "알림 켜기" }).click();
@@ -123,6 +126,18 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
     const got = JSON.parse(Buffer.from(new URL(landed).searchParams.get("sub"), "base64url"));
     assert.deepEqual([got.endpoint, got.was], [endpoint, was], name);
   }
+  await again.goto("about:blank");
+  await again.goto(`${base}?${encodeURIComponent(JSON.stringify({ old, oldKey: key }))}#key=${key}&app=${encodeURIComponent(APP)}`);
+  await again.getByText("다시 등록하지 말고 아래 순서로").waitFor();
+  assert.ok(await again.locator("#on").isHidden(), "the registration that causes the message cannot be repeated");
+  assert.ok(await again.locator("#setup").isHidden(), "no new installation is offered");
+  assert.equal(await again.locator("#back").getAttribute("href"), APP);
+  await fits(again, "코드 바꾸기");
+  await shot(again, "update");
+  await again.goto("about:blank");
+  await again.goto(`${base}#update`);
+  await again.getByRole("heading", { name: "이미 설치한 코드 바꾸기" }).waitFor();
+  assert.ok(await again.locator("#back").isHidden() && await again.locator("#setup").isHidden());
   await again.close();
 
   // Refused at once: the reason and one thing to do, and no button that sends the same registration again.
@@ -145,9 +160,23 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   await page.getByText("다음 할 일: 알림 서버까지는 갔습니다").waitFor();
   await page.locator("#health summary").click();
   await page.getByText("7개 중 6개 완료").waitFor();
+  await page.locator("#running", { hasText: `코드 버전 ${latest.version}` }).getByText("바꿀 필요가 없습니다").waitFor();
   await fits(page, "설정");
   await shot(page, "settings");
   await page.close();
+  // A newer code that matters is offered with a link; one that does not matter is not; no answer is said as it is.
+  const current = latest;
+  for (const [next, words, links] of [[{ version: "00000000", level: current.level + 1 }, "고친 코드가 있습니다", 1], [{ version: "00000000", level: current.level }, "바꿀 필요가 없습니다", 0], [null, "확인하지 못했습니다", 0]]) {
+    latest = next;
+    page = await open();
+    await page.getByRole("button", { name: "설정" }).click();
+    await page.locator("#running").getByText(words).waitFor();
+    assert.equal(await page.locator("#running a").count(), links);
+    if (links) { assert.match(await page.locator("#running a").getAttribute("href"), /alert\/#update$/); await fits(page, "새 코드"); }
+    await page.close();
+    if (!next) assert.match(problems.pop(), /ERR_FAILED/);
+  }
+  latest = current;
 
   // The real service worker receives what the script really sent.
   await phone.goto("about:blank");
