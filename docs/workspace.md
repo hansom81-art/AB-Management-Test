@@ -26,7 +26,7 @@
 | `model.js` | 자료의 규칙 |
 | `app.js`, `style.css` | 화면과 배치 |
 | `base.css` | [공통 디자인](app-design.md)의 복사본 |
-| `icons/` | [확정 로고](brand.md#ab-workspace)에서 자른 아이콘 |
+| `icons/` | **이전 승인본**에서 자른 임시 아이콘. 최종 로고는 원본 미확보로 아직 적용하지 않음([설명](brand.md#ab-workspace-임시-이전-승인본), #167) |
 
 파일을 고친 뒤 화면 버전을 다시 만든다.
 

@@ -4,7 +4,7 @@
 
 header, main, footer { max-width: 1080px; margin: 0 auto; padding: 0 var(--s2); }
 header { padding-top: max(var(--s1), env(safe-area-inset-top)); }
-.brand img { border-radius: 50%; } /* The approved symbol is a circle. */
+.brand img { border-radius: 50%; } /* The symbol is a circle. */
 .brand h1 { font-size: 1.125rem; letter-spacing: .06em; }
 main { display: grid; gap: var(--s2); padding-block: var(--s3); outline: 0; }
 footer { display: grid; gap: var(--s1); justify-items: start; padding-bottom: var(--s3); }

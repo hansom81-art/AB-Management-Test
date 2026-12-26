@@ -202,18 +202,18 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #map-zoom button { min-width: 44px; padding: 8px 12px; border-color: var(--edge); background: var(--card); }
 #map-canvas text { fill: var(--text); stroke: none; font-size: 14px; text-anchor: middle; }
 .zone rect { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
-#map-canvas .zone text { fill: var(--soft); font-size: 12px; font-weight: 600; }
+#map-canvas .zone text { fill: var(--soft); font-size: 14px; font-weight: 600; }
 .node { cursor: pointer; outline: none; }
 .node rect { fill: var(--card); stroke: var(--state); stroke-width: 2; }
 .node.s-building rect { stroke-dasharray: 7 5; } .node.s-plan rect { stroke-dasharray: 2 4; }
 .node.s-unknown rect, .node.s-stale rect { stroke-dasharray: 11 4 2 4; } .node.s-optional rect { stroke-width: 1.2; } .node.s-bad rect { stroke-width: 4; }
-#map-canvas .node .name { font-size: 13px; font-weight: 600; } #map-canvas .node .word { fill: var(--state); font-size: 12px; font-weight: 600; }
+#map-canvas .node .name { font-size: 14px; font-weight: 600; } #map-canvas .node .word { fill: var(--state); font-size: 14px; font-weight: 600; }
 #map-canvas .node.main .name { font-size: 19px; font-weight: 800; }
 .node[aria-pressed="true"] rect { stroke-width: 4; stroke-dasharray: none; }
 .node:focus-visible rect { stroke: var(--text); stroke-width: 4; stroke-dasharray: none; }
 .sign rect { fill: var(--card); stroke: var(--state); stroke-width: 1.5; }
-#map-canvas .sign text { fill: var(--state); font-size: 13px; font-weight: 700; }
-.sign.way rect { fill: var(--state); } #map-canvas .sign.way text { fill: var(--card); font-size: 12px; }
+#map-canvas .sign text { fill: var(--state); font-size: 14px; font-weight: 700; }
+.sign.way rect { fill: var(--state); } #map-canvas .sign.way text { fill: var(--card); }
 #map-path { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: center; padding-bottom: var(--s1); font-size: var(--sub); }
 #map-path p { flex: 1 1 12rem; }
 

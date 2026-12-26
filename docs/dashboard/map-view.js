@@ -6,6 +6,7 @@ import { ROUTE, STATES, track } from "./map.js";
 const VIEWS = ["board", "flow", "list"]; // "flow" is its own entry; the other two show the same map
 const TABS = [["board", "지도"], ["list", "목록"]];
 const HIGH = 60, WIDE = 78; // of a node, in the units of the map
+const TEXT = 14, READ = 11; // the smallest text of the map in style.css, and the pixels it needs on the screen
 const MOST = 3, DRAG = 6; // largest zoom; pixels until a touch counts as moving the map
 const STEP = { ok: ["ok", "확인됨"], now: ["building", "지금 단계"], bad: ["bad", "멈춤"], todo: ["plan", "아직"],
   skip: ["plan", "해당 없음"], unknown: ["unknown", "확인 안 됨"] };
@@ -29,7 +30,7 @@ function edge(a, b) {
 export class MapView {
   constructor({ saved, keep, opened }) {
     Object.assign(this, { keep, opened, view: VIEWS.includes(saved?.view) ? saved.view : "board", again: Boolean(saved),
-      task: saved?.task ?? null, path: Boolean(saved?.path), chosen: null, drawn: "", k: 1, x: 0, y: 0, moved: false });
+      task: saved?.task ?? null, path: Boolean(saved?.path), chosen: null, drawn: "", k: 1, x: 0, y: 0, moved: false, whole: false });
     this.box = $("map");
     $("open-map").addEventListener("click", () => this.show("board"));
     $("open-flow").addEventListener("click", () => this.show("flow"));
@@ -64,7 +65,7 @@ export class MapView {
   show(view) {
     Object.assign(this, { view, path: false });
     this.box.showModal();
-    this.moved = false;
+    this.moved = this.whole = false;
     this.save();
     this.draw();
     this.opened();
@@ -293,12 +294,13 @@ export class MapView {
   size() { const b = $("map-canvas").getBoundingClientRect(); return [b.width, b.height]; }
   least() { const [w, h] = this.size(); return Math.max(.1, Math.min((w - 12) / MAP.width, (h - 12) / MAP.height)); }
 
+  /** The start: the whole width in readable text. On a low screen the future then continues below, unless `whole` was asked for. */
   fit() {
     const [w, h] = this.size();
     if (!w || !h) return;
-    this.k = this.least();
+    this.k = this.whole ? this.least() : Math.max(this.least(), Math.min((w - 12) / MAP.width, READ / TEXT));
     this.x = (w - MAP.width * this.k) / 2;
-    this.y = (h - MAP.height * this.k) / 2;
+    this.y = Math.max(6, (h - MAP.height * this.k) / 2);
     this.moved = false;
     this.place();
   }
@@ -380,6 +382,6 @@ export class MapView {
     });
     $("map-in").addEventListener("click", () => this.zoom(1.4));
     $("map-out").addEventListener("click", () => this.zoom(1 / 1.4));
-    $("map-fit").addEventListener("click", () => this.fit());
+    $("map-fit").addEventListener("click", () => { this.whole = true; this.fit(); });
   }
 }

@@ -1,11 +1,11 @@
 # 공식 로고 적용
 
-AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 않는다(#123). 현재 NEXUS 아이콘은 `nexus-4`이며, 사용자가 2026-12-26에 최종 승인한 정사각형 시안(심벌 아래에 `NEXUS` 글씨)으로 만들었다([#145](https://github.com/hansom81-art/AB-Management-Test/issues/145#issuecomment-8080496358)). AB WORKSPACE 아이콘은 `ab-1`이다(#162).
+AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 않는다(#123). 현재 NEXUS 아이콘은 `nexus-4`이며, 사용자가 2026-12-26에 최종 승인한 정사각형 시안(심벌 아래에 `NEXUS` 글씨)으로 만들었다([#145](https://github.com/hansom81-art/AB-Management-Test/issues/145#issuecomment-8080496358)). AB WORKSPACE의 `ab-1`은 **이전 승인본으로 만든 임시 아이콘**이다. 최종 승인본(`ab-workspace/logo@2`)은 원본을 받지 못해 적용하지 않았다(#162, #167).
 
 | 브랜드 | 확정된 모양 (#123의 설명) | 적용할 앱 |
 |---|---|---|
 | NEXUS | 은색 4방향 곡선 별 프레임, 푸른 세로 크리스털, 시안 수평 타원 고리, 그 아래 네이비 워드마크 | `docs/dashboard/` |
-| AB WORKSPACE | 흰 바탕, 얇은 네이비 원 안의 네이비 AB, A 안의 시안 삼각형 | `docs/workspace/` |
+| AB WORKSPACE | 이전 승인본: 네이비 원 안의 AB, A 안의 시안 삼각형. 최종본은 시안 평행사변형(#167) | `docs/workspace/` |
 
 설명을 보고 비슷하게 다시 그린 것은 공식 로고가 아니다. 반드시 원본 파일에서 잘라 쓴다.
 
@@ -23,7 +23,9 @@ AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 �
 
 [아이콘 모음](screens/nexus-145-icons.png): 위는 512px, 아래는 홈 화면 크기(168, 144, 96px)를 원과 둥근 사각형으로 자른 모습, 오른쪽은 favicon. 휴대폰 화면을 찍은 것이 아니라 파일을 같은 모양으로 잘라 본 것이다.
 
-### AB WORKSPACE
+### AB WORKSPACE (임시, 이전 승인본)
+
+최종 승인본은 [승인본 목록](approved-assets.md)의 `ab-workspace/logo@2`이다. 원본을 받으면 아래 명령의 상자를 새로 정하고 `--name ab-2`로 바꾼다.
 
 | 항목 | 값 |
 |---|---|
