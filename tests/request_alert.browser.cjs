@@ -98,12 +98,51 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   await phone.route(APP + "*", route => { landed = route.request().url(); return route.fulfill({ contentType: "text/html", body: "ok" }); });
   await phone.getByRole("button", { name: "알림 켜기" }).click();
   await phone.waitForURL(APP + "*");
-  page = await open({ sub: new URL(landed).searchParams.get("sub") });
+  // Pressed again: a working registration is kept, a dead or foreign one is replaced and named, and an earlier script gets a new one.
+  const again = await context.newPage(), registered = new URL(landed).searchParams.get("sub");
+  watch(again);
+  await again.route(APP + "*", route => { landed = route.request().url(); return route.fulfill({ contentType: "text/html", body: "ok" }); });
+  await again.addInitScript(d => {
+    if (location.hostname !== "localhost") return;
+    const bytes = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    const made = (endpoint, key) => ({ endpoint, options: { applicationServerKey: bytes(key).buffer }, unsubscribe: async () => true, toJSON: () => ({ endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }) });
+    const { old, oldKey } = JSON.parse(decodeURIComponent(location.search.slice(1)) || "{}");
+    PushManager.prototype.getSubscription = async () => made(old, oldKey);
+    PushManager.prototype.subscribe = async o => made("https://fcm.googleapis.com/fcm/send/fresh", o.applicationServerKey);
+  }, device);
+  const old = "https://fcm.googleapis.com/fcm/send/old", mark = w.code_("idOf")(old), other = w.code_("web(publicKey(scalar(random(32))))");
+  for (const [name, state, gone, endpoint, was] of [
+    ["kept", { old, oldKey: key }, "&gone=", old, undefined], ["kept beside another dead one", { old, oldKey: key }, "&gone=AAAAAAAA", old, undefined],
+    ["dead", { old, oldKey: key }, `&gone=AAAAAAAA,${mark}`, "https://fcm.googleapis.com/fcm/send/fresh", old],
+    ["another key", { old, oldKey: other }, "&gone=", "https://fcm.googleapis.com/fcm/send/fresh", old],
+    ["earlier script", { old, oldKey: key }, "", "https://fcm.googleapis.com/fcm/send/fresh", old]]) {
+    await again.goto("about:blank");
+    await again.goto(`${base}?${encodeURIComponent(JSON.stringify(state))}#key=${key}&app=${encodeURIComponent(APP)}${gone}`);
+    await again.getByRole("button", { name: "알림 켜기" }).click();
+    await again.waitForURL(APP + "*");
+    const got = JSON.parse(Buffer.from(new URL(landed).searchParams.get("sub"), "base64url"));
+    assert.deepEqual([got.endpoint, got.was], [endpoint, was], name);
+  }
+  await again.close();
+
+  // Refused at once: the reason and one thing to do, and no button that sends the same registration again.
+  w.code = 410;
+  page = await open({ sub: w.device("refused") });
+  await page.getByRole("button", { name: "등록하고 시험 알림 받기" }).click();
+  await page.locator("#view .notice", { hasText: /방금 만든 등록.*410.*Chrome/ }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "등록하고 시험 알림 받기" }).count(), 0);
+  await fits(page, "등록 거부");
+  await shot(page, "refused");
+  await page.close();
+  w.code = 201;
+  w.pushes.length = 0;
+
+  page = await open({ sub: registered });
   assert.equal(w.pushes.length, 0, "nothing is registered before the tap");
   await page.getByRole("button", { name: "등록하고 시험 알림 받기" }).click();
-  await page.getByText("등록됨 ·").waitFor();
+  await page.getByText(/등록됨 ·.*Google 알림 서버가 받음/).waitFor();
   assert.deepEqual([w.pushes.at(-1).k, w.pushes.at(-1).url], ["test", device.endpoint]);
-  await page.getByText("다음 할 일: ‘시험 알림 보내기’를 누르고").waitFor();
+  await page.getByText("다음 할 일: 알림 서버까지는 갔습니다").waitFor();
   await page.locator("#health summary").click();
   await page.getByText("7개 중 6개 완료").waitFor();
   await fits(page, "설정");

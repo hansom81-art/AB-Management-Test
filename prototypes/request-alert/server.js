@@ -55,29 +55,56 @@ function vapid() {
   return toInt(unweb(secret));
 }
 
-/** Sends to every registered device. A device that no longer exists is removed. True when at least one accepted it. */
+/** A short mark for an address, so that the address itself is never shown. alert.js makes the same one. */
+const idOf = endpoint => web(sha(ascii(endpoint)).slice(0, 6));
+const gone = code => code === 404 || code === 410; // RFC 8030: this address will never work again
+const serverOf = endpoint => (/googleapis/.test(endpoint) ? "Google" : /mozilla/.test(endpoint) ? "Mozilla" : /apple/.test(endpoint) ? "Apple" : "Microsoft") + " 알림 서버";
+/** What an answer means and what to do. Holds the kind of server and the code only. */
+function meaning(d, code, fresh) {
+  const from = serverOf(d.endpoint);
+  if (gone(code)) return fresh ? `방금 만든 등록을 ${from}가 받지 않았습니다(${code}). 같은 등록을 반복하지 마세요. 삼성 인터넷이면 Chrome에서 이 화면을 열어 한 번만 등록해 주세요.`
+    : `휴대폰 등록이 만료되었습니다(${code}). 설정에서 ‘이 휴대폰에서 알림 받기’를 한 번 눌러 주세요.`;
+  if (!code) return `${from}에 연결하지 못했습니다. 다음 알림 때 다시 보냅니다. 다시 등록할 필요는 없습니다.`;
+  if (code === 429 || code >= 500) return `${from}가 잠시 받지 못합니다(${code}). 다음 알림 때 다시 보냅니다. 다시 등록할 필요는 없습니다.`;
+  return `${from}가 발송을 거부했습니다(${code}). 다시 등록하지 말고 이 문구를 GPT나 Claude에게 알려 주세요.`;
+}
+/** One message to one device. The answer's code, or 0 when there was none. */
+function deliver(d, message, secret) {
+  const now = Date.now(), part = value => web(ascii(JSON.stringify(value)));
+  const claim = `${part({ typ: "JWT", alg: "ES256" })}.${part({ aud: d.endpoint.match(/^https:\/\/[^/]+/)[0], exp: Math.floor(now / 1000) + 43200, sub: SITE })}`;
+  const body = seal(ascii(JSON.stringify({ ...message, s: now, u: props().getProperty("app") })), { p256dh: unweb(d.p256dh), auth: unweb(d.auth) }, hmac, random);
+  try {
+    return UrlFetchApp.fetch(d.endpoint, {
+      method: "post", contentType: "application/octet-stream", payload: signed(body), muteHttpExceptions: true, followRedirects: false,
+      headers: { "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: message.k === "day" ? "normal" : "high",
+        Topic: message.r ?? message.k, Authorization: `vapid t=${claim}.${web(sign(secret, sha(ascii(claim)), random))}, k=${web(publicKey(secret))}` },
+    }).getResponseCode();
+  } catch (error) { return 0; } // no answer: tried again at the next turn
+}
+/**
+ * Sends to every registered device. A device that no longer exists is removed. True when at least one accepted it.
+ * The caller holds the script lock: a registration made meanwhile would be overwritten by the list saved here.
+ */
 function push(message) {
   const devices = load("devices", []), now = Date.now(), secret = devices.length ? vapid() : null, dead = [];
   let ok = false, trouble = "";
-  for (const d of devices) {
-    const part = value => web(ascii(JSON.stringify(value)));
-    const claim = `${part({ typ: "JWT", alg: "ES256" })}.${part({ aud: d.endpoint.match(/^https:\/\/[^/]+/)[0], exp: Math.floor(now / 1000) + 43200, sub: SITE })}`;
-    const body = seal(ascii(JSON.stringify({ ...message, s: now, u: props().getProperty("app") })), { p256dh: unweb(d.p256dh), auth: unweb(d.auth) }, hmac, random);
-    let code = 0;
-    try {
-      code = UrlFetchApp.fetch(d.endpoint, {
-        method: "post", contentType: "application/octet-stream", payload: signed(body), muteHttpExceptions: true, followRedirects: false,
-        headers: { "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: message.k === "day" ? "normal" : "high",
-          Topic: message.r ?? message.k, Authorization: `vapid t=${claim}.${web(sign(secret, sha(ascii(claim)), random))}, k=${web(publicKey(secret))}` },
-      }).getResponseCode();
-    } catch (error) { /* no answer: tried again at the next turn */ }
+  devices.forEach((d, i) => {
+    const fresh = i === devices.length - 1 && now - d.at < 10 * MIN;
+    let code = deliver(d, message, secret);
+    if (fresh && gone(code)) { Utilities.sleep(3000); code = deliver(d, message, secret); } // once more before a new registration is thrown away
+    d.last = { at: now, code };
     if (code >= 200 && code < 300) ok = true;
-    else if (code === 404 || code === 410) dead.push(d.endpoint);
-    else trouble = `알림 서버 응답 ${code || "없음"}`;
-  }
-  if (dead.length) save("devices", devices.filter(d => !dead.includes(d.endpoint)));
-  if (trouble || dead.length) save("pushTrouble", { at: now, text: trouble || "휴대폰 등록이 만료되었습니다. 다시 등록해 주세요." });
-  else if (ok) props().deleteProperty("pushTrouble");
+    else if (!gone(code) || fresh) trouble = meaning(d, code, fresh);
+    if (gone(code)) dead.push(d);
+  });
+  if (devices.length) save("devices", devices.filter(d => !dead.includes(d)));
+  if (dead.length) save("gone", [...load("gone", []), ...dead.map(d => idOf(d.endpoint))].slice(-10));
+  const before = load("pushTrouble");
+  if (trouble) save("pushTrouble", { at: now, text: trouble });
+  else if (dead.length && !ok) save("pushTrouble", { at: now, text: meaning(dead[0], dead[0].last.code, false) });
+  // Not a failure of the phone in use, but the owner of two phones has to know.
+  else if (dead.length) save("pushTrouble", { at: now, old: 1, text: `예전 등록 ${dead.length}개가 만료되어 지웠습니다. 지금 등록된 휴대폰의 알림은 정상으로 보냈습니다. 휴대폰을 한 대만 쓰면 할 일이 없습니다.` });
+  else if (ok && before && !(before.old && now - before.at < DAY)) props().deleteProperty("pushTrouble");
   return ok;
 }
 /** Used only when no phone accepted the alert. Says nothing about the request. */
@@ -164,7 +191,8 @@ function doGet(e) {
 function view() {
   const config = load("config"), policy = policyNow(), health = load("health", {});
   const out = { fields: FIELDS.map(({ id, name }) => ({ id, name })), policy, health, set: !!config, app: props().getProperty("app"),
-    devices: load("devices", []).map(d => ({ id: web(sha(ascii(d.endpoint)).slice(0, 6)), at: d.at })), trouble: load("pushTrouble"),
+    devices: load("devices", []).map(d => ({ id: idOf(d.endpoint), at: d.at,
+      sent: !d.last ? "" : d.last.code >= 200 && d.last.code < 300 ? `${serverOf(d.endpoint)}가 받음` : `${serverOf(d.endpoint)} 응답 ${d.last.code || "없음"}` })), trouble: load("pushTrouble"),
     receipts: load("receipts", []), on: ScriptApp.getProjectTriggers().length > 0, now: Date.now(), site: SITE, list: [] };
   if (!config) return out;
   try {
@@ -211,8 +239,11 @@ function setupCheck() {
   step("설정 파일", "설치 화면의 ‘설정 복사’를 다시 붙여 넣고 새 버전으로 배포하세요.", () => { if (typeof Sheets === "undefined") throw new Error("Sheets is not defined"); return true; });
   step("알림 암호 계산", "설치 화면의 코드를 다시 복사해 주세요.", () => publicKey(scalar(random(32))).length === 65);
   step("웹 앱 배포", "배포 → 새 배포 → 웹 앱으로 배포한 주소에서 이 화면을 여세요.", () => /\/exec$/.test(props().getProperty("app") ?? ""));
-  step("이 휴대폰 등록", "알림을 받을 휴대폰에서 ‘이 휴대폰에서 알림 받기’를 누르세요.", () => { if (trouble) throw new Error(trouble.text); return devices.length; });
-  step("시험 알림 수신", "‘시험 알림 보내기’를 누르고 휴대폰에 온 알림을 누르세요.", () => load("receipts", []).length);
+  step("이 휴대폰 등록", "알림을 받을 휴대폰에서 ‘이 휴대폰에서 알림 받기’를 누르세요.", () => { if (trouble && !trouble.old) throw new Error(trouble.text); return devices.length; });
+  // An alert received by an earlier registration says nothing about the present one.
+  const newest = devices[devices.length - 1], taken = newest && newest.last && newest.last.code >= 200 && newest.last.code < 300;
+  step("시험 알림 수신", taken ? "알림 서버까지는 갔습니다. 휴대폰에 온 알림을 누르세요. 온 알림이 없으면 다시 등록하지 말고, 휴대폰 설정 → 애플리케이션 → 알림을 켠 브라우저 → 알림이 켜져 있는지 보세요."
+    : "‘시험 알림 보내기’를 누르고 휴대폰에 온 알림을 누르세요.", () => load("receipts", []).some(r => !newest || r.s >= newest.at));
   step("시트 연결", "담당 부서의 허락을 받은 뒤 ‘시트 연결’에서 주소를 넣으세요.", () => {
     if (!config) return false;
     const rows = readSheet(config, policyNow()).rows;
@@ -268,22 +299,29 @@ function setPolicy(p) {
 
 function register(text) {
   const d = JSON.parse(Utilities.newBlob(signed(unweb(text))).getDataAsString());
-  if (!PUSH_HOSTS.test(d.endpoint) || unweb(d.auth).length !== 16) throw new Error("알림 등록 정보가 올바르지 않습니다");
+  if (!PUSH_HOSTS.test(d.endpoint)) throw new Error("이 브라우저가 준 알림 주소는 올바르지 않습니다. Chrome에서 이 화면을 열어 등록해 주세요.");
+  if (unweb(d.auth).length !== 16) throw new Error("알림 등록 정보가 올바르지 않습니다");
   decodePoint(unweb(d.p256dh));
   locked(() => {
-    const others = load("devices", []).filter(x => x.endpoint !== d.endpoint);
+    // A page left open or opened again from the history still carries the old registration.
+    if (load("gone", []).includes(idOf(d.endpoint))) throw new Error("이미 만료된 등록입니다. 설정에서 ‘이 휴대폰에서 알림 받기’부터 한 번 다시 눌러 주세요.");
+    const others = load("devices", []).filter(x => x.endpoint !== d.endpoint && x.endpoint !== d.was); // was: what this phone just gave up
     save("devices", [...others, { endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth, at: Date.now() }].slice(-5));
     props().deleteProperty("pushTrouble");
   });
 }
 function forget(id) {
-  locked(() => save("devices", load("devices", []).filter(d => web(sha(ascii(d.endpoint)).slice(0, 6)) !== id)));
+  locked(() => save("devices", load("devices", []).filter(d => idOf(d.endpoint) !== id)));
 }
 function phoneLink() {
-  return `${SITE}#key=${web(publicKey(vapid()))}&app=${encodeURIComponent(props().getProperty("app") ?? "")}`;
+  const key = locked(() => web(publicKey(vapid()))); // two first calls at once would make two keys
+  return `${SITE}#key=${key}&app=${encodeURIComponent(props().getProperty("app") ?? "")}&gone=${load("gone", []).join(",")}`;
 }
 function test() {
-  if (!push({ k: "test" })) throw new Error("보낼 수 있는 휴대폰이 없습니다. 먼저 이 휴대폰을 등록해 주세요.");
+  locked(() => {
+    if (!load("devices", []).length) throw new Error("보낼 수 있는 휴대폰이 없습니다. 먼저 이 휴대폰을 등록해 주세요.");
+    if (!push({ k: "test" })) throw new Error(load("pushTrouble").text);
+  });
 }
 /** Proof that an alert arrived: when it was sent and when the phone got it. */
 function receipt(s, g) {
