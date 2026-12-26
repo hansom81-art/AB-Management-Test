@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no" data-version="20261226-04120967">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- connect-src 'none': this public trial cannot send anything anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>AB WORKSPACE</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/ab-1-48.png">
+<link rel="apple-touch-icon" href="icons/ab-1-192.png">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body class="tabbed">
+<header>
+  <div class="brand">
+    <img src="icons/ab-1-192.png" alt="" width="44" height="44">
+    <h1><a href="#home">AB WORKSPACE</a></h1>
+    <button id="install" type="button" hidden>설치</button>
+  </div>
+</header>
+<nav id="tabs" class="tabs" aria-label="메뉴"></nav>
+<main id="view" tabindex="-1"></main>
+<footer>
+  <p class="soft"><strong>공개 시험판</strong> · 모든 내용은 지어낸 예시입니다. 로그인과 팀 공유는 아직 없으며, 입력하거나 저장하는 기능도 없습니다.</p>
+  <button id="sample" type="button" hidden></button>
+</footer>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>

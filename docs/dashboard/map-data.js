@@ -68,10 +68,10 @@ export const MAP = {
       next: "실제 기록을 저장할 곳을 사용자가 승인하면 연결합니다.",
       seen: { at: "2026-12-26T01:09:37Z", text: "영상 보관함 시연판의 실제 주소를 확인함", url: "issues/148#issuecomment-8080945418" },
       source: "blob/main/docs/video-archive-app.md" },
-    { id: "ab", name: "AB 업무", x: 380, y: 522, state: "unknown", word: "연결 없음", issues: [123],
-      role: "AB WORKSPACE. NEXUS와 다른 독립된 업무 영역입니다.",
-      note: "앱의 위치를 확인하지 못했고 NEXUS와 연결하지 않았습니다. 병원 업무와 환자 자료는 이 화면에 연결하지 않습니다.",
-      source: "blob/main/docs/brand.md" },
+    { id: "ab", name: "AB 업무", x: 380, y: 522, state: "unknown", word: "연결 없음", issues: [123, 162],
+      role: "AB WORKSPACE. 경영지원팀을 위한 독립된 앱입니다.",
+      note: "지어낸 예시만 있는 공개 시험판입니다. NEXUS와 자료를 주고받지 않습니다. 병원 업무와 환자 자료는 이 화면에 연결하지 않습니다.",
+      source: "blob/main/docs/workspace.md" },
 
     // The roadmap. Taken from docs/nexus.md (stages 1 to 3, #60) and from the conclusions of the named issues.
     { id: "phone", name: "실사용", x: 148, y: 430, state: "building", word: "일부 확인", needs: ["nexus"], issues: [60],
