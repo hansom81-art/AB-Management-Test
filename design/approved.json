@@ -133,5 +133,20 @@
     "file": null,
     "value": null,
     "replaces": null
+  },
+  {
+    "id": "nexus/overview@1",
+    "project": "nexus",
+    "asset": "overview",
+    "version": 1,
+    "state": "approved",
+    "approved_on": "2026-12-26",
+    "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/181",
+    "describe": "NEXUS 전체 운영 지도 도식, UI. 둥근 사각형과 연결선, GPT 초록, Claude 주황, Gemini와 NEXUS 파랑, 나머지 중립색. 시안 이미지는 전달되지 않았고 이슈의 글이 기준. 구현 설명은 docs/nexus-design.md",
+    "source": "https://github.com/hansom81-art/AB-Management-Test/issues/181 본문",
+    "sha256": null,
+    "file": null,
+    "value": null,
+    "replaces": null
   }
 ]
