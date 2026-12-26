@@ -71,16 +71,16 @@ class GeminiRelay(unittest.TestCase):
         self.assertEqual(how(sound), {"type": "static", "content_layers": ["audio"]})
         self.assertEqual(how(clip), {"type": "static", "start_offset": "47s", "end_offset": "50s"})
         frames, heard = [{"modality": "video", "tokens": 9}], [{"modality": "audio", "tokens": 9}]
-        for req, seen, state in ((sound, frames, "unproven"), (sound, heard, "answered"),
+        for req, seen, state in ((sound, [], "unproven"), (sound, frames, "answered"), (sound, heard, "answered"),
                                  (clip, heard, "unproven"), (clip, frames, "answered")):
             with self.subTest(req["kind"], state=state):
                 self.assertEqual(relay.read(req, reply(input_tokens_by_modality=seen))["state"], state)
 
     def test_verify_is_blind_and_defaults_to_unconfirmed(self):
-        def run(at, text, **got):
+        def run(at, claim, **got):
             asked = []
-            result = self.relay.verify(VIDEO, at, text, "main", ask=lambda req, ref: asked.append(req) or got)
-            self.assertNotIn(text, asked[0]["question"])
+            result = self.relay.verify(VIDEO, at, claim, "main", ask=lambda req, ref: asked.append(req) or got)
+            self.assertNotIn(claim, asked[0]["question"])
             return result["check"], asked[0]["kind"]
 
         self.assertEqual(run("00:48", "원본 영상 보러가기!", state="answered", text="- '원본영상 보러가기'"),
@@ -88,7 +88,7 @@ class GeminiRelay(unittest.TestCase):
         self.assertEqual(run("1:00:00", "가나", state="answered", text="다른 글자"), ("미확인", "clip:3599-3602"))
         self.assertEqual(run("00:00", "가나", state="unproven", text="가나"), ("미확인", "clip:0-2"))
         self.assertEqual(run("00:59", "가나", state="failed", reason="HTTP 400"), ("미확인", "clip:58-61"))
-        for at, text in (("48", "가나"), ("00:61", "가나"), ("00:48", "!?")):
+        for at, text in (("48", "가나"), ("00:61", "가나"), ("00:48", "가!")):
             with self.subTest(at, text=text), self.assertRaises(self.relay.Refused):
                 self.relay.verify(VIDEO, at, text, "main", ask=None)
 

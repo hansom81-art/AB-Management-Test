@@ -101,7 +101,8 @@ def read(req, data):
              if a.get("type") == "url_citation"]
     used = {"video": seen.get("video", 0) > 0,
             "clip": seen.get("video", 0) > 0,
-            "sound": seen.get("audio", 0) > 0,
+            # Only the audio was sent, yet the API counts it as video (#137: 25 tokens a second).
+            "sound": seen.get("audio", 0) + seen.get("video", 0) > 0,
             # Gemini may open another page when the requested one fails; that is not this page.
             "page": any(r.get("status") == "success" and same_page(r.get("url"), req["url"]) for r in opened),
             "search": bool(searches)}[req["kind"].split(":")[0]]
@@ -197,8 +198,8 @@ def plain(text):
 
 def verify(url, at, text, ref, ask=ask):
     """Whether `text` is seen or heard around `at`, asked without naming it. Anything short of that is unconfirmed."""
-    if not re.fullmatch(r"(\d{1,2}:)?\d{1,2}:[0-5]\d", at) or not plain(text):
-        raise Refused("시각은 MM:SS, 문구는 글자가 있어야 함")
+    if not re.fullmatch(r"(\d{1,2}:)?\d{1,2}:[0-5]\d", at) or len(plain(text)) < 2:
+        raise Refused("시각은 MM:SS, 문구는 두 글자 이상이어야 함")
     second = 0
     for part in at.split(":"):
         second = second * 60 + int(part)
