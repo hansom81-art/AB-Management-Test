@@ -19,7 +19,7 @@ self.addEventListener("push", event => {
   const count = m.n > 1 || quiet ? `미확인 ${Number(m.n) || 0}건. ` : m.c > 1 ? `${Number(m.c)}번째 알림. ` : "";
   event.waitUntil(self.registration.showNotification(title, {
     body: (count + body).trim(), lang: "ko", tag: m.r ?? m.k ?? "new", renotify: !quiet, silent: quiet, requireInteraction: !quiet,
-    ...(quiet ? {} : { vibrate: [400, 150, 400, 150, 700] }), icon: "../icons/ab-1-192.png", timestamp: m.s,
+    ...(quiet ? {} : { vibrate: [400, 150, 400, 150, 700] }), icon: "../icons/ab-2-192.png", timestamp: m.s,
     data: { r: m.r, s: m.s, g: Date.now(), u: APP.test(m.u) ? m.u : null },
   }));
 });

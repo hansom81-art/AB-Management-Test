@@ -99,6 +99,9 @@ def apply(source, box, name, app=dashboard_version.APP, small=None):
     # Android's start screen shows the icon on this colour, so it must match the icon's own background.
     path.write_text(re.sub(r'("background_color": ")[^"]*', r"\g<1>#%02x%02x%02x" % art[2], text))
 
+    for inner in (p for p in app.glob("*/**/*") if p.suffix in (".html", ".js")):  # such as workspace/alert
+        inner.write_text(re.sub(r"icons/[\w-]+?-((?:maskable-)?(?:48|192|512)\.png)", rf"icons/{name}-\1", inner.read_text()))
+
     for old in (app / "icons").iterdir():
         if not old.name.startswith(f"{name}-"):
             old.unlink()

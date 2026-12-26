@@ -56,6 +56,16 @@ class BrandAssets(unittest.TestCase):
             before = after
         self.assertEqual(json.loads((self.app / "manifest.webmanifest").read_text())["background_color"], "#ffffff")
 
+    def test_pages_in_subfolders_follow_the_new_icon(self):
+        app = self.app.parent / "workspace"
+        shutil.copytree(ROOT / "docs/workspace", app)
+        brand_assets.apply(self.source, BOX, "test-1", app)
+        for file in ("alert/index.html", "alert/sw.js"):
+            used = set(re.findall(r"icons/([\w.-]+)", (app / file).read_text()))
+            self.assertTrue(used)
+            self.assertFalse([n for n in used if not (app / "icons" / n).is_file()], file)
+        self.assertEqual({v.split("-")[1] for v in dashboard_version.current(app)}, {dashboard_version.digest(app)})
+
     def test_keeps_shape_and_colour_and_fits_the_safe_circle(self):
         brand_assets.apply(self.source, BOX, "test-1", self.app)
         for name in ("test-1-512.png", "test-1-maskable-512.png"):
