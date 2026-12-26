@@ -25,10 +25,10 @@ function loadItems() {
 function saveItems(items) {
   const text = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(items))).getBytes());
   if (text.length > 220000) throw new Error("시트의 요청이 너무 많아 저장할 수 없습니다. 오래된 요청을 다른 탭으로 옮겨 주세요.");
-  const old = load("items"), copy = old?.copy === "a" ? "b" : "a", parts = text.match(/.{1,8000}/g);
+  const old = load("items"), copy = old && old.copy === "a" ? "b" : "a", parts = text.match(/.{1,8000}/g);
   props().setProperties(Object.fromEntries(parts.map((p, i) => [`items.${copy}.${i}`, p])));
   save("items", { copy, parts: parts.length });
-  for (let i = 0; i < (old?.parts ?? 0); i++) props().deleteProperty(`items.${old.copy}.${i}`);
+  for (let i = 0; i < (old ? old.parts : 0); i++) props().deleteProperty(`items.${old.copy}.${i}`);
 }
 
 function tabs(sheet) {
@@ -70,7 +70,7 @@ function push(message) {
         headers: { "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: message.k === "day" ? "normal" : "high",
           Topic: message.r ?? message.k, Authorization: `vapid t=${claim}.${web(sign(secret, sha(ascii(claim)), random))}, k=${web(publicKey(secret))}` },
       }).getResponseCode();
-    } catch { /* no answer: tried again at the next turn */ }
+    } catch (error) { /* no answer: tried again at the next turn */ }
     if (code >= 200 && code < 300) ok = true;
     else if (code === 404 || code === 410) dead.push(d.endpoint);
     else trouble = `알림 서버 응답 ${code || "없음"}`;
@@ -142,11 +142,12 @@ function check(config, policy, now, today, health) {
 }
 
 // ---- The page. Only the owner's Google account can open it or call what follows (appsscript.json: MYSELF). ----
+// What Google or the page calls by name is a function declaration: other forms are not documented to work there.
 
 function doGet(e) {
   const url = ScriptApp.getService().getUrl();
   if (/\/exec$/.test(url)) props().setProperty("app", url);
-  const { r, s, g, sub } = e?.parameter ?? {};
+  const { r, s, g, sub } = (e && e.parameter) ?? {};
   const start = JSON.stringify({ r, s, g, sub }).replace(/</g, "\\u003c");
   return HtmlService.createHtmlOutput(PAGE.replace("/*START*/null", () => start)).setTitle("업무 요청 · AB WORKSPACE")
     .addMetaTag("viewport", "width=device-width, initial-scale=1");
@@ -184,13 +185,15 @@ function change(id, edit) {
   });
 }
 /** Reading stops the reminders. It is not the same as finishing the work. */
-const see = id => change(id, x => { x.s ??= Date.now(); });
-const finish = (id, done) => change(id, x => { x.s ??= Date.now(); if (done) x.d = Date.now(); else delete x.d; });
+const read = x => { if (x.s == null) x.s = Date.now(); };
+function see(id) { return change(id, read); }
+function finish(id, done) { return change(id, x => { read(x); if (done) x.d = Date.now(); else delete x.d; }); }
 
 function inspect(link, gid, row) {
-  const sheet = String(link).match(/\/spreadsheets\/d\/([\w-]{20,})/)?.[1];
+  const part = pattern => (String(link).match(pattern) ?? [])[1];
+  const sheet = part(/\/spreadsheets\/d\/([\w-]{20,})/);
   if (!sheet) throw new Error("구글 시트의 주소를 붙여 넣어 주세요");
-  const list = tabs(sheet), wanted = gid ?? Number(String(link).match(/[#&?]gid=(\d+)/)?.[1] ?? NaN);
+  const list = tabs(sheet), wanted = gid ?? Number(part(/[#&?]gid=(\d+)/) ?? NaN);
   const tab = list.find(t => t.sheetId === wanted) ?? list[0], values = table(sheet, tab.title);
   const found = guess(row == null ? values : [values[row] ?? []]), at = row ?? found.row;
   return { sheet, gid: tab.sheetId, tabs: list.map(t => ({ gid: t.sheetId, name: t.title })), row: at,
@@ -203,7 +206,7 @@ function start({ sheet, gid, row, cols }) {
     const config = { sheet, gid, row, cols, known: tabs(sheet).map(t => t.sheetId) }, before = loadItems();
     let { items } = compare(null, readSheet(config, policy).rows, now, policy, newId);
     if (before && old && plan(old) === plan(config)) items = before; // only paused: what came meanwhile is still news
-    else if (before && old?.sheet === sheet) {
+    else if (before && old && old.sheet === sheet) {
       const unread = new Set(before.filter(waiting).map(x => x.m[TITLE]));
       for (const x of items) if (unread.has(x.m[TITLE])) { delete x.s; x.t = working(now, policy); }
     }
@@ -239,8 +242,12 @@ function register(text) {
     props().deleteProperty("pushTrouble");
   });
 }
-const forget = id => locked(() => save("devices", load("devices", []).filter(d => web(sha(ascii(d.endpoint)).slice(0, 6)) !== id)));
-const phoneLink = () => `${SITE}#key=${web(publicKey(vapid()))}&app=${encodeURIComponent(props().getProperty("app") ?? "")}`;
+function forget(id) {
+  locked(() => save("devices", load("devices", []).filter(d => web(sha(ascii(d.endpoint)).slice(0, 6)) !== id)));
+}
+function phoneLink() {
+  return `${SITE}#key=${web(publicKey(vapid()))}&app=${encodeURIComponent(props().getProperty("app") ?? "")}`;
+}
 function test() {
   if (!push({ k: "test" })) throw new Error("보낼 수 있는 휴대폰이 없습니다. 먼저 이 휴대폰을 등록해 주세요.");
 }
