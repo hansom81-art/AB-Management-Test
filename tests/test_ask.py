@@ -101,6 +101,19 @@ class AskTest(unittest.TestCase):
         self.assertIn("후속: #7", self.gh.comments[-1]["body"])
         self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked"] * 3))
 
+    def test_a_late_answer_replaces_a_request_to_the_user(self):  # regression: #169, the user was still asked
+        self.claim()
+        q = self.put(fallback="합성 자료로 확인")
+        self.block(q)
+        self.shift(q, "due_at", 60)
+        self.assertEqual(len(ask.settle(self.gh)), 1)  # restarts once with the fallback
+        self.claim("s2")
+        ar.finish(self.led, "s2", "blocked", reason="x", needs="권한", action="허용한다")
+        self.late(f"답변: {q['id']}\n저장했습니다")
+        self.assertEqual(ask.settle(self.gh), [f"#7: {q['id']} 전달을 위해 작업 재개 요청"])
+        self.assertEqual(ask.settle(self.gh), [])
+        self.assertEqual(self.claim("s3")["late"], [q["id"]])
+
     def done(self, run="s1"):
         note = self.gh.call("issues/7/comments", "POST", {"body": "결과"})
         ar.finish(self.led, run, "succeeded", comment=note["id"])

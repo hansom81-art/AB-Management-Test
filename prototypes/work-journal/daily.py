@@ -132,6 +132,9 @@ def read_entry(e, data):
         value = e[key]
         if key in DATES:
             value = read_date(value, day, key, notes)
+            if value and value["date"] and squeeze(value["said"]) not in squeeze(e["said"]):
+                value["date"] = None
+                notes.append(f"{LABEL[key]} 미확정: 인용한 말에 없는 날짜")
         elif value is not None:
             need(isinstance(value, str) and value.strip(), f"{LABEL[key]} 형식")
             value = value.strip()
