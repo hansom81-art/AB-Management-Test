@@ -9,7 +9,7 @@ const { chromium } = require("playwright");
 
 const APP = path.join(__dirname, "../docs/dashboard");
 const VERSION = /\d{8}-[0-9a-f]{8}/g;
-const LIGHT = "rgb(245, 245, 247)", DARK = "rgb(13, 17, 23)";
+const LIGHT = "rgb(245, 245, 247)", DARK = "rgb(0, 0, 0)";
 const NEXT = "20991231-ffffffff";
 const TABS = ["active", "done", "decide", "verify", "trouble", "past"];
 const { SHOTS: shots, OLD: old } = process.env;
@@ -137,7 +137,7 @@ async function main() {
       assert.equal(await back(), DARK);
       await page.reload();
       assert.equal(await back(), DARK);
-      assert.equal(await page.getAttribute('meta[name="theme-color"]', "content"), "#0d1117");
+      assert.equal(await page.getAttribute('meta[name="theme-color"]', "content"), "#000000");
       await page.waitForSelector("#theme-dark[aria-pressed=true]", { state: "attached" });
       if (shots) await page.screenshot({ path: `${shots}/dark.png` });
       await page.click("#open-settings");

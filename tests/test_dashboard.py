@@ -46,7 +46,7 @@ class Dashboard(unittest.TestCase):
         # Light is the default (#116); dark is what the user may pick, never what the phone picks.
         themes = [dict(re.findall(r"--(\w+): (#[0-9a-f]{3,6})", block)) for block in
                   (css.split(":root {")[1].split("}")[0], css.split(':root[data-theme="dark"] {')[1].split("}")[0])]
-        self.assertEqual([t["bg"] for t in themes], ["#f5f5f7", "#0d1117"])
+        self.assertEqual([t["bg"] for t in themes], ["#f5f5f7", "#000000"])
         self.assertEqual(themes[0].keys(), themes[1].keys())
 
         def light(value):
