@@ -17,16 +17,17 @@
 Python 3.11 이상이면 추가 설치가 필요 없다.
 
 ```
-python3 prototypes/video-knowledge-archive/serve.py
+python3 prototypes/video-knowledge-archive/serve.py --provider mock
 ```
 
-같은 컴퓨터에서 `http://localhost:8068/`을 열고 `등록`에서 "예시 1"을 누른다. 기록은 사용자 폴더의 `.video-knowledge-archive/archive.db`에 저장된다. Git 저장소 안에는 저장할 수 없다. 로그인이 없으므로 같은 컴퓨터를 쓰는 사람은 열 수 있고, 파일은 암호화되지 않는다.
+같은 컴퓨터에서 `http://localhost:8068/`을 열고 `등록`에서 "예시 1"을 누른다. `--provider mock`을 빼면 분석 없이 [보관과 재생만](video-archive-app.md#1단계-등록보관열람-148) 한다. 기록은 사용자 폴더의 `.video-knowledge-archive/archive.db`에 저장된다. Git 저장소 안에는 저장할 수 없다. 로그인이 없으므로 같은 컴퓨터를 쓰는 사람은 열 수 있고, 파일은 암호화되지 않는다.
 
 | 파일 | 역할 |
 |---|---|
 | `archive.py` | 형식 검사, 중복 방지, 저장, 검수, 검색 |
 | `analyze.py` | 분석 요청. 합성 예시(`Mock`)와 `Gemini` |
 | `gemini_relay.py` | 정해진 공개 시험 영상만 분석하는 공개 중계 |
+| `sections.json` | 제목으로 분류를 정하는 낱말 |
 | `schema.json`, `prompt.md` | 분석 형식과 Gemini 지시문 |
 | `serve.py`, `web/` | 이 컴퓨터 전용 서버와 화면 |
 
@@ -34,7 +35,7 @@ python3 prototypes/video-knowledge-archive/serve.py
 
 | 화면 표시 | 뜻 |
 |---|---|
-| 분석 전 | 주소만 있음 |
+| 분석 안 함 | 주소만 있음 |
 | 검수 대기 | 분석은 있으나 아무도 확인하지 않음 |
 | 사용자 승인 | 사용자가 화면에서 직접 승인 |
 | 승인됨 (작성자·원본 확인 안 됨) | 파일로 받은 승인. 누가 썼는지, 원본을 봤는지 증명되지 않음 |

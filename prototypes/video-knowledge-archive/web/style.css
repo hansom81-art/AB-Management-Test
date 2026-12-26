@@ -12,16 +12,37 @@ li + li { margin-top: 4px; }
 .row:has(> .badge) { gap: 2px 6px; }
 .add, .fields, .find { display: grid; gap: 12px; }
 .add, .items { margin-top: 4px; }
-.items { display: grid; gap: 12px; }
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: var(--s2); }
 details > div { display: grid; gap: 12px; padding: 0 18px 18px; }
+.video { grid-template-rows: auto 1fr; gap: 0; padding: 0; overflow: hidden; }
+.video .about { display: grid; gap: 4px; align-content: start; padding: 12px 14px 14px; }
+.video strong { font-size: 1rem; }
+.picture { position: relative; display: grid; aspect-ratio: 16 / 9; overflow: hidden; background: var(--line); }
+.picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover { place-self: center; padding: 8px; color: var(--soft); font-size: 1.25rem; font-weight: 700; text-align: center; }
+.one, .two { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.two { -webkit-line-clamp: 2; }
+.shelf-head { display: flex; gap: var(--s1); align-items: center; justify-content: space-between; min-height: 44px; }
+.more { flex: none; border-color: transparent; padding: 8px 0 8px 12px; color: var(--go); }
+/* The next card shows at the edge, so it is clear that the row goes on. The padding keeps shadows and focus outlines whole. */
+.shelf {
+  display: grid; grid-auto-flow: column; grid-auto-columns: min(74%, 280px); gap: 12px; margin: -6px calc(-1 * var(--s2)); padding: 6px var(--s2) 8px;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding: var(--s2);
+}
+.shelf > * { scroll-snap-align: start; }
+.player { position: relative; width: 100%; max-width: 760px; overflow: hidden; border-radius: var(--round); }
+.player .main { position: absolute; inset: 0; margin: auto; width: max-content; height: 52px; padding: 0 24px; font-size: 1.0625rem; }
+.player iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: var(--text); }
+.player.tall:has(iframe) { max-width: 360px; }
+.player.tall iframe { aspect-ratio: 9 / 16; }
 .panel details { box-shadow: none; border: 1px solid var(--line); }
-.clip { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .moments { padding: 0; list-style: none; }
 .moments li { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); align-items: center; }
 .jump { display: inline-flex; align-items: center; min-height: 44px; font-variant-numeric: tabular-nums; }
 .pane, .split { display: grid; gap: var(--s2); align-content: start; }
 .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fields > :first-child { grid-column: 1 / -1; }
+.few { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fields select { padding-inline: 8px; }
 .find { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1); align-items: end; }
 .liking { max-width: 14rem; }
@@ -30,9 +51,11 @@ details > div { display: grid; gap: 12px; padding: 0 18px 18px; }
   .fields { grid-template-columns: 2fr 1fr 1fr 1fr; }
   .fields > :first-child { grid-column: auto; }
   .add { grid-template-columns: 1fr 9rem auto; align-items: end; }
-  .items { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+  .few { grid-template-columns: 2fr 1fr 1fr; }
 }
 @media (min-width: 900px) {
+  .shelf { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); margin-inline: 0; padding-inline: 0; overflow: visible; }
+  .shelf > :nth-child(n + 5) { display: none; } /* the rest is behind "전체 보기" */
   .tabs { max-width: 1160px; margin: 0 auto; padding-inline: var(--s2); }
   .split { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s3); }
 }

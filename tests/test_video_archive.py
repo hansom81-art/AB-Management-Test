@@ -516,6 +516,73 @@ class ArchiveServer(Case):
         self.assertIn("frame-ancestors 'none'", page.getheader("Content-Security-Policy"))
 
 
+class Keeping(ArchiveServer):
+    """Registering, naming and sorting without any analysis (#148)."""
+
+    def setUp(self):
+        super().setUp()
+        self.answers, self.asked = {}, []
+        outer = self
+
+        class YouTube(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                outer.asked.append(self.path)
+                self.send_response(200 if outer.answers else 404)
+                self.end_headers()
+                self.wfile.write(json.dumps(outer.answers).encode())
+        site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), YouTube)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        no_proxy = mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
+        no_proxy.start()
+        self.addCleanup(no_proxy.stop)
+        self.server.provider = analyze.Keep(f"http://127.0.0.1:{site.server_port}/oembed")
+
+    def add(self, url, **more):
+        return self.call("GET", "/api/videos/" + self.call("POST", "/api/videos", {"url": url, **more})[1]["id"])[1]
+
+    test_one_link_is_enough = test_unknown_video_waits_instead_of_getting_made_up_content = None
+
+    def test_title_channel_and_shape_come_from_youtube(self):
+        self.answers = {"title": " 쉬운\n영어 회화 ", "author_name": "채널", "width": 113, "height": 200, "html": "<iframe>"}
+        view = self.add("https://youtu.be/AAAAAAAAAAA")
+        self.assertEqual([view[k] for k in ("title", "named", "channel", "category", "tall", "state", "job")],
+                         ["쉬운 영어 회화", True, "채널", "영어·언어", True, "waiting", "idle"])
+        self.assertEqual(len(self.asked), 1)
+        self.call("POST", "/api/videos", {"url": "https://youtu.be/AAAAAAAAAAA"})
+        self.add("https://example.com/video")
+        self.assertEqual(len(self.asked), 1)  # Neither a known video nor another site's link is asked about.
+        backup = self.store.export()
+        self.store.delete(view["id"])
+        self.store.load(backup)
+        self.assertEqual({**self.store.get(view["id"]), "added": 0}, {**{k: v for k, v in view.items() if k not in ("categories", "provider")}, "added": 0})
+
+    def test_kept_without_an_answer_or_with_a_strange_one(self):
+        view = self.add("https://youtube.com/shorts/AAAAAAAAAAA")
+        self.assertEqual((view["named"], view["category"], view["tall"], view["error"]), (False, "미분류", True, None))
+        for n, strange in enumerate(([1], {"title": 5, "height": "x"}, {"title": "", "author_name": None})):
+            self.answers = strange
+            self.assertFalse(self.add(f"https://youtu.be/BBBBBBBBBB{n}")["named"], strange)
+
+    def test_owner_decides_title_and_section(self):
+        view = self.add("https://youtu.be/AAAAAAAAAAA", title="성경 읽기")
+        self.assertEqual(view["category"], "신앙·성경")
+        for given, shown in (("새벽 묵상", "새벽 묵상"), (None, "신앙·성경"), ("기술", "업무·IT")):
+            self.store.edit(view["id"], {"category": given})
+            self.assertEqual(self.store.get(view["id"])["category"], shown)
+        self.assertEqual([v["id"] for v in self.store.find(category="업무·IT")["videos"]], [view["id"]])
+        self.assertEqual(self.store.find()["categories"], ["업무·IT"])
+        self.fails("schema", self.store.edit, view["id"], {"category": ""})
+
+    def test_latin_words_stand_alone(self):
+        self.assertIsNone(archive.section("Daily rain, bits and kit"))
+        self.assertEqual(archive.section("AI로 정리"), "AI·자동화")
+
+
 class Knowledge(Case):
     """Fields the owner controls, retries and what a reviewer explains (#108)."""
 

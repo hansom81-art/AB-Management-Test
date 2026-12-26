@@ -9,6 +9,8 @@ import json
 import os
 import pathlib
 import time
+import urllib.parse
+import urllib.request
 
 import archive
 
@@ -50,6 +52,31 @@ class Mock:
             if part["start"] == start:
                 return part["content"]
         raise archive.Bad("rate_limit")
+
+
+class Keep:
+    """Keeps videos without analysing them. Asks YouTube, which the link leads to anyway, for the title and channel."""
+    name, model, synthetic = "keep", "", False
+
+    def __init__(self, address="https://www.youtube.com/oembed"):
+        self.address = address
+
+    def ready(self, url):
+        raise archive.Bad("not_analysing")
+
+    def about(self, url):
+        """Empty when YouTube does not answer: the video is kept all the same and the owner can name it."""
+        if not url.startswith("https://www.youtube.com/"):
+            return {}
+        try:
+            asked = f"{self.address}?{urllib.parse.urlencode({'url': url, 'format': 'json'})}"
+            with urllib.request.urlopen(asked, timeout=6) as reply:
+                got = json.loads(reply.read(100_000))
+            text = {ours: " ".join(got[theirs].split())[:200] or None
+                    for ours, theirs in (("title", "title"), ("channel", "author_name")) if type(got.get(theirs)) is str}
+            return {**text, "tall": type(got.get("height")) is type(got.get("width")) is int and got["height"] > got["width"]}
+        except (OSError, ValueError, AttributeError):
+            return {}
 
 
 class Gemini:

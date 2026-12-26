@@ -11,8 +11,8 @@ const shots = process.env.SHOTS;
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "video-archive-"));
 let server;
 
-async function serve() {
-  server = spawn("python3", ["prototypes/video-knowledge-archive/serve.py", "--port", "0", "--store", path.join(folder, "archive.db")]);
+async function serve(...more) {
+  server = spawn("python3", ["prototypes/video-knowledge-archive/serve.py", "--port", "0", "--store", path.join(folder, "archive.db"), ...(more.length ? more : ["--provider", "mock"])]);
   return new Promise((done, fail) => {
     server.stdout.once("data", d => done(String(d).trim()));
     server.once("exit", () => fail(new Error("server did not start")));
@@ -112,7 +112,7 @@ async function main() {
   await page.selectOption(".liking select", "0");
   await page.waitForSelector("#notice:has-text('관심도')");
   await tab("홈");
-  await page.waitForSelector("text=최근 등록");
+  await page.waitForSelector("text=최근 추가");
   assert.equal(await page.locator("text=내 관심 주제").count(), 0);
   await page.fill("input[type=search]", "산책");
   await page.click(".find button");
@@ -230,7 +230,7 @@ async function main() {
   for (const [name, width, height, colorScheme] of [["phone", 344, 882, "light"], ["unfolded", 690, 829, "light"], ["pc", 1280, 900, "light"], ["cover", 280, 653, "light"], ["dark", 344, 882, "dark"]]) {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme });
-    for (const [hash, wait] of [["", ".find ~ .pane .item"], ["library", "#items .item"], ["add", "input[type=url]"]]) {
+    for (const [hash, wait] of [["", ".shelf .item"], ["library", "#items .item"], ["add", "input[type=url]"]]) {
       await page.goto(`${url}#${hash}`);
       await page.waitForSelector(wait);
       await fits(page, `${name}-${hash || "home"}`);
@@ -240,6 +240,31 @@ async function main() {
     for (const s of await page.locator("summary").all()) await s.click();
     await fits(page, `${name}-video`);
   }
+  assert.deepEqual(problems, []);
+
+  // Without analysis, which is how the program starts by itself: keep, sort, find and play. YouTube is a stand-in here.
+  server.kill();
+  await new Promise(done => server.once("exit", done));
+  fs.rmSync(path.join(folder, "archive.db"));
+  url = await serve("--provider", "keep");
+  await context.route("https://i.ytimg.com/**", r => r.fulfill({ path: "docs/archive/icons/icon-512.png" }));
+  await context.route("https://www.youtube-nocookie.com/**", r => r.fulfill({ contentType: "text/html", body: "<p>player</p>" }));
+  await page.setViewportSize({ width: 344, height: 882 });
+  await page.goto(`${url}#add`);
+  await page.fill("input[type=url]", "https://youtube.com/shorts/BBBBBBBBBBB");
+  await page.fill("label:has-text('제목') input", "성경 통독 <b>1일차</b>");
+  await page.click("text=보관하기");
+  await page.waitForSelector("h2:has-text('성경 통독 <b>1일차</b>')");
+  assert.match(await page.textContent("#view"), /신앙·성경/);
+  assert.equal(await page.locator("button", { hasText: /분석|검수/ }).count(), 0);
+  await page.click("text=▶ 재생");
+  await page.frameLocator(".player.tall iframe").locator("text=player").waitFor();
+  await page.click("text=고치기");
+  await page.fill("[list=sections]", "아침 말씀");
+  await page.click("text=저장 >> nth=-1");
+  await page.waitForSelector(".badge:has-text('아침 말씀')");
+  await tab("홈");
+  await page.waitForSelector(".shelf-head:has-text('아침 말씀')");
   assert.deepEqual(problems, []);
   await browser.close();
 }

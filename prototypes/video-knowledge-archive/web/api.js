@@ -1,5 +1,5 @@
 // Talks to the private server. The public demo swaps this one file (docs/archive/api.js).
-export const readOnly = false;
+export const trial = false;
 
 /** The server's answer. Fails with the server's short code, or "offline" when it cannot be reached. */
 export async function ask(path, method = "GET", body) {

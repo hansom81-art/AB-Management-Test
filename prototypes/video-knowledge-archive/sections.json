@@ -1,0 +1,13 @@
+{
+ "about": "Sections of the library. A video gets one from its title and tags; the owner may type any other name. The public demo uses the same file.",
+ "none": "미분류",
+ "renamed": {"기술": "업무·IT", "교양": "인문·철학", "건강": "건강·운동"},
+ "words": {
+  "AI·자동화": ["ai", "gpt", "chatgpt", "챗gpt", "claude", "gemini", "llm", "인공지능", "클로드", "제미나이", "자동화", "에이전트", "프롬프트"],
+  "업무·IT": ["it", "excel", "python", "notion", "github", "엑셀", "파이썬", "노션", "코딩", "프로그래밍", "소프트웨어", "업무", "보고서", "회의"],
+  "영어·언어": ["english", "toeic", "영어", "토익", "회화", "문법", "발음", "일본어", "중국어"],
+  "인문·철학": ["인문", "철학", "역사", "고전", "문학", "심리학", "미술"],
+  "신앙·성경": ["bible", "성경", "신앙", "기도", "예배", "설교", "찬양", "묵상", "복음"],
+  "건강·운동": ["건강", "운동", "산책", "수면", "스트레칭", "요가", "근력", "식단"]
+ }
+}

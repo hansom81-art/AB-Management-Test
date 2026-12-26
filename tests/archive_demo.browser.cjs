@@ -10,6 +10,8 @@ const DOCS = path.join(__dirname, "..", "docs");
 const BASE = "/AB-Management-Test/";
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
   ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+const PICTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#33475b"/>
+  <text x="240" y="190" fill="#fff" font-family="sans-serif" font-size="30" text-anchor="middle">YouTube 대표 이미지 자리</text></svg>`;
 const shots = process.env.SHOTS;
 
 const server = http.createServer((request, reply) => {
@@ -26,7 +28,9 @@ async function main() {
   const root = `http://localhost:${server.address().port}${BASE}`, url = `${root}archive/`;
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR", deviceScaleFactor: shots ? 2 : 1 });
-  await context.route("https://**", route => route.abort());
+  // YouTube is a stand-in. Nothing else outside this site may be asked for anything.
+  await context.route(/^https:/, route => route.request().url().startsWith("https://i.ytimg.com/vi/") ? route.fulfill({ contentType: "image/svg+xml", body: PICTURE })
+    : route.request().url().startsWith("https://www.youtube-nocookie.com/embed/") ? route.fulfill({ contentType: "text/html", body: "<p>player</p>" }) : route.abort());
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   const problems = [], asked = [];
@@ -44,9 +48,12 @@ async function main() {
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       assert.ok(wide <= 0, `${name} ${hash}: ${wide}px too wide`);
       assert.match(await page.textContent("#fake"), /공개 시연판/);
-      // Nothing offers to change, add or review records.
-      assert.equal(await page.locator("button:visible", { hasText: /삭제|저장|분석|검수|등록|반려|내보내기|넣기/ }).count(), 0);
-      assert.equal(await page.locator("textarea, input[type=url], input[type=file]").count(), 0);
+      // Nothing offers to analyse, review, or move records in or out.
+      assert.equal(await page.locator("button:visible", { hasText: /분석|검수|반려|내보내기|넣기/ }).count(), 0);
+      assert.equal(await page.locator("input[type=file]").count(), 0);
+      const small = await page.$$eval("button, input, select, textarea, summary, .jump, nav a", all => all
+        .filter(b => b.offsetParent && b.getBoundingClientRect().height < 43.5).map(b => b.textContent || b.outerHTML));
+      assert.deepEqual(small, [], `${name} ${hash}`);
       if (shots) await page.screenshot({ path: `${shots}/demo-${name}-${hash || "home"}.png` });
     }
   }
@@ -76,10 +83,39 @@ async function main() {
   assert.match(text, /음성을 분석하지 않은 결과/);
   await page.goto(`${url}#library`);
   await page.fill("input[type=search]", "seo");
-  await page.waitForSelector("#count:has-text('4개 중 1개')");
+  await page.waitForSelector("#count:has-text('14개 중 1개')");
+
+  // Keeping a video, sorting it and playing it, in this page's memory only.
+  await page.setViewportSize({ width: 344, height: 882 });
   await page.goto(`${url}?text=https://youtu.be/AAAAAAAAAAA`);
-  await page.waitForSelector(".item");
-  assert.equal(page.url(), url);
+  await page.waitForSelector("h2:has-text('영상 등록')");
+  assert.equal(page.url(), `${url}#add`);
+  assert.equal(await page.inputValue("input[type=url]"), "https://youtu.be/AAAAAAAAAAA");
+  await page.fill("label:has-text('제목') input", "파이썬으로 만드는 가계부");
+  await page.click("text=보관하기");
+  await page.waitForSelector("h2:has-text('파이썬으로')");
+  assert.match(await page.textContent("#view"), /업무·IT/);
+  await page.click("text=▶ 재생");
+  await page.frameLocator(".player iframe").locator("text=player").waitFor();
+  assert.equal(await page.getAttribute("a:has-text('YouTube에서 열기')", "href"), "https://www.youtube.com/watch?v=AAAAAAAAAAA");
+  await page.click("text=고치기");
+  await page.fill("[list=sections]", "나만의 분류");
+  await page.click("text=저장 >> nth=-1");
+  await page.waitForSelector(".badge:has-text('나만의 분류')");
+  await page.click("#tabs >> text=홈");
+  await page.click(".shelf-head:has-text('나만의 분류') button");
+  await page.waitForSelector("#count:has-text('15개 중 1개')");
+  const kept = await page.evaluate(async () => [{ ...localStorage }, { ...sessionStorage }, await indexedDB.databases()]);
+  assert.deepEqual(kept, [{}, {}, []]);
+  await page.goto(url);
+  await page.reload();
+  await page.waitForSelector(".shelf");
+  assert.equal(await page.locator("text=나만의 분류").count(), 0);
+  // A row goes on to the side on a phone without moving the page, and is one line of a grid on a wide screen.
+  const row = page.locator(".shelf").first();
+  assert.ok(await row.evaluate(r => r.scrollWidth > r.clientWidth));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  assert.equal(await row.locator(".item:visible").count(), 4);
 
   // Installable, and apart from NEXUS and LOGOS on the same site.
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -89,7 +125,7 @@ async function main() {
   assert.deepEqual([manifest.id, manifest.startUrl, manifest.scope], [url, url, url]);
   const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
   assert.deepEqual(installabilityErrors.filter(e => e.errorId !== "in-incognito"), []);
-  assert.deepEqual(asked.filter(r => !r.startsWith(`GET ${url}`)), []);
+  assert.deepEqual(asked.filter(r => !r.startsWith(`GET ${url}`) && !/^GET https:\/\/(i\.ytimg\.com\/vi|www\.youtube-nocookie\.com\/embed)\/(WP6g1zump_o|AAAAAAAAAAA)[/?]/.test(r)), []);
   assert.deepEqual(problems, []);
   assert.equal(await page.evaluate(() => fetch("./").then(() => "sent", () => "blocked")), "blocked");
   const other = await context.newPage();
@@ -100,9 +136,13 @@ async function main() {
   const names = (await page.evaluate(() => caches.keys())).sort();
   assert.deepEqual(names.map(n => n.replace(/\d{8}-[0-9a-f]{8}$/, "")), ["ab-dashboard-", "logos-demo-", "video-archive-demo-"]);
 
+  // Without YouTube the picture gives way to the section's name.
+  await context.unroute(/^https:/);
+  await context.route(/^https:/, route => route.abort());
   await context.setOffline(true);
   await page.reload();
   await page.waitForSelector(".item");
+  await page.waitForFunction(() => !document.querySelector(".picture img"));
   await browser.close();
 }
 
