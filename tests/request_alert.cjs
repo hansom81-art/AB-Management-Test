@@ -348,6 +348,21 @@ test("registering again is not reported as expired because the old address is de
   assert.equal(w.run("view").trouble, null);
 });
 
+test("the wrong words an earlier code left behind are gone once the code is replaced (#195)", () => {
+  const w = phone(), left = JSON.stringify({ at: w.now, text: "휴대폰 등록이 만료되었습니다. 다시 등록해 주세요." });
+  w.props.pushTrouble = left;
+  assert.equal(w.run("view").trouble, null);
+  assert.ok(step(w, "이 휴대폰 등록").ok);
+  assert.equal(w.props.pushTrouble, left, "looking changes nothing");
+  w.run("forget", w.run("view").devices[0].id); // with no registration left the words are true
+  assert.match(w.run("view").trouble.text, /만료/);
+});
+
+test("the running code tells its version", () => {
+  const w = phone(), { version, level } = w.run("view");
+  assert.deepEqual({ version, level }, JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "../docs/workspace/alert/version.json"), "utf8")));
+});
+
 test("the address the phone gave up is replaced without being tried", () => {
   const w = phone();
   w.run("register", w.device("two", { was: "https://fcm.googleapis.com/fcm/send/one" }));

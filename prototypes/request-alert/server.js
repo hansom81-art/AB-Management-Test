@@ -1,5 +1,7 @@
 // Google Apps Script: reads the sheet, keeps the state, sends the alerts. Runs in the owner's account only.
 const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/";
+/** Raised by hand, only when a change is worth asking the owner to paste the code again. VERSION is added by build.py. */
+const LEVEL = 2;
 const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.notify\.windows\.com)\//;
 const props = () => PropertiesService.getScriptProperties();
 const load = (name, other) => JSON.parse(props().getProperty(name) ?? "null") ?? other;
@@ -59,6 +61,14 @@ function vapid() {
 const idOf = endpoint => web(sha(ascii(endpoint)).slice(0, 6));
 const gone = code => code === 404 || code === 410; // RFC 8030: this address will never work again
 const serverOf = endpoint => (/googleapis/.test(endpoint) ? "Google" : /mozilla/.test(endpoint) ? "Mozilla" : /apple/.test(endpoint) ? "Apple" : "Microsoft") + " 알림 서버";
+/**
+ * The last trouble with sending. Before #186 the script wrote these words when it dropped a dead address, even if the phone in use was fine.
+ * They stay in the store after the code is replaced. A registration that is still listed was not the dead one.
+ */
+function troubleNow() {
+  const last = load("pushTrouble");
+  return last && last.text === "휴대폰 등록이 만료되었습니다. 다시 등록해 주세요." && load("devices", []).length ? null : last;
+}
 /** What an answer means and what to do. Holds the kind of server and the code only. */
 function meaning(d, code, fresh) {
   const from = serverOf(d.endpoint);
@@ -192,7 +202,7 @@ function view() {
   const config = load("config"), policy = policyNow(), health = load("health", {});
   const out = { fields: FIELDS.map(({ id, name }) => ({ id, name })), policy, health, set: !!config, app: props().getProperty("app"),
     devices: load("devices", []).map(d => ({ id: idOf(d.endpoint), at: d.at,
-      sent: !d.last ? "" : d.last.code >= 200 && d.last.code < 300 ? `${serverOf(d.endpoint)}가 받음` : `${serverOf(d.endpoint)} 응답 ${d.last.code || "없음"}` })), trouble: load("pushTrouble"),
+      sent: !d.last ? "" : d.last.code >= 200 && d.last.code < 300 ? `${serverOf(d.endpoint)}가 받음` : `${serverOf(d.endpoint)} 응답 ${d.last.code || "없음"}` })), trouble: troubleNow(), version: VERSION, level: LEVEL,
     receipts: load("receipts", []), on: ScriptApp.getProjectTriggers().length > 0, now: Date.now(), site: SITE, list: [] };
   if (!config) return out;
   try {
@@ -235,7 +245,7 @@ function setupCheck() {
     try { ok = !!work(); } catch (error) { why = explain(error); }
     out.push({ name, ok, fix: ok ? "" : why || fix, bad: !!why });
   };
-  const config = load("config"), devices = load("devices", []), trouble = load("pushTrouble");
+  const config = load("config"), devices = load("devices", []), trouble = troubleNow();
   step("설정 파일", "설치 화면의 ‘설정 복사’를 다시 붙여 넣고 새 버전으로 배포하세요.", () => { if (typeof Sheets === "undefined") throw new Error("Sheets is not defined"); return true; });
   step("알림 암호 계산", "설치 화면의 코드를 다시 복사해 주세요.", () => publicKey(scalar(random(32))).length === 65);
   step("웹 앱 배포", "배포 → 새 배포 → 웹 앱으로 배포한 주소에서 이 화면을 여세요.", () => /\/exec$/.test(props().getProperty("app") ?? ""));

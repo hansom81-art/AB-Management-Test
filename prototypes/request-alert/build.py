@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import pathlib
+import re
 
 HERE = pathlib.Path(__file__).parent
 ROOT = HERE.parents[1]
@@ -24,11 +25,19 @@ def code():
         page = page.replace(name, text)
     parts = [(HERE / name).read_text() for name in ("rules.js", "push.js", "server.js")]
     text = "\n".join([*parts, f"const TROUBLE = {json.dumps(trouble(), ensure_ascii=False)};", f"const PAGE = {json.dumps(page, ensure_ascii=False)};\n"])
-    # The first line tells an old copy in the editor from the current one.
-    return f"// AB WORKSPACE 업무 요청 알림 · 코드 버전 {hashlib.sha256(text.encode()).hexdigest()[:8]}\n{text}"
+    version = hashlib.sha256(text.encode()).hexdigest()[:8]
+    # The first line tells an old copy in the editor from the current one, and VERSION tells which copy is really running.
+    return f'// AB WORKSPACE 업무 요청 알림 · 코드 버전 {version}\nconst VERSION = "{version}";\n{text}'
+
+
+def latest():
+    """What the running script compares itself with."""
+    text = code()
+    return json.dumps({"version": re.search(r'^const VERSION = "(\w+)";$', text, re.M)[1], "level": int(re.search(r"^const LEVEL = (\d+);$", text, re.M)[1])}) + "\n"
 
 
 TARGET = ROOT / "docs" / "workspace" / "alert" / "code.js"
+LATEST = TARGET.with_name("version.json")
 
 
 def module():
@@ -40,4 +49,5 @@ def module():
 
 if __name__ == "__main__":
     TARGET.write_text(module())
+    LATEST.write_text(latest())
     print(TARGET.relative_to(ROOT))
