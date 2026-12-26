@@ -103,7 +103,7 @@ async function works(browser, url) {
   await go("work/cases");
   assert.equal(await page.inputValue("[data-key=who]"), "p2");
   await page.selectOption("[data-key=who]", "");
-  assert.match(await page.textContent("#total"), /안건 7건 \(자체 업무 5 · 협조 요청 2\)/);
+  assert.match(await page.textContent("#total"), /안건 10건 \(자체 업무 8 · 협조 요청 2\)/);
   await page.selectOption("[data-key=origin]", "request");
   assert.equal(await page.locator(".list .row").count(), 2);
   await page.selectOption("[data-key=origin]", "");
@@ -124,10 +124,10 @@ async function works(browser, url) {
   await page.click("#receive");
   assert.match(await page.textContent("#said"), /새 안건 0, 기존 안건에 추가 0, 고침 0, 중복 제외 4/);
   await go("work/cases");
-  assert.match(await page.textContent("#total"), /안건 8건/);
+  assert.match(await page.textContent("#total"), /안건 11건/);
   await page.reload();
   await page.waitForSelector("#total");
-  assert.match(await page.textContent("#total"), /안건 7건/); // nothing was kept
+  assert.match(await page.textContent("#total"), /안건 10건/); // nothing was kept
   await page.click("#sample");
   assert.match(await page.textContent("main"), /해당하는 안건이 없습니다/);
   assert.equal(await page.locator("#receive").isHidden(), true);
@@ -193,6 +193,14 @@ async function main() {
   await fits(page, "empty");
   await page.click("#sample");
   assert.equal(await page.locator("details").count(), 1);
+
+  // Records from the work journal: what comes next, and what a person still has to check.
+  await page.goto(`${url}#work/cases`);
+  await page.click(".plans summary");
+  assert.match(await page.textContent(".plans"), /급수펌프 점검3월 9일.*확인 필요.*날짜 미정/);
+  await page.click(".list .row:has-text('급수펌프')");
+  await page.waitForFunction(() => document.querySelector("h2.title").textContent === "급수펌프 점검");
+  assert.match(await page.textContent("main"), /확인할 것: 예정일 상충.*출처: 업무일지 3월 4일/);
   await page.evaluate(() => navigator.serviceWorker.ready);
 
   // Installable, and an app of its own.

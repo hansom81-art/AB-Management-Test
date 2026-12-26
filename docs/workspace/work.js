@@ -1,5 +1,5 @@
 // The work area: calendar, cases and requests are three readings of the same cases.
-import { KINDS, MARKS, ORIGINS, SOURCES, STAGES, clock, count, date, day, days, pick, shift, weeks, when } from "./model.js";
+import { KINDS, MARKS, ORIGINS, SOURCES, STAGES, clock, count, date, day, days, pick, shift, upcoming, weeks, when } from "./model.js";
 import { badge, el, soft } from "./ui.js";
 
 const STEPS = [["found"], ["checked"], ["acted"], ["doing", "hold"], ["verify"], ["done"]];
@@ -7,7 +7,8 @@ const mark = m => el("span", { class: `mark ${m}`, "aria-hidden": "true" });
 const words = counts => Object.entries(counts).map(([m, n]) => `${MARKS[m]} ${n}`).join(", ");
 const url = c => `#work/cases/${c.id}`;
 const late = (plan, today) => plan.date && plan.date < today;
-const planned = (plan, today) => (!plan.date ? "날짜 미정" : late(plan, today) ? `${date(plan.date)} · 날짜가 지남, 확인 필요` : date(plan.date));
+const planned = (plan, today) => (!plan.date ? "날짜 미정" : late(plan, today) ? `${date(plan.date)} · 날짜가 지남, 확인 필요` : [date(plan.date), plan.time].filter(Boolean).join(" "));
+const checks = c => (c.check.length ? el("span", { class: "badge ask" }, `확인할 것: ${c.check.join(", ")}`) : null);
 
 function views(now) {
   return el("nav", { class: "views", "aria-label": "업무 보기" }, [["calendar", "#work", "달력"], ["cases", "#work/cases", "안건"], ["requests", "#work/requests", "협조 요청"]]
@@ -73,14 +74,18 @@ export function item(c, today, href = url(c)) {
   const [next] = c.plans;
   return el("li", {}, el("a", { class: "row", href }, el("span", { class: "words" }, badge(STAGES[c.stage]), el("strong", {}, c.title),
     soft([KINDS[c.kind], ORIGINS[c.origin], `담당 ${c.owner}`].filter(Boolean).join(" · ")),
-    next ? el("span", { class: late(next, today) ? "badge ask" : "soft" }, `다음: ${next.text} (${planned(next, today)})`) : null)));
+    next ? el("span", { class: late(next, today) ? "badge ask" : "soft" }, `다음: ${next.text} (${planned(next, today)})`) : null, checks(c))));
 }
 
 export function cases(shown, chosen, change) {
   const list = pick(shown.cases, chosen), own = list.filter(c => c.origin === "own").length;
+  const plans = upcoming(list);
   return [views("cases"), choices(shown, chosen, change),
+    plans.length ? el("details", { class: "plans" }, el("summary", {}, el("strong", {}, `후속 일정 ${plans.length}건`)),
+      el("ul", { class: "steps body" }, plans.map(({ case: c, plan }) => el("li", {}, el("p", {}, plan.text === c.title ? c.title : `${c.title}: ${plan.text}`),
+        el("span", { class: late(plan, shown.today) ? "badge ask" : "soft" }, planned(plan, shown.today)))))) : null,
     el("p", { class: "soft", id: "total" }, `안건 ${list.length}건 (${ORIGINS.own} ${own} · ${ORIGINS.request} ${list.length - own}) · 완료 ${list.filter(c => c.stage === "done").length}`),
-    list.length ? el("ul", { class: "list" }, list.map(c => item(c, shown.today))) : el("p", { class: "panel soft" }, "해당하는 안건이 없습니다.")];
+    list.length ? el("ul", { class: "list" }, list.map(c => item(c, shown.today))) : el("p", { class: "panel soft" }, "해당하는 안건이 없습니다.")].filter(Boolean);
 }
 
 export function requests(shown) {
@@ -113,7 +118,7 @@ export function detail(shown, id, back) {
   const facts = [["담당", c.owner], ["처음 적은 사람", c.actions[0]?.by ?? "확인되지 않음"], ["분류", KINDS[c.kind]], ["구분", ORIGINS[c.origin]],
     ["요청", request && `${request.title} (${request.from})`], ["장소", c.place], ["참여", c.people.map(([name, n]) => `${name} 기록 ${n}건`).join(", ")], ["안건 ID", c.id]];
   return [up,
-    el("div", { class: "head" }, el("div", {}, badge(STAGES[c.stage])), el("h2", { class: "title" }, c.title)),
+    el("div", { class: "head" }, el("div", {}, badge(STAGES[c.stage])), el("h2", { class: "title" }, c.title), checks(c)),
     steps(c),
     c.plans.length ? el("section", { class: "panel" }, el("h3", {}, "다음 조치"),
       el("ul", { class: "steps" }, c.plans.map(p => el("li", {}, el("p", {}, p.text), el("span", { class: late(p, today) ? "badge ask" : "soft" }, planned(p, today)))))) : null,
@@ -123,6 +128,8 @@ export function detail(shown, id, back) {
       el("ol", { class: "steps" }, [...c.actions].reverse().map(a => el("li", {}, el("div", {}, badge(STAGES[a.stage] ?? ["기록", ""])), el("p", {}, a.text), evidence(a),
         a.owner ? el("p", { class: "soft" }, `담당 변경: ${a.owner}`) : null,
         soft(`${a.by} · ${when(a.at)}`),
+        a.from ? el("p", { class: "soft" }, `출처: 업무일지 ${a.from.map(date).join(", ")}`) : null,
+        a.approved ? el("p", { class: "soft" }, `공유 승인: ${a.approved.by} · ${when(a.approved.at)}`) : null,
         (a.history ?? []).map(h => el("p", { class: "soft" }, `고침: ${h.by} · ${when(h.at)}${h.text === a.text ? "" : ` · 이전 내용: ${h.text}`}`)))))),
     c.vendors?.length ? el("section", { class: "panel" }, el("h3", {}, "업체 후보"),
       el("ul", { class: "steps" }, c.vendors.map(v => el("li", {}, el("p", {}, v.name), el("p", {}, v.phone),

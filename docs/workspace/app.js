@@ -1,5 +1,6 @@
 import example, { incoming } from "./demo.js";
-import { AREAS, add, empty, open, place, when } from "./model.js";
+import journal from "./journal.js";
+import { AREAS, add, empty, open, place, take, when } from "./model.js";
 import { badge, el, soft } from "./ui.js";
 import * as work from "./work.js";
 
@@ -12,7 +13,7 @@ const ICONS = {
   lab: "M9.5 3h5M10.5 3v6.5L5 18.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9.5V3M7.8 15h8.4",
   library: "M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20",
 };
-let data = example, sample = true, offer = null;
+let data = take(example, journal).data, sample = true, offer = null;
 const chosen = { who: "", origin: "" };
 
 function icon(name) {

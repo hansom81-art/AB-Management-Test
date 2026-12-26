@@ -12,7 +12,8 @@ import dashboard_version  # noqa: E402
 
 RULES = """
 import data, { incoming } from "./docs/workspace/demo.js";
-import { add, count, day, days, open, pick, place, weeks } from "./docs/workspace/model.js";
+import journal from "./docs/workspace/journal.js";
+import { add, count, day, days, open, pick, place, take, upcoming, weeks } from "./docs/workspace/model.js";
 const refused = d => { try { open(d); return false; } catch { return true; } };
 const more = (area, change) => open({ ...data, [area]: [{ ...data[area][0], ...change }] })[area].length;
 const find = (d, id) => open(d).cases.find(c => c.id === id);
@@ -32,7 +33,11 @@ const big = { ...data, cases: Array.from({ length: 3000 }, (_, i) => ({ ...data.
 const start = performance.now();
 days(open(big).cases);
 const slow = performance.now() - start;
-console.log(JSON.stringify({ slow, data, incoming, shown: open(data),
+const joined = take(data, journal), both = open(joined.data);
+const realJournal = (() => { try { take(data, { ...journal, synthetic: false }); return false; } catch { return true; } })();
+const secret = take(data, { ...journal, work: [{ ...journal.work[0], share: "private" }], projects: [{ ...journal.projects[0], share: "private" }] });
+console.log(JSON.stringify({ slow, journal, both, realJournal, joined: joined.results, secret: JSON.stringify(open(secret.data)),
+  twice: take(joined.data, journal).results, next: upcoming(both.cases).map(e => [e.case.title, e.plan.date]), data, incoming, shown: open(data),
   real: refused({ ...data, synthetic: false }), unmarked: refused({ ...data, synthetic: undefined }), old: refused({ ...data, schema: 1 }),
   mine: more("cases", { share: "private" }), unshared: more("cases", { share: undefined }), request: more("requests", { share: "private" }),
   unapproved: more("lab", { approved: undefined }), half: more("lab", { approved: { by: "p1" } }), kept: more("lab", {}),
@@ -153,6 +158,25 @@ class Workspace(unittest.TestCase):
                 self.assertNotIn("share", a)
                 self.assertTrue(all(e["share"] == "team" for e in a.get("evidence", [])))
                 self.assertRegex(a["at"], r"^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\dZ)?$")
+
+    def test_journal_records_join_the_same_cases(self):
+        """#169: made by prototypes/work-journal from a made-up conversation."""
+        got = self.got
+        self.assertTrue(got["realJournal"])
+        self.assertIs(got["journal"]["synthetic"], True)
+        self.assertTrue(all(re.fullmatch(r"팀원 [A-Z]|본인|미상|조치자 미상", p["name"]) for p in got["journal"]["people"]))
+        self.assertEqual(got["joined"], ["created", "created", "created", "updated"])
+        self.assertEqual(set(got["twice"]), {"duplicate"})
+        cases = {c["title"]: c for c in got["both"]["cases"]}
+        self.assertEqual(len(cases), len(got["both"]["cases"]))
+        program, pump = cases["비품 재고 알림 프로그램"], cases["급수펌프 점검"]
+        self.assertEqual((program["id"], program["stage"], len(program["actions"]), program["check"]), ("j1", "doing", 3, ["예정일 미확정"]))
+        self.assertEqual((pump["stage"], pump["owner"], pump["check"], pump["plans"][0]["date"]), ("plan", "팀원 B", ["예정일 상충"], "2026-03-09"))
+        self.assertEqual(cases["3층 회의실 냉방기 소음"]["owner"], "확인되지 않음")
+        self.assertIn(["비품 재고 알림 프로그램", None], got["next"])
+        self.assertEqual(got["next"][0], ["급수펌프 점검", "2026-03-09"])
+        for text in ("냉방기", "엑셀"):
+            self.assertNotIn(text, got["secret"])
 
     def test_version_follows_the_contents(self):
         versions = dashboard_version.current(APP)

@@ -47,8 +47,9 @@ function read(c, name, all = false) {
   for (const a of actions) people.set(name(a.by), (people.get(name(a.by)) ?? 0) + 1);
   return { ...c, stage, owner: name(owner), ownerId: owner, people: [...people],
     reached: new Set(actions.map(a => a.stage)),
-    updated: actions.at(-1)?.at ?? null,
+    updated: actions.at(-1)?.at ?? null, check: [...new Set(actions.flatMap(a => a.check ?? []))],
     actions: actions.map(a => ({ ...a, by: name(a.by), byId: a.by, owner: a.owner && name(a.owner),
+      approved: a.approved && { ...a.approved, by: name(a.approved.by) },
       evidence: (a.evidence ?? []).filter(e => e.share === "team") })),
     plans: actions.filter(a => a.next && !closed.has(a.id)).map(a => ({ ...a.next, from: a.id }))
       .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999")) };
@@ -83,6 +84,10 @@ export const empty = shown => ({ ...shown, cases: [], requests: [], lab: [], lib
 /** The same choice for the calendar and the case list. */
 export const pick = (cases, { who = "", origin = "" } = {}) => cases.filter(c => (!origin || c.origin === origin)
   && (!who || c.ownerId === who || c.actions.some(a => a.byId === who)));
+
+/** What is still to come. Without a settled day it comes last. */
+export const upcoming = cases => cases.flatMap(c => c.plans.map(plan => ({ case: c, plan })))
+  .sort((a, b) => (a.plan.date ?? "9999").localeCompare(b.plan.date ?? "9999"));
 
 /** Day → what happened and what is due. A plan belongs to the person in charge of the case. */
 export function days(cases, who = "") {
@@ -167,4 +172,35 @@ export function add(data, record) {
   if ((origin === "request") !== Boolean(request) || (request && !data.requests.some(r => r.id === request))) return answer("ask", { why: "협조 요청을 찾지 못했습니다" });
   const made = { id: `c-${action.id}`, title, kind, place: where ?? null, origin, request: request ?? null, owner: action.owner ?? null, share: share ?? "private", actions: [action] };
   return { result: "created", case: made.id, data: { ...data, cases: [...data.cases, made] } };
+}
+
+/**
+ * Puts the result of the work journal (docs/work-journal.md, its own `schema: 1`) into the cases, through add().
+ * The journal is rebuilt from all its files every time, so this starts from the same `data` every time too.
+ */
+export function take(data, journal) {
+  if (journal?.schema !== 1 || journal.synthetic !== true) throw new Error("이 공개 시험판은 지어낸 예시만 열 수 있습니다");
+  const people = [...data.people], ids = new Map();
+  for (const p of journal.people) {
+    if (/미상$/.test(p.name)) continue; // nobody was named, so nobody is shown
+    const known = people.find(x => x.name === p.name);
+    if (!known) people.push({ ...p, id: `journal-${p.id}` });
+    ids.set(p.id, known?.id ?? `journal-${p.id}`);
+  }
+  const who = id => ids.get(id) ?? null, results = [];
+  let all = { ...data, people };
+  for (const area of ["work", "projects"]) for (const r of journal[area]) {
+    const last = { check: r.check, ...(r.state === "done" ? { stage: "done" } : r.state === "review" ? {} : { stage: r.state }),
+      ...(r.due && r.state !== "done" ? { next: { ...r.due, text: r.title } } : {}) };
+    const notes = r.actions.length ? r.actions.map((a, i) => ({ ...a, ...(i ? {} : { evidence: [{ kind: "text", share: r.share, text: r.summary }] }) }))
+      : [{ at: r.from.at(-1), by: null, text: r.summary, stage: "plan" }];
+    notes.forEach((a, i) => {
+      const done = add(all, { title: r.title, kind: area === "projects" ? "dev" : "general", share: r.share, ...a, by: who(a.by), id: `${r.id}-${i + 1}`,
+        from: r.from, approved: r.approved && { ...r.approved, by: who(r.approved.by) },
+        ...(i ? {} : { owner: who(r.owner) ?? undefined }), ...(i === notes.length - 1 ? last : {}) });
+      all = done.data;
+      results.push(done.result);
+    });
+  }
+  return { data: all, results };
 }
