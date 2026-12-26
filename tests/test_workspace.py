@@ -28,7 +28,11 @@ const priv = put({ ...tap, text: "비공개 메모", stage: "done", share: undef
 const hidden = structuredClone(data);
 hidden.cases[1].share = "private";
 hidden.cases[0].actions[0].evidence[0].share = "private";
-console.log(JSON.stringify({ data, incoming, shown: open(data),
+const big = { ...data, cases: Array.from({ length: 3000 }, (_, i) => ({ ...data.cases[0], id: `x${i}` })) };
+const start = performance.now();
+days(open(big).cases);
+const slow = performance.now() - start;
+console.log(JSON.stringify({ slow, data, incoming, shown: open(data),
   real: refused({ ...data, synthetic: false }), unmarked: refused({ ...data, synthetic: undefined }), old: refused({ ...data, schema: 1 }),
   mine: more("cases", { share: "private" }), unshared: more("cases", { share: undefined }), request: more("requests", { share: "private" }),
   unapproved: more("lab", { approved: undefined }), half: more("lab", { approved: { by: "p1" } }), kept: more("lab", {}),
@@ -88,6 +92,9 @@ class Workspace(unittest.TestCase):
         self.assertEqual(got["weeks"][1][0], [None, None, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"])
         self.assertEqual(got["same"], {"found": 1, "doing": 1})  # one case, two records
         self.assertTrue(got["who"])
+
+    def test_years_of_records_open_quickly(self):
+        self.assertLess(self.got["slow"], 1000)  # 12,000 records took 3.7 s when every day() made a formatter
 
     def test_every_view_reads_the_same_cases(self):
         """Each record is on the calendar once, and a request's cases are the cases of the list."""

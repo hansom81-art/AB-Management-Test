@@ -16,12 +16,14 @@ export const KINDS = { repair: "고장·수리", purchase: "구매", dev: "개�
 export const ORIGINS = { own: "자체 업무", request: "협조 요청" };
 export const SOURCES = { photo: "사진", voice: "음성", text: "글" };
 
-const SEOUL = { timeZone: "Asia/Seoul" };
+// Formatters are slow to make, so each is made once.
+const CLOCK = new Intl.DateTimeFormat("ko-KR", { timeStyle: "short", timeZone: "Asia/Seoul" });
+const DATE = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" });
 const timed = at => at.length > 10;
-/** The day in Korea. A record that only knows its day ("2026-12-21") is kept as that day. */
-export const day = at => (timed(at) ? new Intl.DateTimeFormat("sv-SE", SEOUL).format(new Date(at)) : at);
-export const clock = at => (timed(at) ? new Intl.DateTimeFormat("ko-KR", { timeStyle: "short", ...SEOUL }).format(new Date(at)) : "시각 미확인");
-export const date = d => new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+/** The day in Korea (always UTC+9). A record that only knows its day ("2026-12-21") is kept as that day. */
+export const day = at => (timed(at) ? new Date(Date.parse(at) + 9 * 3600e3).toISOString().slice(0, 10) : at);
+export const clock = at => (timed(at) ? CLOCK.format(new Date(at)) : "시각 미확인");
+export const date = d => DATE.format(new Date(`${d}T00:00:00Z`));
 export const when = at => `${date(day(at))} ${clock(at)}`;
 // Day first, then the time. A record without a time comes first on its day.
 const byTime = (a, b) => day(a.at).localeCompare(day(b.at)) || (timed(a.at) ? Date.parse(a.at) : 0) - (timed(b.at) ? Date.parse(b.at) : 0);
@@ -85,7 +87,10 @@ export const pick = (cases, { who = "", origin = "" } = {}) => cases.filter(c =>
 /** Day → what happened and what is due. A plan belongs to the person in charge of the case. */
 export function days(cases, who = "") {
   const out = new Map();
-  const put = (d, entry) => out.set(d, [...(out.get(d) ?? []), entry]);
+  const put = (d, entry) => {
+    if (!out.has(d)) out.set(d, []);
+    out.get(d).push(entry);
+  };
   for (const c of cases) {
     for (const a of c.actions) if (!who || a.byId === who) put(day(a.at), { case: c, action: a, mark: STAGES[a.stage]?.[2] ?? "doing" });
     for (const p of c.plans) if (p.date && (!who || c.ownerId === who)) put(p.date, { case: c, plan: p, mark: "plan" });

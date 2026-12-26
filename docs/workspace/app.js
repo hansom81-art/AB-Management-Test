@@ -39,7 +39,7 @@ function record(r) {
 const none = id => el("div", { class: "panel empty" }, icon(id), el("p", {}, AREAS[id].none));
 
 function area(where) {
-  const shown = sample ? open(data) : empty(open(data)), { area: id, view } = where;
+  const all = open(data), shown = sample ? all : empty(all), { area: id, view } = where;
   if (view === "case") {
     return work.detail(shown, where.id, id === "projects" ? { href: "#projects", name: AREAS.projects.name } : { href: "#work/cases", name: "안건" });
   }
