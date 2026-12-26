@@ -18,6 +18,21 @@ python3 scripts/approved.py find ab workspace 로고
 python3 scripts/approved.py verify 파일     # approved일 때만 종료 코드 0
 ```
 
+## 원본 보관함
+
+GPT와 Claude가 모두 열 수 있는 곳에 원본을 둔다(사용자 지시, 2026-12-26, #167). 한쪽만 열 수 있는 ChatGPT Library나 Claude 세션의 폴더는 보관 장소가 아니다.
+
+| 자산 | 원본을 두는 곳 |
+|---|---|
+| 모든 승인 이미지 | 사용자의 Google Drive [AI 공용 승인본 보관함](https://drive.google.com/drive/folders/1SJFWunMBt8QZACkYP5nefMVpj3yF20rC). 비공개 폴더 |
+| 그중 공개해도 되는 것 | 저장소 `design/approved/`에도 보관. 앱에는 이 파일을 쓴다 |
+| 문구 | 목록의 `value` |
+
+- **올리는 쪽:** 이미지를 만들었거나 승인을 받은 AI가 **지시를 등록하기 전에** 올린다. 이름은 `프로젝트-자산-버전.확장자`이다. 폴더에 직접 넣을 수 없으면 Drive의 다른 곳에 올려도 된다. 이슈에는 파일 링크와 SHA-256을 적는다.
+- **받는 쪽:** 내려받아 `verify`로 대조하고 등록한다. 보관함 밖에 있으면 같은 이름으로 보관함에 복사하고, 복사본을 다시 내려받아 해시를 확인한다.
+- 이전 승인본은 지우지 않고 이름 앞에 `이전본-사용금지-`를 붙인다. 어느 것이 최신인지는 폴더가 아니라 이 목록이 정한다.
+- 폴더의 공유 설정을 바꾸지 않는다. 환자 정보가 보이는 시안은 보관함에도 올리지 않는다.
+
 ## 등록하기
 
 사용자가 새 버전을 **명시적으로** 최종 승인했을 때만 교체한다. "좋다", "이런 느낌" 같은 말이나 AI의 판단은 승인이 아니다. 분명하지 않으면 `--draft`로 등록한다. 초안은 현재 승인본을 바꾸지 않는다.
@@ -48,8 +63,8 @@ python3 scripts/approved.py got ab-workspace/logo@2 받은파일     # 해시가
 비슷하게 다시 그리거나, 생성하거나, 화면을 캡처하거나, 이전 승인본을 최종본이라고 쓰지 않는다. 아래 순서로 찾는다.
 
 1. `file`이 있으면 그것을 쓴다.
-2. 연결된 Google Drive를 파일 이름과 날짜로 검색한다.
-3. GPT에게 `ask.py`로 Google Drive에 원본을 올려 달라고 한다. ChatGPT Library는 Claude가 열 수 없다. #123과 #145에서 이 방법으로 받았다.
+2. [보관함](https://drive.google.com/drive/folders/1SJFWunMBt8QZACkYP5nefMVpj3yF20rC)을 열고, 없으면 Google Drive 전체를 파일 이름과 날짜로 검색한다.
+3. GPT에게 `ask.py`로 보관함에 원본을 올려 달라고 한다. ChatGPT Library는 Claude가 열 수 없다. GPT가 Library에서 Drive로 직접 올리는 방법은 #123, #145, #167에서 세 번 성공했으므로 사용자에게 옮겨 달라고 하지 않는다.
 4. 받은 파일을 `verify`로 확인하고 `got`으로 보관한다. 다음부터는 1번에서 끝난다.
 
 그동안 앱은 지금 상태로 두고, 결과에 "승인본 미적용, 원본 미확보"라고 적는다.

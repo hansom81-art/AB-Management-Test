@@ -62,6 +62,17 @@ class AskTest(unittest.TestCase):
         self.assertIn("무료 등급입니다", shown["answer"])
         self.assertEqual(shown["answer_from"], "GPT")
 
+    def test_a_new_issue_shows_gpt_what_still_waits_elsewhere(self):  # regression: #167, 4 issues registered past it
+        waits, done = self.put(issue=8), self.put(issue=9, question="다른 사실은 무엇입니까?")
+        self.reply(f"답변: {done['id']}\n예", issue=9)
+        self.reply("[GPT → Claude] 결과 확인", issue=8)
+        self.assertEqual(self.claim()["asks"], [waits["id"]])
+        self.assertIn(f"| GPT가 먼저 답할 질문 | {waits['id']} (#8) |", self.gh.comments[-1]["body"])
+
+    def test_waiting_questions_never_stop_a_claim(self):
+        with mock.patch.object(ask, "open_elsewhere", side_effect=ar.RunError("GitHub")):
+            self.assertNotIn("asks", self.claim())
+
     def test_an_order_without_a_question_number_restarts_once(self):  # regression: #106
         self.claim()
         q = self.put()
