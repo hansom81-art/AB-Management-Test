@@ -48,7 +48,7 @@ AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 �
 python3 scripts/brand_assets.py 원본.png --box 왼쪽,위,오른쪽,아래 --small 왼쪽,위,오른쪽,아래 --name nexus-5
 ```
 
-NEXUS가 아닌 앱은 `--app 앱폴더`를 붙인다.
+NEXUS가 아닌 앱은 `--app 앱폴더`를 붙인다. 도구는 그 앱 브랜드의 현재 [승인본](approved-assets.md)이 아닌 파일을 거부한다. 새 시안은 먼저 등록한다.
 
 | 바뀌는 곳 | 내용 |
 |---|---|

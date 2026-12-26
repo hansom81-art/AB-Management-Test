@@ -95,6 +95,13 @@ class BrandAssets(unittest.TestCase):
                 brand_assets.apply(self.source, box, name, self.app)
         self.assertEqual(dashboard_version.digest(self.app), version)
 
+    def test_only_the_current_approved_logo_of_the_same_brand(self):
+        nexus = ROOT / "design/approved/nexus-logo-2.png"
+        brand_assets.check_source(nexus, ROOT / "docs/dashboard")
+        for source, app in ((nexus, "workspace"), (self.source, "dashboard"), (nexus, "elsewhere")):
+            with self.subTest(source=source.name, app=app), self.assertRaises(ValueError):
+                brand_assets.check_source(source, ROOT / "docs" / app)
+
 
 if __name__ == "__main__":
     unittest.main()
