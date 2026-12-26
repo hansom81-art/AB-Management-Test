@@ -159,6 +159,25 @@ async function main() {
       await context.close();
     }
 
+    // The limit is already used up at the very first start: nothing is claimed, not even that nothing is going on (#153).
+    {
+      const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR" });
+      let asked = 0;
+      await context.route("https://api.github.com/**", route => { asked += 1; return route.fulfill({ status: 403, body: "{}",
+        headers: headers({ "x-ratelimit-limit": "60", "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 1800) }) }); });
+      const page = await context.newPage();
+      await page.goto(url);
+      await page.waitForSelector("#problem:has-text('조회 한도 도달')");
+      assert.equal(await page.textContent("#flow-line"), "아직 확인하지 못함");
+      const before = asked;
+      await page.click("#open-map");
+      await page.waitForSelector("#node-nexus");
+      assert.equal(await page.locator("#map-canvas .s-ok, #map-canvas .s-bad, #map-canvas .s-building").count(), 0);
+      await page.waitForTimeout(300);
+      assert.equal(asked, before, "the map asks nothing while a limit is in force");
+      await context.close();
+    }
+
     // Flow and Map: two entries, one tap each, everything about a part on one screen (#153 to #155).
     for (const [name, width, height, touch] of [["folded", 344, 882, true], ["unfolded", 690, 829, true], ["pc", 1280, 800], ["wide-folded", 430, 932, true], ["wide-unfolded", 960, 829]]) {
       const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR", deviceScaleFactor: shots ? 2 : 1, hasTouch: Boolean(touch) });
@@ -422,6 +441,7 @@ async function main() {
       await live.click("#open-map");
       assert.match(await live.textContent("#map-note"), /이전 정보$/);
       assert.equal(await live.locator("#map-canvas .node.s-ok").count(), 0);
+      assert.match(await live.textContent("#flow-line"), /^이전 정보 · /);
       assert.equal(await live.locator("#map-canvas .wire.s-bad").count(), name === "limit" ? 0 : 1);
       if (shots) await live.screenshot({ path: `${shots}/map-error-${name}.png` });
       await live.click("#map-close");

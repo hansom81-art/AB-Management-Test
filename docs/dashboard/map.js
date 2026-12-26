@@ -115,7 +115,7 @@ export function chart(map, facts, now) {
   }
   const counts = {};
   for (const n of nodes) counts[n.state] = (counts[n.state] || 0) + 1;
-  return { nodes, links, counts, node, trouble: [...nodes, ...links.filter(l => !l.like && !l.future)].filter(x => x.state === "bad") };
+  return { nodes, links, counts, node, read: Boolean(facts.readAt), stale: Boolean(facts.stale), trouble: [...nodes, ...links.filter(l => !l.like && !l.future)].filter(x => x.state === "bad") };
 }
 
 /** The usual way of an order. `on`: the links of the map that it takes. */
