@@ -1,3 +1,4 @@
+import * as parts from "./code.js";
 // Turns on alerts on this phone and hands the registration to the user's own script. Keeps nothing.
 const $ = id => document.getElementById(id);
 const say = (text, ready = false) => { $("text").textContent = text; $("on").hidden = !ready; };
@@ -21,7 +22,14 @@ async function turnOn() {
   } finally { $("on").disabled = false; }
 }
 
-if (!APP.test(app) || !/^[\w-]{87}$/.test(key)) say("업무 요청 화면의 설정에서 ‘이 휴대폰에서 알림 받기’를 눌러 이 화면을 열어 주세요.");
-else if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) say("이 브라우저는 알림을 지원하지 않습니다. Chrome에서 열어 주세요.");
+if (!APP.test(app) || !/^[\w-]{87}$/.test(key)) {
+  say("이미 설치했으면 업무 요청 화면의 설정에서 ‘이 휴대폰에서 알림 받기’를 눌러 주세요. 처음이면 아래 순서로 설치하세요.");
+  $("setup").hidden = false;
+} else if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) say("이 브라우저는 알림을 지원하지 않습니다. Chrome에서 열어 주세요.");
 else say("이 휴대폰에서 새 업무 요청의 알림을 받습니다.", true);
 $("on").addEventListener("click", turnOn);
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(parts[button.dataset.copy]); say("복사했습니다."); } catch { say("복사하지 못했습니다. PC의 Chrome에서 다시 눌러 주세요."); }
+  });
+}

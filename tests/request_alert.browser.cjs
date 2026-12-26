@@ -65,7 +65,13 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   watch(phone);
   await context.grantPermissions(["notifications"], { origin: new URL(base).origin });
   await phone.goto(base);
-  await phone.getByText("이 화면을 열어 주세요").waitFor();
+  await phone.getByRole("heading", { name: "처음 한 번 설치하기" }).waitFor();
+  await context.grantPermissions(["notifications", "clipboard-read", "clipboard-write"], { origin: new URL(base).origin });
+  await phone.getByRole("button", { name: "코드 복사" }).click();
+  await phone.getByText("복사했습니다.").waitFor();
+  assert.equal(await phone.evaluate(async () => (await navigator.clipboard.readText()) === (await import(new URL("code.js", location.href).href)).code), true);
+  await fits(phone, "설치");
+  await shot(phone, "setup");
   assert.ok(await phone.locator("#on").isHidden());
   const device = JSON.parse(Buffer.from(w.device(), "base64url"));
   await phone.addInitScript(d => { PushManager.prototype.subscribe = async options => { window.asked = options; return { toJSON: () => ({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }) }; }; }, device);
@@ -95,7 +101,8 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   const cdp = await context.newCDPSession(phone), found = new Promise(ok => cdp.on("ServiceWorker.workerRegistrationUpdated", e => e.registrations[0] && ok(e.registrations[0])));
   await cdp.send("ServiceWorker.enable");
   const { registrationId } = await found;
-  const deliver = async m => { const { url, code, at, headers, claim, ...data } = m; await cdp.send("ServiceWorker.deliverPushMessage", { origin: new URL(base).origin, registrationId, data: typeof m === "string" ? m : JSON.stringify(data) }); };
+  const deliver = async m => { const { url, code, at, headers, claim, ...data } = m; await cdp.send("ServiceWorker.deliverPushMessage", { origin: new URL(base).origin, registrationId, data: typeof m === "string" ? m : JSON.stringify(data) });
+    await phone.waitForTimeout(400); }; // Chromium drops a notification from its list when asked for the list while showing it
   const shown = () => phone.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => ({ title: n.title, body: n.body, tag: n.tag, stay: n.requireInteraction, silent: n.silent, vibrate: n.vibrate, data: n.data })));
   const until = async check => { for (let i = 0; i < 50; i++) { const list = await shown(); if (check(list)) return list; await phone.waitForTimeout(100); } throw new Error("notification missing " + JSON.stringify(await shown())); };
   w.values.push(["R-3", "2026-03-02", "부서 다", "직원 C", "화장실 누수", "3층 화장실", "세면대 아래에서 물이 샙니다.\n바닥이 미끄럽습니다.", "긴급", ""], ["R-4", "2026-03-02", "부서 라", "직원 D", "회의실 화면 연결 안 됨", "4층", "", "", ""]);

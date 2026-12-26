@@ -42,8 +42,11 @@ class RequestAlert(unittest.TestCase):
 
     def test_the_public_page_sends_and_keeps_nothing(self):
         self.assertIn("connect-src 'none'", (ALERT / "index.html").read_text())
-        for path in ALERT.glob("*.js"):
+        for path in (ALERT / "alert.js", ALERT / "sw.js"):
             self.assertNotRegex(path.read_text(), r"localStorage|sessionStorage|indexedDB|caches|document\.cookie|innerHTML|fetch\(|XMLHttpRequest|sendBeacon", path)
+
+    def test_the_copied_code_is_current(self):
+        self.assertTrue(build.TARGET.read_text() == build.module(), "python3 prototypes/request-alert/build.py를 실행하세요")
 
     def test_builds_one_file(self):
         code = build.code()

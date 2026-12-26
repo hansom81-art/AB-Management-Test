@@ -167,7 +167,7 @@ function view() {
     // A row that the trigger has not met yet has no lasting id, so it waits for the next turn.
     out.list = rows.filter(row => known.has(row.id)).map(row => {
       const x = byId.get(row.id);
-      return { id: x.i, cells: row.cells, urgent: !!x.u, at: x.a, seen: x.s, edited: x.e, alerts: x.n ?? 0, old: x.s === x.a,
+      return { id: x.i, cells: row.cells, urgent: !!x.u, at: x.a, seen: x.s, edited: x.e, alerts: x.n ?? 0, old: x.s === x.a && !x.n,
         state: x.d || x.x ? "done" : x.s ? "seen" : "new", inSheet: !!x.x };
     });
   } catch (error) { out.error = String(error.message ?? error); }

@@ -3,7 +3,6 @@
 import base64
 import json
 import pathlib
-import sys
 
 HERE = pathlib.Path(__file__).parent
 ROOT = HERE.parents[1]
@@ -21,17 +20,16 @@ def code():
     return "\n".join([*parts, f"const PAGE = {json.dumps(page, ensure_ascii=False)};\n"])
 
 
-def main(out):
-    out = pathlib.Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "Code.gs").write_text(code())
-    manifest = (HERE / "appsscript.json").read_text()
-    (out / "appsscript.json").write_text(manifest)
-    # The form in which Google Drive takes in a whole script project.
-    files = [{"name": "appsscript", "type": "json", "source": manifest}, {"name": "Code", "type": "server_js", "source": code()}]
-    (out / "project.json").write_text(json.dumps({"files": files}, ensure_ascii=False))
-    print(out / "Code.gs")
+TARGET = ROOT / "docs" / "workspace" / "alert" / "code.js"
+
+
+def module():
+    """What the setup page copies: the script and its settings."""
+    parts = {"code": code(), "manifest": (HERE / "appsscript.json").read_text()}
+    return ("// Made by prototypes/request-alert/build.py. Do not edit.\n"
+            + "".join(f"export const {name} = {json.dumps(text, ensure_ascii=False)};\n" for name, text in parts.items()))
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    TARGET.write_text(module())
+    print(TARGET.relative_to(ROOT))
