@@ -4,6 +4,8 @@ Claude 세션에는 Gemini 키가 없다. 키를 가진 GitHub Actions에 질문
 
 ```
 python3 scripts/gemini-check/relay.py send video --url "공개 YouTube 주소" --question "질문"
+python3 scripts/gemini-check/relay.py send sound --url "공개 YouTube 주소" --question "들리는 말을 시각과 함께 그대로 옮겨 적어라"
+python3 scripts/gemini-check/relay.py verify     --url "공개 YouTube 주소" --at 00:48 --text "확인할 문구"
 python3 scripts/gemini-check/relay.py send page  --url "https://공개 페이지" --question "질문"
 ```
 
@@ -25,6 +27,56 @@ python3 scripts/gemini-check/relay.py send page  --url "https://공개 페이지
 - 503(과부하)이면 `send`가 다른 모델로 한 번 자동 전환하고 `overloaded`에 처음 실행을 남긴다. 둘 다 503이면 나중에 다시 보낸다. 429(한도)는 다시 보내지 않는다.
 - `ai.google.dev/gemini-api/docs/…`는 Gemini가 열지 못해 `unproven`이 된다. `https://aistudio.google.com/docs/…`(예: `/docs/pricing`)로 보낸다. 다른 주소도 `opened`에 대신 열린 주소가 있으면 내용이 맞는지 보고 그 주소로 다시 보낸다.
 - 요금은 결제를 연결하지 않은 프로젝트라는 확인(#89)에 근거한다. 결제를 연결하면 먼저 workflow의 `--free-tier-confirmed`를 지운다.
+
+## 영상 답의 근거 확인
+
+`video`의 답은 화면과 소리를 구분하지 못하고 시각이 틀려도 드러나지 않는다. 중요한 문구는 아래로 다시 확인한다.
+
+| 명령 | 하는 일 | 믿을 수 있는 정도 |
+|---|---|---|
+| `send sound` | 소리만 보내 말을 받아 적는다 | 화면 글자를 읽은 것이 아니라 들은 것이다. API는 소리만 보내도 사용량을 `video`로 적는다 |
+| `verify` | 그 시각의 앞 1초부터 뒤 2초까지만 잘라 보내고, 찾는 문구를 알려 주지 않은 채 보이고 들리는 것을 적게 한다. 문구가 나오면 `구간 확인`(종료 코드 0), 그 밖에는 모두 `미확인`(1) | `구간 확인`은 그 구간을 따로 봐도 같은 문구가 나왔다는 뜻이다. 같은 Gemini의 재확인이므로 사람이나 GPT의 원본 검수를 대신하지 않는다 |
+
+- **`미확인`은 틀렸다는 뜻이 아니다.** 시각이 1~2초 어긋나거나 글자를 한 자 잘못 읽어도 나온다. `got.text`에 실제로 적은 내용이 있으므로 그것을 보고 시각이나 문구를 고쳐 한 번 더 확인한다. 503이나 429로 실패한 것인지는 `got.state`로 구분한다.
+- `send "clip:시작초-끝초"`로 10분 이하 구간에 직접 질문할 수도 있다.
+
+공개 영상 `WP6g1zump_o`로 시험한 결과이다(#137, 2026-12-26).
+
+| 넣은 문구와 시각 | 결과 |
+|---|---|
+| "원본 영상 보러가기" 00:48 | 구간 확인 ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873683532)) |
+| "5/5 GEO SEO 스킬" 00:34 | 구간 확인 ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873808666)) |
+| 같은 문구를 틀린 시각 00:10에 | 미확인. 맞게 거름 ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873690624)) |
+| 영상 길이를 넘는 01:30 | 미확인(HTTP 400) ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873697440)) |
+| 잘못 읽은 "3/5 휴머니이저" 00:20 | 미확인. "휴머나이저"로 읽어 오독을 찾아냄 ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873797128)) |
+| "3/5 휴머나이저" 00:24 | 미확인. **놓침**: 이번에는 "휴머니저"로 읽음 ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873791277)) |
+| "4/5 하이퍼프레임" 00:30 | 미확인. **놓침**: 그 구간의 자막만 적음 ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873802815)) |
+| 소리만 듣고 받아 적기 | 스킬 5개의 이름이 모두 들림. 다섯째는 "GO SEO"와 "SEO"로 들음 ([1](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873676283), [2](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873785566)) |
+| 소리만 보내고 화면을 물음 | **화면을 지어냄** ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51873779895)). 그래서 `sound`에 화면을 설명하지 말라는 지시를 붙였다 |
+
+### 외국어 영상
+
+`video`로 묻지 않고 **`clip`과 `gemini-3.7-flash`를 쓴다.** `video`(agentic)는 자막부터 읽으므로 자동 자막의 오류를 그대로 번역한다. 10분이 넘으면 구간을 나눈다. 소리 받아쓰기(`sound`)로 원어를 한 번 더 대조한다.
+
+```
+python3 scripts/gemini-check/relay.py send "clip:0-19" --model gemini-3.7-flash --url "공개 YouTube 주소" --question "영상을 직접 보고 들어라. 제목이나 기억으로 채우지 마라. 1) 원어: 들리는 말을 원래 언어 그대로, 시각과 함께 2) 번역: 자연스러운 한국어 3) 화면: 글자와 장면 4) 핵심 요약 5) 맥락: 영상에 근거가 있는 해석만, 추측은 '추측' 표시 6) 불확실: 안 들린 말, 뜻이 여러 가지인 표현"
+```
+
+영어 공개 영상 `jNQXAC9IVRw`(19초)를 [Wikisource 대본](https://en.wikisource.org/wiki/Me_at_the_zoo)과 대조했다(#137, 2026-12-26). 대본은 Gemini가 [읽어 온 것](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51874217480)이고 Claude의 환경에서는 원문이 열리지 않는다.
+
+| 방식 | 원어 | 번역 |
+|---|---|---|
+| `video`, 3.5-flash-lite ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51874118592)) | "long trunks"를 "long um **fronts**"로 적음 | **오역.** 긴 코가 "긴 앞쪽"이 됨. 불확실 항목에 trunks일 수 있다고는 적음 |
+| `clip`, 3.5-flash-lite ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51874203873)) | trunks는 맞음. 마지막 문장이 빠지고 "in front of"를 "on"으로 적음 | 들은 부분은 맞음. 빠진 것을 불확실로 적지 않음 |
+| **`clip`, 3.7-flash** ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51874206889)) | 대본과 거의 같음 | 맞음. 대본에 없는 "Go ahead"는 불확실로 표시 |
+| `sound`, 3.5-flash-lite ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51874213886)) | "in front of"만 틀림. 다른 질문으로는 [시각만 적은 답](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51874123992)이 나온 적 있음 | - |
+
+- 3.7-flash는 화면에 나오지 않은 출연자의 이름을 적었다. **기억으로 채운 내용이 섞일 수 있으므로** 이름은 화면이나 소리의 근거가 있을 때만 쓴다. 매우 유명한 영상이라 대사도 기억의 도움을 받았을 수 있다. 덜 알려진 영상, 영어가 아닌 언어, 긴 영상은 시험하지 않았다.
+- 의심되는 부분은 그 구간만 `clip`으로 다시 묻고, 원어와 번역을 GPT에게 `ask.py`로 보내 교차 검증한다.
+
+## GPT가 맡기는 방법
+
+새 연결을 만들지 않고 이슈로 주고받는다. GPT가 공개 주소와 알고 싶은 것을 평소 말로 적어 이슈를 등록하면, Claude가 위 명령을 실행해 답과 실행 링크를 댓글로 남기고 `ask.py`로 검수를 요청한다. GPT는 `답변: Q-번호`로 항목마다 일치, 불일치, 미확인을 적는다. #137에서 문서 1건으로 끝까지 확인했다. 개인 영상은 이 경로로 보내지 않고 [보관함](video-archive-app.md)에서 처리한다.
 
 ## 실제 시험 (2026-12-25)
 
@@ -49,6 +101,8 @@ python3 scripts/gemini-check/relay.py send page  --url "https://공개 페이지
 | Google 검색 공식 문서 | 새 주소로 성공. 옛 주소는 `unproven` | [51865592282](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51865592282), 옛 주소 [51865442062](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51865442062) |
 | Claude가 찾은 글을 Gemini가 읽기 (검색의 대안) | 성공 | [51865592220](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51865592220) |
 
+**GPT 독립 검수(Q-137-1, 2026-12-26):** 문서 답 4개는 GPT가 원문을 직접 열어 모두 일치. 영상 답은 GPT도 영상을 볼 수 없어 **미확인**이다. 두 모델의 답이 같은 것은 원본 검증이 아니다. Gemini와 별개인 근거는 분석 전에 검색으로 찾은 영상 제목("필수 스킬 5개")과 설명의 스킬 이름 3개(#85)뿐이고, 나머지 이름 2개와 화면 글자는 원본과 대조하지 못했다. 이후 [구간과 소리로 다시 확인](#영상-답의-근거-확인)했으나 이것도 Gemini의 답이다.
+
 ### 검색이 429인 이유
 
 무료 키에는 Google 검색이 포함되지 않는 것으로 판단한다. 아래는 Gemini가 읽어 온 문장이며, 두 주소 모두 Claude의 환경에서는 열리지 않아 원문을 따로 대조하지 못했다.
@@ -65,8 +119,9 @@ python3 scripts/gemini-check/relay.py send page  --url "https://공개 페이지
 | 경로 | 비용 | 로그인 유지 | 검색 | 원문 읽기 | 상태 |
 |---|---|---|---|---|---|
 | **이 중계** | 무료 키 | 필요 없음 | 안 됨 | 됨 | **실제 확인.** 검색은 Claude나 GPT가 하고 Gemini는 영상과 페이지를 읽는다 |
-| **Antigravity 클라우드 자동 실행** | AI Pro 구독 한도 | Google 서버에서 실행. 켜 둔 PC가 필요 없음 | 문서에 명시되지 않음 | 클라우드 브라우저 있음 | **다음 후보, 실제 실행은 미검증.** 사용자의 로그인이 필요하다. Pro에서 가능, 시간 단위 예약과 GitHub 저장소 연결 지원 ([Remote Agents](https://antigravity.google/docs/remote-agents/), [automation](https://antigravity.google/docs/commands/automation/), 공식) |
+| **Antigravity 클라우드 자동 실행** | AI Pro 구독 한도 | Google 서버에서 실행. 켜 둔 PC가 필요 없음 | 문서에 명시되지 않음 | 클라우드 브라우저 있음 | **다음 후보, 실제 실행은 미검증.** 사용자의 로그인이 필요하다. Pro, Ultra, 조건을 갖춘 업무용에서만 가능(Free와 Plus는 안 됨), 시간 단위 예약과 GitHub 저장소 연결 지원 ([Remote Agents](https://antigravity.google/docs/remote-agents/), [automation](https://antigravity.google/docs/commands/automation/), 공식) |
 | CLI를 켜 둔 PC나 휴대폰에 설치 | 구독 한도 | 기기에 저장됨. 유효 기간은 문서에 없음 | 됨(#76) | 안 됨(#76) | 미검증. 화면 없는 Linux에서 로그인이 풀린다는 [보고](https://github.com/google-antigravity/antigravity-cli/issues/479) |
+| Muse VM의 Gemini | 구독 한도(Muse 보고) | VM에 저장(Muse 보고) | 미확인 | 미확인 | **보류.** 우편함은 `ping`과 `status`만 받고 실제 왕복도 미검증이다([설명](muse-mailbox.md), #143). 왕복이 확인된 뒤에만 검토하고 여기서 따로 만들지 않는다 |
 | CLI에 API 키 | 키의 요금 | 필요 없음 | 미확인 | 미확인 | 공식이 자동 실행용으로 안내하지만 구독 한도를 쓰지 않는다 ([인증](https://antigravity.google/docs/install/)) |
 | 로그인 파일을 Actions나 임시 서버에 복사 | - | - | - | - | **하지 않음.** 계정 전체의 인증정보가 노출될 수 있다 |
 | Gemini 앱 Deep Research | 구독 한도 | - | 됨 | 됨 | 사람이 시작하는 반자동([설명](gemini-research-bridge.md)) |
