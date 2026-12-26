@@ -47,9 +47,11 @@ export function readOnce(feed, share, { check = null, gap = 0, runs = false } = 
   return share.alone(async () => {
     feed.adopt(share.load());
     const now = feed.now();
-    if (feed.error?.until > now || (!feed.error && feed.readAt && now - feed.readAt < gap
-      && !(runs && feed.runsDue()))) return false;
-    await feed.read({ check, runs });
+    if (feed.error?.until > now) return false;
+    const fresh = !feed.error && feed.readAt && now - feed.readAt < gap;
+    if (fresh && !(runs && feed.runsDue())) return false;
+    // Opening the map right after a read must cost one request, not a whole read again.
+    if (fresh) await feed.readRuns(); else await feed.read({ check, runs });
     share.save(feed.pack());
     return true;
   });
