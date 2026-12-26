@@ -12,10 +12,12 @@ import sys
 
 from PIL import Image, ImageChops
 
+import approved
 import dashboard_version
 
 SAFE = 0.8  # maskable icons may lose everything outside a centred circle of this diameter
 FULL = 0.96  # other icons survive a circular cut too, because some launchers cut those as well
+BRANDS = {"dashboard": "nexus", "workspace": "ab-workspace"}  # app folder: whose logo it wears
 ICON = r"icons/[\w.-]+\.(?:svg|png)"
 
 
@@ -104,6 +106,17 @@ def apply(source, box, name, app=dashboard_version.APP, small=None):
     return {"source_sha256": hashlib.sha256(pathlib.Path(source).read_bytes()).hexdigest(),
             "artwork": list(art[0].size), "background": "#%02x%02x%02x" % art[2],
             "enlarged": round(largest, 2) if largest > 1 else False}
+
+
+def check_source(source, app):
+    """Only the current approved original of this app's own brand may become its icon."""
+    brand = BRANDS.get(app.resolve().name)
+    if not brand:
+        raise ValueError(f"{app}: 어느 브랜드의 앱인지 BRANDS에 적으세요")
+    _, answer = approved.verify(approved.load(), source)
+    if answer["decision"] != "approved" or not any(i.startswith(f"{brand}/logo@") for i in answer["ids"]):
+        raise ValueError(f"{brand}의 현재 승인본이 아닙니다. docs/approved-assets.md를 보세요: "
+                         + json.dumps(answer, ensure_ascii=False))
 
 
 def main():
