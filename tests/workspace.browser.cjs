@@ -105,6 +105,16 @@ async function main() {
   await fits(page, "empty");
   await page.click("#sample");
   assert.equal(await page.locator("details").count(), 1);
+
+  // Records from the work journal: what comes next, and what a person still has to check.
+  await page.click(".tabs a[href='#work']");
+  await page.waitForSelector(".plans");
+  assert.match(await page.textContent(".plans"), /급수펌프 점검2026\. 3\. 9\. · 확인 필요.*날짜 미확정/);
+  await page.click("summary:has-text('급수펌프')");
+  assert.match(await page.textContent("details[open]"), /확인할 것: 예정일 상충.*출처: 업무일지/);
+  await page.click(".tabs a[href='#projects']");
+  await page.waitForFunction(() => document.querySelector("h2.title").textContent === "프로젝트");
+  assert.equal(await page.locator(".plans").count(), 0);
   await page.evaluate(() => navigator.serviceWorker.ready);
 
   // Installable, and an app of its own.

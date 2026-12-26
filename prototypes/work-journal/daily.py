@@ -27,6 +27,8 @@ FIELDS = {"id", "op", "target", "turns", "source", "said", "confidence", *VALUES
 HEAD = {"schema", "synthetic", "day", "part", "final", "turns", "skipped", "entries"}
 LABEL = {"area": "영역", "stage": "상태", "title": "제목", "place": "위치", "equipment": "장비", "company": "업체", "symptom": "증상",
          "action": "조치", "result": "결과", "by": "작성자", "owner": "담당", "occurred": "발생일", "completed": "완료일", "due": "예정일"}
+UNCLEAR = "잘 들리지 않았거나 해석이 들어감"
+NOT_DONE = "완료했다는 말이 분명하지 않음"
 SKIPS = {"personal", "sensitive", "chat"}
 # Words that make "done" a question, a guess or a plan.
 UNSURE = re.compile(r"\?|[됐했났]나\b|같(?:은데|아|다|던데)|듯|려고|예정|할까|해야|모르겠")
@@ -139,7 +141,7 @@ def read_entry(e, data):
             need(value in STAGES, "상태")
             if value == "done" and (UNSURE.search(e["said"]) or e["source"] == "photo" or e["confidence"] == "low"):
                 value = "mentioned"
-                notes.append("완료했다는 말이 분명하지 않음")
+                notes.append(NOT_DONE)
         if key in PEOPLE and value:
             if value in SELF:
                 known = re.search(r"내가|제가|나는|저는|나도|저도|직접", e["said"])
@@ -150,7 +152,7 @@ def read_entry(e, data):
                 notes.append(f"{LABEL[key]} 미상: 분명히 말하지 않은 이름은 쓰지 않음")
         made["set"][key] = value
     if e["confidence"] == "low":
-        notes.append("잘 들리지 않았거나 해석이 들어감")
+        notes.append(UNCLEAR)
     return made, notes
 
 
@@ -223,7 +225,7 @@ def apply(entry, notes, records, home):
             record.update(values)
             fixed = {LABEL[k] for k in values}
             record["notes"] = [n for n in record["notes"] if n.split(" ")[0] not in fixed
-                               and not ("stage" in values and n.startswith("완료했다는"))]
+                               and not ("stage" in values and n == NOT_DONE)]
     else:
         same = [r for r in records if not r["dropped"] and r["area"] == values["area"] and squeeze(r["title"]) == squeeze(values["title"])
                 and all(not r[k] or not values.get(k) or squeeze(r[k]) == squeeze(values[k]) for k in ("place", "equipment"))]
@@ -234,7 +236,8 @@ def apply(entry, notes, records, home):
             record = same[-1]
             merge(record, values, notes)
     record["notes"] += [n for n in notes if n not in record["notes"]]
-    step["action"] = " · ".join(values[k] for k in ("symptom", "action", "result") if values.get(k)) or None
+    step["action"] = " · ".join(values[k] for k in ("action", "result") if values.get(k)
+                                and values.get("stage", record["stage"]) in ("doing", "done")) or None
     step["by"] = values.get("by")
     record["steps"].append(step)
     home[entry["id"]] = record
@@ -250,6 +253,8 @@ def merge(record, values, notes):
         if key == "stage":
             if order.index(value) >= order.index(old):
                 record[key] = value
+                if order.index(value) > order.index(old) and not {UNCLEAR, NOT_DONE} & set(notes):
+                    record["notes"] = [n for n in record["notes"] if n not in (UNCLEAR, NOT_DONE)]  # now said plainly
             elif old == "done" and value in ("planned", "doing"):
                 record[key] = "mentioned"
                 notes.append("완료했다고 한 뒤 다시 진행 중이라고 함")
@@ -309,7 +314,8 @@ def workspace(state, shared):
         ok = shared.get(r["id"])
         if not ok or not ok.get("by") or not ok.get("at"):
             continue
-        summary = ". ".join(f"{LABEL[k]}: {r[k]}" for k in ("place", "equipment", "company", "symptom", "action", "result") if r[k])
+        label = LABEL if r["stage"] in ("doing", "done") else {**LABEL, "action": "할 일"}  # a plan is not an action taken
+        summary = ". ".join(f"{label[k]}: {r[k]}" for k in ("place", "equipment", "company", "symptom", "action", "result") if r[k])
         out[r["area"]].append({
             "id": r["id"], "title": r["title"], "state": app_state(r), "owner": person(r["owner"] or "미상"), "share": "team",
             "summary": summary or "아직 자세한 내용이 없습니다.", "from": sorted({s["day"] for s in r["steps"]}),
@@ -317,15 +323,22 @@ def workspace(state, shared):
             "check": sorted({n.split(":")[0].split("\"")[0].strip() or "같은 업무일 수 있음" for n in r["notes"]}),
             "due": r["due"] and r["stage"] != "done" and {"date": r["due"]["date"], "time": r["due"]["time"]} or None,
             "approved": {"by": person(ok["by"]), "at": ok["at"]},
-            # Only the day is known, not the time.
-            "actions": [{"day": s["day"], "by": person(s["by"] or "미상"), "text": s["action"]} for s in r["steps"] if s["action"]]})
+            # Only the day is known, not the time. Newest first, as the app shows them.
+            "actions": [{"at": s["day"], "by": person(s["by"] or "조치자 미상"), "text": s["action"]}
+                        for s in reversed(r["steps"]) if s["action"]]})
     return out
+
+
+def module(team):
+    return ("// Made by prototypes/work-journal/daily.py from the made-up conversation there. Do not edit or put real records here.\n"
+            f"export default {json.dumps(team, ensure_ascii=False, indent=1)};\n")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=pathlib.Path)
     parser.add_argument("out", type=pathlib.Path)
+    parser.add_argument("--demo", type=pathlib.Path, help="공개 시험판에 넣을 합성 예시 파일(docs/workspace/journal.js)")
     parser.add_argument("--shared", type=pathlib.Path, help="팀 공개를 승인한 기록의 목록")
     args = parser.parse_args(argv)
     if args.folder.resolve() == args.out.resolve():
@@ -335,7 +348,10 @@ def main(argv=None):
     shared = json.loads(args.shared.read_text("utf-8")) if args.shared else {}
     write(args.out / "private.json", {**state, "schedule": schedule(state)})
     write(args.out / "current.json", current(state))
-    write(args.out / "workspace.json", workspace(state, shared))
+    team = workspace(state, shared)
+    write(args.out / "workspace.json", team)
+    if args.demo:
+        args.demo.write_text(module(team), "utf-8")
     look = [r for r in state["records"] if r["notes"]]
     print(json.dumps({"records": len(state["records"]), "check": len(look), "held": len(state["held"]),
                       "failures": state["failures"], "days": state["days"]}, ensure_ascii=False, indent=1))

@@ -23,6 +23,8 @@ footer { display: grid; gap: var(--s1); justify-items: start; padding-bottom: va
 .body { display: grid; gap: 12px; padding: 0 18px 18px; }
 .steps { display: grid; gap: 12px; padding: 0; list-style: none; }
 .steps li { padding-left: 14px; border-left: 2px solid var(--line); }
+.plans ul { display: grid; gap: 12px; margin-top: 12px; padding: 0; list-style: none; }
+.plans li { display: grid; gap: 2px; }
 .empty { justify-items: center; padding-block: 40px; text-align: center; }
 
 .tabs a { padding: 4px; font-size: var(--sub); text-align: center; }
