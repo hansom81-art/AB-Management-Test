@@ -50,6 +50,7 @@ NEED = {"ram": 9 * GB, "disk": 1 * GB}  # measured peak is in docs/media-studio.
 SIZES = {"square": (768, 768), "wide": (896, 512), "tall": (512, 896), "draft": (512, 512)}
 # The first picture is drawn at full size, then the video is made smaller: each redraw costs minutes on a CPU.
 VIDEO = {"square": (512, 512), "wide": (768, 448), "tall": (448, 768), "draft": (512, 512)}
+WEIGHTS = "q8_0"     # smaller weights while running: 3.7 instead of 6.4 GB at the same speed (docs/media-studio.md)
 STEPS = 18
 FRAMES = 9          # pictures the model draws for one video
 STRENGTH = 0.25     # how much of each one is redrawn
@@ -338,7 +339,7 @@ class Studio:
 
     def draw(self, job, out, steps, extra=(), sizes=SIZES):
         width, height = sizes[job["size"]]
-        self.call(job, [self.where["engine"], "-m", self.where["model"], "-p", job["prompt"], "-n", AVOID,
+        self.call(job, [self.where["engine"], "-m", self.where["model"], "--type", WEIGHTS, "-p", job["prompt"], "-n", AVOID,
                         "-W", width, "-H", height, "--steps", steps, "--cfg-scale", 6, "--sampling-method", "dpm++2m",
                         "--scheduler", "karras", "--seed", job["seed"], "--diffusion-fa", "-t", os.cpu_count(),
                         "--disable-image-metadata", "-o", out, *extra], advance=True)
