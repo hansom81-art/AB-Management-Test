@@ -10,7 +10,7 @@ const DOCS = path.join(__dirname, "..", "docs");
 const BASE = "/AB-Management-Test/";
 const AREAS = { work: "업무 현황", projects: "프로젝트", lab: "AI Lab", library: "자료실" };
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
-  ".webmanifest": "application/manifest+json" };
+  ".webmanifest": "application/manifest+json", ".json": "application/json" };
 const APPROVED = JSON.parse(fs.readFileSync(path.join(__dirname, "../design/approved.json")));
 const SUBTITLE = APPROVED.find(i => i.project === "ab-workspace" && i.asset === "home-subtitle" && i.state === "approved").value;
 const shots = process.env.SHOTS, site = process.env.SITE;

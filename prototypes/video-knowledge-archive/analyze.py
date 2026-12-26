@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 import archive
+import evidence
 
 HERE = pathlib.Path(__file__).parent
 PROMPT = (HERE / "prompt.md").read_text(encoding="utf-8")
@@ -82,7 +83,8 @@ class Keep:
 class Gemini:
     name, synthetic = "gemini", False
 
-    def __init__(self, model=None, address=None, wait=time.sleep):
+    def __init__(self, model=None, address=None, wait=time.sleep, deep=False):
+        self.deep = deep
         self.model = model or os.environ.get("VIDEO_ARCHIVE_MODEL") or "gemini-3.5-flash-lite"
         self.address, self.wait = address, wait
 
@@ -99,27 +101,22 @@ class Gemini:
     def duration(self, url):
         return None  # The API does not report it; the owner may type it in.
 
-    def ask(self, video, text):
+    def ask(self, video, text, rules=PROMPT, shape=None):
         from google import genai
         from google.genai import types
         client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(
             base_url=self.address, timeout=TIMEOUT * 1000,
             retry_options=types.HttpRetryOptions(attempts=1)))  # Retries are counted in section().
         return client.interactions.create(
-            model=self.model, store=False, system_instruction=PROMPT,
+            model=self.model, store=False, system_instruction=rules,
             input=[video, {"type": "text", "text": text}],
-            response_format={"type": "text", "mime_type": "application/json", "schema": answer_schema()})
+            response_format={"type": "text", "mime_type": "application/json", "schema": answer_schema()} if shape is None else shape)
 
-    def section(self, url, start, end, spend):
-        video, text = {"type": "video", "uri": url}, "Analyse the whole video."
-        if end is not None:
-            video["processing"] = {"type": "static", "start_offset": f"{start}s", "end_offset": f"{end}s"}
-            text = (f"This is the section from {start // 60:02d}:{start % 60:02d} to {end // 60:02d}:{end % 60:02d} "
-                    "of a longer video. Give times from the start of the whole video.")
+    def send(self, spend, *asked):
         for turn in range(TRIES):
             spend()
             try:
-                reply = self.ask(video, text)
+                reply = self.ask(*asked)
                 break
             except Exception as error:  # The SDK has several error families; none may escape with the key or content.
                 status = getattr(error, "status_code", None)
@@ -131,6 +128,25 @@ class Gemini:
                 raise archive.Bad(code.get(status, "unreachable" if lost or status in AGAIN else "provider")) from None
         if reply.status != "completed":
             raise archive.Bad("incomplete")
+        return reply
+
+    def evidence(self, url, duration, spend):
+        def ask(kind, question):
+            how = {"type": "static", "content_layers": ["audio"]}  # Without the frames, on-screen text cannot pass for speech.
+            if kind != "sound":
+                start, end = kind.removeprefix("clip:").split("-")
+                how = {"type": "static", "start_offset": f"{start}s", "end_offset": f"{end}s"}
+            reply = self.send(spend, {"type": "video", "uri": url, "processing": how}, "Follow the instructions.", question, {"type": "text"})
+            return reply.output_text, self.model, None
+        return evidence.collect(ask, duration)
+
+    def section(self, url, start, end, spend):
+        video, text = {"type": "video", "uri": url}, "Analyse the whole video."
+        if end is not None:
+            video["processing"] = {"type": "static", "start_offset": f"{start}s", "end_offset": f"{end}s"}
+            text = (f"This is the section from {start // 60:02d}:{start % 60:02d} to {end // 60:02d}:{end % 60:02d} "
+                    "of a longer video. Give times from the start of the whole video.")
+        reply = self.send(spend, video, text)
         try:
             content = json.loads(reply.output_text)
         except (TypeError, ValueError):
@@ -171,6 +187,8 @@ def run(store, provider, key, fill=False, limit=20):
                 error = bad.code
                 break
             made["parts"] = [*made["parts"], {"start": start, "end": end, "content": content}]
+        if made["parts"] and not error and getattr(provider, "deep", False):
+            made["evidence"] = provider.evidence(url, duration, lambda: store.spend(limit))
         # A failed rerun must not replace a fuller analysis with a shorter one.
         if made["parts"] and not (error and old and len(made["parts"]) < len(old["parts"])):
             store.take(made)

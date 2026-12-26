@@ -189,22 +189,28 @@ async function homePage() {
   ].flat();
 }
 
+/** "3:25" and "1:03:25" as seconds; a number alone is minutes. */
+const lasting = text => {
+  const parts = text.trim().split(":").map(Number);
+  return text.trim() ? parts.length === 1 ? parts[0] * 60 : parts.reduce((sum, n) => sum * 60 + n, 0) : null;
+};
+
 async function addPage() {
   const first = await api("videos");
   const url = el("input", { type: "url", required: true, placeholder: "https://www.youtube.com/watch?v=...", autocomplete: "off", value: shared });
   shared = "";
-  const minutes = el("input", { type: "number", min: 1, max: 1440, step: 1, inputMode: "numeric", placeholder: "선택" });
+  const length = el("input", { placeholder: "선택. 예: 3:25", pattern: "\\s*([0-9]{1,2}:)?[0-9]{1,4}(:[0-5][0-9])?\\s*", title: "분:초 또는 시:분:초" });
   const name = el("input", { maxLength: 200, placeholder: trial ? "선택. 시연판은 제목을 가져오지 못합니다" : "선택. 비우면 YouTube의 제목" });
-  const add = async (address, length) => {
-    const got = await api("videos", "POST", { url: address, title: name.value, duration: length ? Number(length) * 60 : null });
+  const add = async (address, time = "") => {
+    const got = await api("videos", "POST", { url: address, title: name.value, duration: lasting(time) });
     notice(!got.created ? "이미 있는 영상입니다. 기존 기록을 엽니다." : analysing() ? "영상을 등록하고 분석을 시작했습니다." : "영상을 보관했습니다.");
     location.hash = got.id;
   };
   showMode(first.provider);
   return [
     el("h2", { className: "title" }, "영상 등록"),
-    el("form", { className: "panel", onsubmit: act(() => add(url.value, minutes.value)) },
-      el("div", { className: "add" }, field("영상 주소", url), analysing() ? field("길이(분)", minutes) : field("제목", name), el("button", { className: "main" }, analysing() ? "분석하기" : "보관하기")),
+    el("form", { className: "panel", onsubmit: act(() => add(url.value, length.value)) },
+      el("div", { className: "add" }, field("영상 주소", url), analysing() ? field("길이(분:초)", length) : field("제목", name), el("button", { className: "main" }, analysing() ? "분석하기" : "보관하기")),
       first.examples.length ? el("div", { className: "row" }, el("span", { className: "soft" }, "예시로 해 보기:"),
         first.examples.map((x, i) => button(`예시 ${i + 1}`, act(() => add(x))))) : null),
     trial ? null : importer("분석 결과·검수 결과·백업 파일 넣기", "Gemini 분석 결과, GPT 검수 결과, 이 프로그램에서 내보낸 파일을 구분해서 넣습니다."),
@@ -246,6 +252,26 @@ function again(running, work) {
   if (running) timer = setTimeout(work, 1500);
 }
 
+const TROUBLE = { no_length: "영상 길이를 몰라 확인하지 못했습니다. 등록할 때 길이를 적으면 확인합니다.", too_long: "10분이 넘는 영상은 아직 다시 확인하지 않습니다." };
+const STAGE = { speech: "받아쓰기와 번역", sound: "소리만 다시 듣기", screen: "화면 글자 다시 보기" };
+const SEEN = { confirmed: ["다시 봐도 같음", "approved"], partly: ["다시 봐도 일부 같음", "pending"], unconfirmed: ["다시 봤을 때 못 찾음", "pending"], unchecked: ["다시 보지 않음", ""] };
+
+/** The words, their translation and the text on screen, each with whether a second, separate look agreed. */
+function proof(e) {
+  if (!e) return [];
+  const said = x => el("li", {}, jump(x), el("div", {}, el("div", {}, x.original), x.korean !== x.original ? el("div", { className: "korean" }, x.korean) : null,
+    badge(x.heard ? "소리로도 확인" : "소리로 확인 안 됨", x.heard ? "approved" : "pending")));
+  return [
+    ...e.trouble.map(t => el("p", { className: "notice" }, TROUBLE[t] || `${STAGE[t.split(":")[0]]}를 끝내지 못했습니다. ${WHY[t.split(":")[1]] || ""}`)),
+    e.lines.length ? part(e.language.startsWith("ko") ? "들리는 말" : "들리는 말과 번역",
+      el("p", { className: "soft" }, "Gemini가 화면과 소리로 한 번, 소리만으로 한 번 따로 받아 적어 비교했습니다. 사람이 원본과 대조한 것은 아닙니다."),
+      el("ul", { className: "moments" }, e.lines.map(said))) : null,
+    e.missed.length ? part("받아쓰기에서 빠졌거나 다르게 들린 말", el("ul", { className: "moments" }, e.missed.map(x => el("li", {}, jump(x), el("span", {}, x.text))))) : null,
+    e.screen.length ? part("화면에 나온 글자", el("ul", { className: "moments" }, e.screen.map(x => el("li", {}, jump(x), el("div", {}, x.text, " ", badge(...SEEN[x.check])))))) : null,
+    e.unsure.length ? part("번역에서 불확실한 것", el("ul", {}, e.unsure.map(u => el("li", {}, u)))) : null,
+  ];
+}
+
 const part = (title, ...body) => el("section", { className: "panel" }, el("h3", {}, title), ...body);
 const jump = m => m.link ? link(m.link, m.at, "jump") : el("span", {}, m.at || "", m.doubt ? el("div", { className: "soft" }, "시각 확인 필요") : null);
 
@@ -263,6 +289,7 @@ function findings(v, a) {
       el("div", {}, c.text), el("div", { className: "row soft" }, `${c.by || "말한 사람 모름"}의 주장`,
         badge(CHECK[c.check], { supported: "approved", disputed: "bad" }[c.check] || "pending"), c.health ? badge("건강") : null,
         c.at ? jump(c) : null, c.source ? link(c.source, "근거 보기", "jump") : null))))) : null,
+    ...proof(a.evidence),
   ];
 }
 

@@ -283,3 +283,40 @@ test("a request fits the app's own model", async () => {
   const last = convert(w.run("view").list.find(x => x.state === "done" && !x.old)), ended = add(made.data, { ...last.record, case: made.case });
   assert.deepEqual([ended.result, ended.data.cases.length, ended.data.cases[0].actions.length], ["updated", 1, 2]);
 });
+
+test("the check of the installation names the next step and finds what is broken", () => {
+  const w = world("2026-03-02T01:00:00Z"), run = () => w.run("setupCheck"), next = () => run().find(x => !x.ok);
+  w.values = [HEAD, row(1, "전구 교체")];
+  assert.equal(next().name, "웹 앱 배포");
+  w.run("doGet", {});
+  assert.equal(next().name, "이 휴대폰 등록");
+  w.run("register", w.device());
+  assert.equal(next().name, "시험 알림 수신");
+  w.run("receipt", String(w.now), String(w.now + 900));
+  assert.deepEqual([next().name, next().bad], ["시트 연결", false]);
+  const { sheet, gid, row: at, cols } = w.run("inspect", "https://docs.google.com/spreadsheets/d/1234567890abcdefghijklmn/edit#gid=7");
+  w.run("start", { sheet, gid, row: at, cols });
+  assert.ok(run().every(x => x.ok), JSON.stringify(run()));
+  assert.equal(w.pushes.length, 0, "checking sends nothing");
+  const kept = JSON.stringify(w.props);
+  run();
+  assert.equal(JSON.stringify(w.props), kept, "checking changes nothing");
+  assert.doesNotMatch(JSON.stringify(run()), /전구/);
+  w.broken = "GoogleJsonResponseException: API call failed with error: The caller does not have permission";
+  assert.deepEqual([next().name, next().bad], ["시트 연결", true]);
+  assert.match(next().fix, /보기 권한을 요청/);
+  assert.match(w.run("view").error, /보기 권한을 요청/);
+  w.run("stop");
+  w.broken = null;
+  assert.equal(next().name, "자동 확인");
+  w.code_("Sheets = undefined");
+  assert.match(next().fix, /appsscript\.json/);
+});
+
+test("every known error is recognised, and an unknown one is shown as it is", () => {
+  const w = world("2026-03-02T01:00:00Z"), explain = w.code_("explain");
+  for (const [words, answer] of [["ParseError: Unexpected token = Line 107", "코드 복사"], ["Script function not found: doGet", "저장한 뒤"],
+    ["Google Sheets API has not been used in project 1 before or it is disabled", "서비스"], ["Service invoked too many times for one day: urlfetch", "기다리면"],
+    ["This operation is not supported for this document", "엑셀"], ["Requested entity was not found.", "보기 권한"]]) assert.ok(explain(new Error(words)).includes(answer), words);
+  assert.equal(explain("처음 보는 오류"), "처음 보는 오류");
+});

@@ -103,6 +103,10 @@ python3 scripts/gemini-check/relay.py send "clip:0-19" --model gemini-3.7-flash 
 
 **GPT 독립 검수(Q-137-1, 2026-12-26):** 문서 답 4개는 GPT가 원문을 직접 열어 모두 일치. 영상 답은 GPT도 영상을 볼 수 없어 **미확인**이다. 두 모델의 답이 같은 것은 원본 검증이 아니다. Gemini와 별개인 근거는 분석 전에 검색으로 찾은 영상 제목("필수 스킬 5개")과 설명의 스킬 이름 3개(#85)뿐이고, 나머지 이름 2개와 화면 글자는 원본과 대조하지 못했다. 이후 [구간과 소리로 다시 확인](#영상-답의-근거-확인)했으나 이것도 Gemini의 답이다.
 
+### 무료 조사 한 번을 끝까지 (#184, 2026-12-26 UTC)
+
+예약으로 시작된 세션에서 사용자의 로그인이나 조작 없이, Claude가 검색해 찾은 공식 페이지 3개를 Gemini가 읽었다. 모두 요청한 주소를 연 기록이 있다([1](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51969905698), [2](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51969904936), [3](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51969904837)). 결과는 [무료 GPU 비교](media-studio.md#무료-온라인-gpu-비교-184)에 있다. 이것이 지금 쓸 수 있는 무인 조사 방법이며 Deep Research 제품은 아니다.
+
 ### 검색이 429인 이유
 
 무료 키에는 Google 검색이 포함되지 않는 것으로 판단한다. 아래는 Gemini가 읽어 온 문장이며, 두 주소 모두 Claude의 환경에서는 열리지 않아 원문을 따로 대조하지 못했다.

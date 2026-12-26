@@ -21,6 +21,8 @@ function serve(site) {
   const server = http.createServer((request, reply) => {
     let name = request.url.split("?")[0].replace(/^\/repo\/dashboard\//, "");
     if (!name) name = "index.html";
+    // Published next to the app (#184). Only the check that is about it gets it.
+    if (request.url === "/repo/status/nexus.json" && site.status) return reply.writeHead(200, { "content-type": "application/json" }).end(site.status);
     const file = path.join(site.root, name);
     if (request.url.startsWith("/repo/dashboard/") && fs.existsSync(file)) {
       let body = fs.readFileSync(file);
@@ -212,6 +214,30 @@ async function main() {
       await page.waitForTimeout(300);
       assert.equal(asked, before, "the map asks nothing while a limit is in force");
       await context.close();
+    }
+
+    // The same start, with the published records: the work shows, marked as old and with its time (#184).
+    {
+      site.status = fs.readFileSync(path.join(__dirname, "../docs/status/nexus.json"), "utf8");
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ko-KR", deviceScaleFactor: shots ? 2 : 1 });
+      let asked = 0;
+      await context.route("https://api.github.com/**", route => { if (!route.request().url().endsWith("/rate_limit")) asked += 1; return route.fulfill({ status: 403, body: "{}",
+        headers: headers({ "x-ratelimit-limit": "60", "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 1800) }) }); });
+      const page = await context.newPage();
+      await page.goto(url);
+      await page.waitForSelector("#problem:has-text('아래는 이전 정보입니다')");
+      assert.match(await page.textContent("#checked"), /^이전 정보 · .* 기준/);
+      assert.ok(Number(await page.textContent("#tab-done b")) > 20);
+      assert.equal(await page.textContent("#tab-decide b"), "–"); // an old request is not a task
+      await page.click("#tab-done");
+      assert.ok(await page.locator(".card").count() >= 10);
+      const before = asked;
+      if (shots) await page.screenshot({ path: `${shots}/published.png` });
+      await page.reload();
+      await page.waitForSelector("#problem:has-text('아래는 이전 정보입니다')");
+      assert.equal(asked, before, "nothing is asked again before the limit ends");
+      await context.close();
+      site.status = null;
     }
 
     // Flow and Map: two entries, one tap each, everything about a part on one screen (#153 to #155).

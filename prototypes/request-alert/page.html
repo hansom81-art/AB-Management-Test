@@ -108,6 +108,17 @@ function connect(found) {
       await refresh(); toast(`시작했습니다. 이미 있던 요청 ${n}건은 알리지 않습니다.`);
     }, null, "main"), button("취소", () => settings())));
 }
+/** Filled in after the page is there, because reading the sheet takes a moment. */
+function health() {
+  const box = el("div", { class: "panel", id: "health" }, el("h2", {}, "설치 점검"), soft("확인하는 중"));
+  call("setupCheck").then(all => {
+    const left = all.filter(x => !x.ok), first = left.find(x => x.bad) ?? left[0];
+    box.replaceChildren(el("h2", {}, "설치 점검"), el("p", {}, first ? `다음 할 일: ${first.fix}` : "모두 정상입니다."),
+      el("details", {}, el("summary", {}, `${all.length}개 중 ${all.length - left.length}개 완료`), el("ul", {}, all.map(x => el("li", {},
+        el("span", { class: `badge ${x.ok ? "ok" : x.bad ? "bad" : "ask"}` }, x.ok ? "완료" : x.bad ? "오류" : "할 일"), x.name)))));
+  }, error => box.replaceChildren(el("h2", {}, "설치 점검"), soft(`점검하지 못했습니다: ${error.message ?? error}`)));
+  return box;
+}
 function settings(found) {
   place = "settings";
   const p = data.policy, clock = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -115,7 +126,7 @@ function settings(found) {
   const check = (id, name, on) => el("label", { class: "check" }, field[id] = el("input", { type: "checkbox", checked: on }), name);
   const days = ["일", "월", "화", "수", "목", "금", "토"].map((d, i) => check(`day${i}`, d, p.days.includes(i)));
   const minutes = id => { const [h, m] = field[id].value.split(":").map(Number); return h * 60 + m; }, number = id => Number(field[id].value), words = id => field[id].value.split(",");
-  show(data.set && el("div", { class: "row" }, button("목록", refresh)), warnings(),
+  show(data.set && el("div", { class: "row" }, button("목록", refresh)), warnings(), !found && health(),
     el("div", { class: "panel" }, el("h2", {}, "휴대폰"),
       data.devices.map(d => el("div", { class: "row" }, el("span", {}, `등록됨 · ${when(d.at)}`), button("지우기", async () => { await call("forget", d.id); await reload(); settings(); }, "지웠습니다", "danger"))),
       soft("알림을 받을 휴대폰에서 이 화면을 열고 누르세요."),

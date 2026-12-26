@@ -681,9 +681,9 @@ class PublicRelay(Case):
     def test_question_fits_the_relay(self):
         gemini_relay.actions.request("video", gemini_relay.QUESTION, self.URL)
 
-    def test_only_the_agreed_video_is_in_the_repository(self):
+    def test_only_the_agreed_videos_are_in_the_repository(self):
         files = [json.loads(p.read_text(encoding="utf-8")) for p in (APP / "public-test").iterdir() if not p.name.endswith(".review.json")]
-        self.assertEqual({archive.read_analysis(f)["url"] for f in files}, gemini_relay.PUBLIC_TESTS)
+        self.assertEqual({archive.read_analysis(f)["url"] for f in files}, set(gemini_relay.PUBLIC_TESTS))
 
 
 class Files(unittest.TestCase):

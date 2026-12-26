@@ -40,6 +40,39 @@
           "properties": {"frames": {"type": "boolean"}, "audio": {"type": "boolean"}}}
       }
     },
+    "speech": {
+      "type": "object", "additionalProperties": false, "required": ["language", "lines", "screen", "unsure"],
+      "properties": {
+        "language": {"type": "string", "maxLength": 40},
+        "lines": {"type": "array", "maxItems": 400, "items": {"type": "object", "additionalProperties": false, "required": ["at", "original", "korean"],
+          "properties": {"at": {"type": "string", "pattern": "^([0-9]{1,2}:[0-5][0-9]|[0-9]{1,3}):[0-5][0-9]$"}, "original": {"type": "string", "minLength": 1, "maxLength": 1000}, "korean": {"type": "string", "minLength": 1, "maxLength": 1000}}}},
+        "screen": {"type": "array", "maxItems": 200, "items": {"type": "object", "additionalProperties": false, "required": ["at", "text"],
+          "properties": {"at": {"type": "string", "pattern": "^([0-9]{1,2}:[0-5][0-9]|[0-9]{1,3}):[0-5][0-9]$"}, "text": {"type": "string", "minLength": 1, "maxLength": 1000}}}},
+        "unsure": {"type": "array", "maxItems": 60, "items": {"type": "string", "minLength": 1, "maxLength": 500}}}
+    },
+    "sound": {
+      "type": "object", "additionalProperties": false, "required": ["lines"],
+      "properties": {"lines": {"type": "array", "maxItems": 400, "items": {"type": "object", "additionalProperties": false, "required": ["at", "text"],
+        "properties": {"at": {"type": "string", "pattern": "^([0-9]{1,2}:[0-5][0-9]|[0-9]{1,3}):[0-5][0-9]$"}, "text": {"type": "string", "minLength": 1, "maxLength": 1000}}}}}
+    },
+    "evidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["prompt", "until", "language", "lines", "missed", "screen", "unsure", "calls", "trouble"],
+      "properties": {
+        "prompt": {"type": "string", "minLength": 1, "maxLength": 60},
+        "until": {"type": ["integer", "null"], "minimum": 1, "maximum": 86400},
+        "language": {"type": "string", "maxLength": 40},
+        "lines": {"type": "array", "maxItems": 400, "items": {"type": "object", "additionalProperties": false, "required": ["at", "original", "korean", "heard"],
+          "properties": {"at": {"type": "string", "pattern": "^([0-9]{1,2}:[0-5][0-9]|[0-9]{1,3}):[0-5][0-9]$"}, "original": {"type": "string", "minLength": 1, "maxLength": 1000}, "korean": {"type": "string", "minLength": 1, "maxLength": 1000}, "heard": {"type": "boolean", "description": "the sound alone gave the same sentence"}}}},
+        "missed": {"type": "array", "maxItems": 400, "description": "heard in the sound alone, missing in lines", "items": {"type": "object", "additionalProperties": false, "required": ["at", "text"],
+          "properties": {"at": {"type": "string", "pattern": "^([0-9]{1,2}:[0-5][0-9]|[0-9]{1,3}):[0-5][0-9]$"}, "text": {"type": "string", "minLength": 1, "maxLength": 1000}}}},
+        "screen": {"type": "array", "maxItems": 200, "items": {"type": "object", "additionalProperties": false, "required": ["at", "text", "check"],
+          "properties": {"at": {"type": "string", "pattern": "^([0-9]{1,2}:[0-5][0-9]|[0-9]{1,3}):[0-5][0-9]$"}, "text": {"type": "string", "minLength": 1, "maxLength": 1000}, "check": {"type": "string", "enum": ["confirmed", "partly", "unconfirmed", "unchecked"]}}}},
+        "unsure": {"type": "array", "maxItems": 60, "items": {"type": "string", "minLength": 1, "maxLength": 500}},
+        "calls": {"type": "array", "maxItems": 10, "items": {"type": "object", "additionalProperties": false, "required": ["what", "model", "run"],
+          "properties": {"what": {"type": "string", "enum": ["speech", "sound", "screen"]}, "model": {"type": "string", "maxLength": 100}, "run": {"type": ["string", "null"], "maxLength": 300}}}},
+        "trouble": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 60}}}
+    },
     "analysis": {
       "type": "object",
       "additionalProperties": false,
@@ -58,7 +91,8 @@
           "properties": {
             "start": {"type": "integer", "minimum": 0},
             "end": {"type": ["integer", "null"], "minimum": 1},
-            "content": {"$ref": "#/$defs/content"}}}}
+            "content": {"$ref": "#/$defs/content"}}}},
+        "evidence": {"$ref": "#/$defs/evidence"}
       }
     },
     "review": {
