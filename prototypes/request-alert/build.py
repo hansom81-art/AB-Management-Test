@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Joins the sources into one Code.gs that can be pasted into Apps Script. See docs/request-alert.md."""
+import base64
+import json
+import pathlib
+
+HERE = pathlib.Path(__file__).parent
+ROOT = HERE.parents[1]
+
+
+def code():
+    app = ROOT / "docs" / "workspace"
+    icon = app / json.loads((app / "manifest.webmanifest").read_text())["icons"][0]["src"]  # always the app's current logo
+    page = (HERE / "page.html").read_text()
+    for name, text in {"/*BASE*/": (ROOT / "design" / "base.css").read_text(),
+                       "/*ICON*/": "data:image/png;base64," + base64.b64encode(icon.read_bytes()).decode()}.items():
+        assert page.count(name) == 1, name
+        page = page.replace(name, text)
+    parts = [(HERE / name).read_text() for name in ("rules.js", "push.js", "server.js")]
+    return "\n".join([*parts, f"const PAGE = {json.dumps(page, ensure_ascii=False)};\n"])
+
+
+TARGET = ROOT / "docs" / "workspace" / "alert" / "code.js"
+
+
+def module():
+    """What the setup page copies: the script and its settings."""
+    parts = {"code": code(), "manifest": (HERE / "appsscript.json").read_text()}
+    return ("// Made by prototypes/request-alert/build.py. Do not edit.\n"
+            + "".join(f"export const {name} = {json.dumps(text, ensure_ascii=False)};\n" for name, text in parts.items()))
+
+
+if __name__ == "__main__":
+    TARGET.write_text(module())
+    print(TARGET.relative_to(ROOT))

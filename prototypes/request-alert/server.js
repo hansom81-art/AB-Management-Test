@@ -1,0 +1,253 @@
+// Google Apps Script: reads the sheet, keeps the state, sends the alerts. Runs in the owner's account only.
+const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/";
+const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.notify\.windows\.com)\//;
+const props = () => PropertiesService.getScriptProperties();
+const load = (name, other) => JSON.parse(props().getProperty(name) ?? "null") ?? other;
+const save = (name, value) => props().setProperty(name, JSON.stringify(value));
+const bytes = list => list.map(b => b & 255), signed = list => list.map(b => (b << 24) >> 24);
+const hmac = (key, data) => bytes(Utilities.computeHmacSha256Signature(signed(data), signed(key)));
+const sha = data => bytes(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, signed(data)));
+const web = data => Utilities.base64EncodeWebSafe(signed(data)).replace(/=+$/, "");
+const unweb = text => bytes(Utilities.base64DecodeWebSafe(text + "=".repeat((4 - (text.length % 4)) % 4)));
+/** Apps Script has no random bytes. getUuid is backed by a secure generator (122 bits each), so three are hashed together. */
+const random = n => sha(ascii(Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid())).slice(0, n);
+const newId = () => web(random(9));
+const policyNow = () => ({ ...POLICY, ...load("policy", {}) });
+
+/** Script properties hold 9 KB each and 500 KB in all. A new copy is complete before the old one is let go. */
+function loadItems() {
+  const at = load("items");
+  if (!at) return null;
+  const all = props().getProperties(); // one call, however many parts there are
+  const text = Array.from({ length: at.parts }, (_, i) => all[`items.${at.copy}.${i}`]).join("");
+  return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(text), "application/x-gzip")).getDataAsString());
+}
+function saveItems(items) {
+  const text = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(items))).getBytes());
+  if (text.length > 220000) throw new Error("시트의 요청이 너무 많아 저장할 수 없습니다. 오래된 요청을 다른 탭으로 옮겨 주세요.");
+  const old = load("items"), copy = old?.copy === "a" ? "b" : "a", parts = text.match(/.{1,8000}/g);
+  props().setProperties(Object.fromEntries(parts.map((p, i) => [`items.${copy}.${i}`, p])));
+  save("items", { copy, parts: parts.length });
+  for (let i = 0; i < (old?.parts ?? 0); i++) props().deleteProperty(`items.${old.copy}.${i}`);
+}
+
+function tabs(sheet) {
+  return Sheets.Spreadsheets.get(sheet, { fields: "sheets.properties(sheetId,title,gridProperties)" }).sheets.map(s => s.properties)
+    .filter(t => t.gridProperties);
+}
+const table = (sheet, tab) => Sheets.Spreadsheets.Values.get(sheet, `'${tab.replace(/'/g, "''")}'`).values ?? [];
+/** Follows the tab by its number, so renaming it is harmless. */
+function readSheet(config, policy) {
+  const list = tabs(config.sheet), tab = list.find(t => t.sheetId === config.gid);
+  if (!tab) throw new Error("설정한 탭이 시트에 없습니다");
+  return { rows: readRows(table(config.sheet, tab.title), config, policy), extra: list.filter(t => !config.known.includes(t.sheetId)).map(t => t.sheetId) };
+}
+
+function locked(work) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw new Error("다른 작업이 진행 중입니다. 잠시 뒤 다시 눌러 주세요.");
+  try { return work(); } finally { lock.releaseLock(); }
+}
+
+function vapid() {
+  let secret = props().getProperty("vapid");
+  if (!secret) props().setProperty("vapid", secret = web(toBytes(scalar(random(32)))));
+  return toInt(unweb(secret));
+}
+
+/** Sends to every registered device. A device that no longer exists is removed. True when at least one accepted it. */
+function push(message) {
+  const devices = load("devices", []), now = Date.now(), secret = devices.length ? vapid() : null, dead = [];
+  let ok = false, trouble = "";
+  for (const d of devices) {
+    const part = value => web(ascii(JSON.stringify(value)));
+    const claim = `${part({ typ: "JWT", alg: "ES256" })}.${part({ aud: d.endpoint.match(/^https:\/\/[^/]+/)[0], exp: Math.floor(now / 1000) + 43200, sub: SITE })}`;
+    const body = seal(ascii(JSON.stringify({ ...message, s: now, u: props().getProperty("app") })), { p256dh: unweb(d.p256dh), auth: unweb(d.auth) }, hmac, random);
+    let code = 0;
+    try {
+      code = UrlFetchApp.fetch(d.endpoint, {
+        method: "post", contentType: "application/octet-stream", payload: signed(body), muteHttpExceptions: true, followRedirects: false,
+        headers: { "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: message.k === "day" ? "normal" : "high",
+          Topic: message.r ?? message.k, Authorization: `vapid t=${claim}.${web(sign(secret, sha(ascii(claim)), random))}, k=${web(publicKey(secret))}` },
+      }).getResponseCode();
+    } catch { /* no answer: tried again at the next turn */ }
+    if (code >= 200 && code < 300) ok = true;
+    else if (code === 404 || code === 410) dead.push(d.endpoint);
+    else trouble = `알림 서버 응답 ${code || "없음"}`;
+  }
+  if (dead.length) save("devices", devices.filter(d => !dead.includes(d.endpoint)));
+  if (trouble || dead.length) save("pushTrouble", { at: now, text: trouble || "휴대폰 등록이 만료되었습니다. 다시 등록해 주세요." });
+  else if (ok) props().deleteProperty("pushTrouble");
+  return ok;
+}
+/** Used only when no phone accepted the alert. Says nothing about the request. */
+function mail(subject) {
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), `[AB WORKSPACE] ${subject}`,
+    `휴대폰 알림을 보내지 못해 메일로 알립니다.\n내용은 로그인한 뒤 확인하세요.\n\n${props().getProperty("app") ?? ""}`);
+}
+
+/** The time trigger. Reads the sheet instead of waiting for edit events, which API and script changes never raise. */
+function tick() {
+  const began = Date.now(), config = load("config"), policy = policyNow();
+  if (!config) return;
+  const today = new Date(began + KST).toISOString().slice(0, 10);
+  let used = load("used", {});
+  if (used.day !== today) used = { day: today, ms: 0 };
+  if (!turn(began, policy, used.ms)) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    const health = load("health", {});
+    try {
+      check(config, policy, began, today, health);
+      Object.assign(health, { ok: Date.now(), fails: 0, error: "" });
+    } catch (error) {
+      health.fails = (health.fails ?? 0) + 1;
+      health.error = String(error.message ?? error).slice(0, 200);
+      if (health.fails >= 3 && !(began - health.told < 240 * MIN) && working(began, policy) === began) {
+        health.told = began;
+        if (!push({ k: "stop" })) mail("업무 요청 확인이 멈췄습니다");
+      }
+    }
+    save("health", health);
+  } finally {
+    save("used", { ...used, ms: used.ms + Date.now() - began });
+    lock.releaseLock();
+  }
+}
+function check(config, policy, now, today, health) {
+  const before = loadItems(), { rows, extra } = readSheet(config, policy);
+  // Starting over in silence would mark requests nobody has read as known.
+  if (!before) throw new Error("저장된 기록이 없습니다. 설정에서 다시 시작해 주세요.");
+  const { items } = compare(before, rows, now, policy, newId);
+  // Saved before sending: a run that dies in between repeats an alert and never loses one.
+  if (JSON.stringify(before) !== JSON.stringify(items)) saveItems(items);
+  let any = false, failed = false;
+  const list = due(items, now, policy);
+  for (const note of notices(list)) {
+    const about = note.r ? list.filter(x => x.i === note.r) : list;
+    let ok = push(note);
+    if (!ok && about.some(x => !x.n)) { mail("새 업무 요청이 있습니다"); ok = true; }
+    if (ok) { about.forEach(x => sent(x, now, policy)); any = true; } else failed = true;
+  }
+  if (any) saveItems(items);
+  if (extra.length && !health.tab) { health.tab = 1; push({ k: "tab" }); }
+  if (!extra.length) delete health.tab;
+  // The morning message is how the user notices that everything has stopped: it does not come.
+  if (policy.daily && working(now, policy) === now && props().getProperty("day") !== today) {
+    props().setProperty("day", today);
+    if (!any && !push({ k: "day", n: items.filter(waiting).length })) mail("휴대폰 알림이 연결되어 있지 않습니다");
+  }
+  if (failed) throw new Error("휴대폰으로 알림을 보내지 못했습니다");
+}
+
+// ---- The page. Only the owner's Google account can open it or call what follows (appsscript.json: MYSELF). ----
+
+function doGet(e) {
+  const url = ScriptApp.getService().getUrl();
+  if (/\/exec$/.test(url)) props().setProperty("app", url);
+  const { r, s, g, sub } = e?.parameter ?? {};
+  const start = JSON.stringify({ r, s, g, sub }).replace(/</g, "\\u003c");
+  return HtmlService.createHtmlOutput(PAGE.replace("/*START*/null", () => start)).setTitle("업무 요청 · AB WORKSPACE")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
+/** Everything the page shows. The words come from the sheet each time and are not stored here. */
+function view() {
+  const config = load("config"), policy = policyNow(), health = load("health", {});
+  const out = { fields: FIELDS.map(({ id, name }) => ({ id, name })), policy, health, set: !!config, app: props().getProperty("app"),
+    devices: load("devices", []).map(d => ({ id: web(sha(ascii(d.endpoint)).slice(0, 6)), at: d.at })), trouble: load("pushTrouble"),
+    receipts: load("receipts", []), on: ScriptApp.getProjectTriggers().length > 0, now: Date.now(), site: SITE, list: [] };
+  if (!config) return out;
+  try {
+    const { rows, extra } = readSheet(config, policy);
+    const { items } = compare(loadItems(), rows, Date.now(), policy, newId), byId = new Map(items.map(x => [x.i, x]));
+    const known = new Set((loadItems() ?? []).map(x => x.i));
+    out.extra = extra.length;
+    // A row that the trigger has not met yet has no lasting id, so it waits for the next turn.
+    out.list = rows.filter(row => known.has(row.id)).map(row => {
+      const x = byId.get(row.id);
+      return { id: x.i, cells: row.cells, urgent: !!x.u, at: x.a, seen: x.s, edited: x.e, alerts: x.n ?? 0, old: x.s === x.a && !x.n,
+        state: x.d || x.x ? "done" : x.s ? "seen" : "new", inSheet: !!x.x };
+    });
+  } catch (error) { out.error = String(error.message ?? error); }
+  return out;
+}
+
+function change(id, edit) {
+  return locked(() => {
+    const items = loadItems() ?? [], x = items.find(x => x.i === id);
+    if (!x) return false;
+    edit(x);
+    saveItems(items);
+    return true;
+  });
+}
+/** Reading stops the reminders. It is not the same as finishing the work. */
+const see = id => change(id, x => { x.s ??= Date.now(); });
+const finish = (id, done) => change(id, x => { x.s ??= Date.now(); if (done) x.d = Date.now(); else delete x.d; });
+
+function inspect(link, gid, row) {
+  const sheet = String(link).match(/\/spreadsheets\/d\/([\w-]{20,})/)?.[1];
+  if (!sheet) throw new Error("구글 시트의 주소를 붙여 넣어 주세요");
+  const list = tabs(sheet), wanted = gid ?? Number(String(link).match(/[#&?]gid=(\d+)/)?.[1] ?? NaN);
+  const tab = list.find(t => t.sheetId === wanted) ?? list[0], values = table(sheet, tab.title);
+  const found = guess(row == null ? values : [values[row] ?? []]), at = row ?? found.row;
+  return { sheet, gid: tab.sheetId, tabs: list.map(t => ({ gid: t.sheetId, name: t.title })), row: at,
+    headers: [...new Set((values[at] ?? []).map(h => String(h).trim()).filter(Boolean))], cols: found.cols, count: Math.max(0, values.length - at - 1) };
+}
+/** Starts watching. What is already in the sheet raises no alert, except a request that was still unread before. */
+function start({ sheet, gid, row, cols }) {
+  return locked(() => {
+    const old = load("config"), policy = policyNow(), now = Date.now(), plan = c => JSON.stringify([c.sheet, c.gid, c.row, FIELDS.map(f => c.cols[f.id])]);
+    const config = { sheet, gid, row, cols, known: tabs(sheet).map(t => t.sheetId) }, before = loadItems();
+    let { items } = compare(null, readSheet(config, policy).rows, now, policy, newId);
+    if (before && old && plan(old) === plan(config)) items = before; // only paused: what came meanwhile is still news
+    else if (before && old?.sheet === sheet) {
+      const unread = new Set(before.filter(waiting).map(x => x.m[TITLE]));
+      for (const x of items) if (unread.has(x.m[TITLE])) { delete x.s; x.t = working(now, policy); }
+    }
+    saveItems(items);
+    save("config", config);
+    save("health", { ok: now, fails: 0 });
+    ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+    ScriptApp.newTrigger("tick").timeBased().everyMinutes(1).create();
+    return items.filter(x => x.s && !x.g).length;
+  });
+}
+function stop() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+}
+function setPolicy(p) {
+  const number = (v, low, high) => { if (!Number.isInteger(v) || v < low || v > high) throw new Error("숫자를 확인해 주세요"); return v; };
+  const words = list => list.map(w => String(w).trim()).filter(Boolean);
+  const next = { start: number(p.start, 0, 1438), end: number(p.end, 1, 1439), every: number(p.every, 1, 240), max: number(p.max, 1, 30),
+    urgentEvery: number(p.urgentEvery, 1, 240), urgentMax: number(p.urgentMax, 1, 30), urgentAnytime: !!p.urgentAnytime, daily: !!p.daily,
+    days: [...new Set(p.days)].map(d => number(d, 0, 6)), off: words(p.off).filter(d => /^\d{4}-\d\d-\d\d$/.test(d)),
+    doneWords: words(p.doneWords), urgentWords: words(p.urgentWords) };
+  if (next.start >= next.end || !next.days.length) throw new Error("근무시간과 요일을 확인해 주세요");
+  save("policy", next);
+}
+
+function register(text) {
+  const d = JSON.parse(Utilities.newBlob(signed(unweb(text))).getDataAsString());
+  if (!PUSH_HOSTS.test(d.endpoint) || unweb(d.auth).length !== 16) throw new Error("알림 등록 정보가 올바르지 않습니다");
+  decodePoint(unweb(d.p256dh));
+  locked(() => {
+    const others = load("devices", []).filter(x => x.endpoint !== d.endpoint);
+    save("devices", [...others, { endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth, at: Date.now() }].slice(-5));
+    props().deleteProperty("pushTrouble");
+  });
+}
+const forget = id => locked(() => save("devices", load("devices", []).filter(d => web(sha(ascii(d.endpoint)).slice(0, 6)) !== id)));
+const phoneLink = () => `${SITE}#key=${web(publicKey(vapid()))}&app=${encodeURIComponent(props().getProperty("app") ?? "")}`;
+function test() {
+  if (!push({ k: "test" })) throw new Error("보낼 수 있는 휴대폰이 없습니다. 먼저 이 휴대폰을 등록해 주세요.");
+}
+/** Proof that an alert arrived: when it was sent and when the phone got it. */
+function receipt(s, g) {
+  const sentAt = Number(s), got = Number(g), now = Date.now();
+  if (!(sentAt > now - 7 * DAY && sentAt <= now + MIN && Math.abs(got - sentAt) < 7 * DAY)) return;
+  const list = load("receipts", []).filter(x => x.s !== sentAt);
+  save("receipts", [...list, { s: sentAt, g: got, o: now }].slice(-20));
+}

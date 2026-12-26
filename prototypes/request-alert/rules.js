@@ -1,0 +1,157 @@
+// What counts as a new request, and when to alert. No Google services here, so the tests run it as it is.
+const MIN = 60000, DAY = 1440 * MIN, KST = 540 * MIN;
+const TITLE = 1, DATE = 4;
+/** Columns the user can point at. `guess` is matched against the header with its spaces removed. */
+const FIELDS = [
+  { id: "key", name: "요청 번호(접수번호, 타임스탬프)", guess: /^(접수|요청|신청|문서|관리)번호$|^타임스탬프$|^timestamp$/i },
+  { id: "title", name: "요청 내용", guess: /제목|요청(내용|사항|업무)|협조(내용|사항)|업무내용|건명|^내용$/ },
+  { id: "dept", name: "요청 부서", guess: /부서|소속/ },
+  { id: "person", name: "요청자", guess: /요청자|신청자|작성자|성명|이름/ },
+  { id: "date", name: "요청일", guess: /(요청|신청|접수|작성|등록)(일|날짜)|^일자$|^날짜$/ },
+  { id: "place", name: "위치", guess: /위치|장소|호실/ },
+  { id: "detail", name: "상세 내용", guess: /상세|세부|비고|설명/ },
+  { id: "due", name: "희망일", guess: /희망|기한|마감|완료예정/ },
+  { id: "urgent", name: "긴급도", guess: /긴급|우선순위|중요도/ },
+  { id: "status", name: "처리 상태", guess: /상태|진행|처리(결과|여부)|완료여부/ },
+];
+const MARKED = FIELDS.length - 1; // every field but the status identifies a row
+const POLICY = {
+  start: 510, end: 1050, days: [1, 2, 3, 4, 5], off: [], // 08:30-17:30, Monday to Friday, extra days off
+  every: 10, max: 6, urgentEvery: 3, urgentMax: 10, urgentAnytime: true, daily: true,
+  doneWords: ["완료", "처리완료", "종료", "취소", "반려"],
+  urgentWords: ["긴급", "매우긴급", "응급", "급함", "시급"],
+};
+const squash = text => String(text ?? "").replace(/\s+/g, "");
+
+/** A short fingerprint, so that the contents of the sheet are not copied into the saved state. */
+function mark(text) {
+  const clean = squash(text);
+  if (!clean) return "";
+  let h = 0x811c9dc5;
+  for (let i = 0; i < clean.length; i++) h = Math.imul(h ^ clean.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+/** The likely header row (0-based) and the column name for each field. */
+function guess(values) {
+  let best = { row: 0, cols: {}, score: 0 };
+  values.slice(0, 15).forEach((line, row) => {
+    const cols = {}, used = new Set();
+    for (const f of FIELDS) {
+      const at = line.findIndex((name, i) => !used.has(i) && f.guess.test(squash(name)));
+      if (at >= 0) { cols[f.id] = String(line[at]).trim(); used.add(at); }
+    }
+    const score = used.size + (cols.title ? 1 : 0);
+    if (score > best.score) best = { row, cols, score };
+  });
+  return best;
+}
+
+/** Sheet values to requests. A row counts once its title is filled in; before that someone is still typing. */
+function readRows(values, config, policy) {
+  const header = (values[config.row] ?? []).map(squash);
+  const at = FIELDS.map(f => (config.cols[f.id] ? header.indexOf(squash(config.cols[f.id])) : -1));
+  const lost = FIELDS.filter((f, i) => config.cols[f.id] && at[i] < 0);
+  if (at[TITLE] < 0 || lost.length) throw new Error(`시트의 양식이 바뀌었습니다. 찾지 못한 열: ${lost.map(f => f.name).join(", ") || "요청 내용"}`);
+  return values.slice(config.row + 1).map(line => FIELDS.map((f, i) => (at[i] < 0 ? "" : String(line[at[i]] ?? "").trim())))
+    .filter(cells => squash(cells[TITLE]))
+    .map(cells => ({ cells, marks: cells.slice(0, MARKED).map(mark),
+      done: policy.doneWords.map(squash).includes(squash(cells[MARKED])),
+      urgent: policy.urgentWords.map(squash).includes(squash(cells[MARKED - 1])) }));
+}
+
+/**
+ * Compares the sheet with what was known. Position is never used, so sorting and inserting rows change nothing.
+ * When it cannot tell an edit from a new request it says new: one alert too many is better than a missed request.
+ * items: { i: id, m: marks, a: first seen, s: read, d: done in the app, x: done in the sheet, g: gone since,
+ *   u: urgent, n: alerts sent, t: next alert, e: edited }
+ */
+function compare(items, rows, now, policy, newId) {
+  const first = !items, old = first ? [] : items.map(x => ({ ...x })), taken = new Set(), pair = new Map();
+  const live = old.filter(x => !x.g), all = [...live, ...old.filter(x => x.g)];
+  const bare = marks => marks.slice(1).join(".");
+  const match = (list, name, fits) => {
+    const groups = new Map();
+    for (const x of list) if (!taken.has(x) && name(x.m)) groups.set(name(x.m), [...(groups.get(name(x.m)) ?? []), x]);
+    for (const row of rows) {
+      const found = !pair.has(row) && (groups.get(name(row.marks)) ?? []).find(x => !taken.has(x) && fits(x.m, row.marks));
+      if (found) { pair.set(row, found); taken.add(found); }
+    }
+  };
+  const same = (a, b) => a.filter((m, i) => i && m && m === b[i]).length;
+  match(all, m => m.join("."), () => true);
+  match(all, bare, () => true); // a running number changed because a row was inserted
+  match(all, m => m[0], (a, b) => same(a, b) > 0);
+  match(live, m => m[TITLE], (a, b) => !(a[0] && b[0]) && !(a[DATE] && b[DATE] && a[DATE] !== b[DATE])
+    && same(a, b) * 2 >= a.filter((m, i) => i && m && b[i]).length);
+
+  const added = [], next = [];
+  for (const row of rows) {
+    let x = pair.get(row);
+    if (!x) {
+      x = { i: newId(), m: row.marks, a: now };
+      if (first) x.s = now; // what was there before the start is not news
+      else { x.t = row.urgent && policy.urgentAnytime ? now : working(now, policy); added.push(x.i); }
+      old.push(x);
+    } else {
+      if (x.m.join() !== row.marks.join()) { if (bare(x.m) !== bare(row.marks)) x.e = now; x.m = row.marks; }
+      if (row.urgent && !x.u && x.t && policy.urgentAnytime) x.t = Math.min(x.t, now);
+      delete x.g;
+    }
+    if (row.done) x.x = 1; else delete x.x;
+    if (row.urgent) x.u = 1; else delete x.u;
+    row.id = x.i;
+  }
+  const here = new Set(rows.map(r => r.id));
+  for (const x of old) {
+    if (!here.has(x.i)) x.g ??= now;
+    if (!x.g || now - x.g < DAY) next.push(x); // cut now, pasted back a minute later: still the same request
+  }
+  return { items: next, added, first };
+}
+
+/** The given time, or the next start of work. */
+function working(at, policy) {
+  for (let t = at, i = 0; i < 40; i++) {
+    const local = new Date(t + KST), minute = local.getUTCHours() * 60 + local.getUTCMinutes();
+    const open = policy.days.includes(local.getUTCDay()) && !policy.off.includes(local.toISOString().slice(0, 10));
+    if (open && minute < policy.end) {
+      if (minute >= policy.start) return t;
+      return Math.floor((t + KST) / DAY) * DAY + policy.start * MIN - KST;
+    }
+    t = (Math.floor((t + KST) / DAY) + 1) * DAY - KST;
+  }
+  return at;
+}
+
+const waiting = x => !x.s && !x.d && !x.x && !x.g;
+const limit = (x, policy) => (x.u ? policy.urgentMax : policy.max);
+const due = (items, now, policy) => items.filter(x => waiting(x) && (x.n ?? 0) < limit(x, policy) && x.t <= now);
+function sent(x, now, policy) {
+  x.n = (x.n ?? 0) + 1;
+  const t = now + (x.u ? policy.urgentEvery : policy.every) * MIN;
+  x.t = x.u && policy.urgentAnytime ? t : working(t, policy);
+}
+
+/** One notification per request, or a single one when many arrive at once. */
+function notices(list) {
+  if (list.length > 3) return [{ k: list.some(x => x.u) ? "urgent" : list.some(x => !x.n) ? "new" : "again", n: list.length }];
+  return list.map(x => ({ k: x.u ? "urgent" : x.n ? "again" : "new", r: x.i, n: 1, c: (x.n ?? 0) + 1 }));
+}
+
+/** Every minute at work and every five minutes otherwise. Slows down before Google's daily limit (90 minutes) stops it. */
+const turn = (now, policy, usedToday) => (working(now, policy) === now && usedToday < 60 * MIN) || Math.floor(now / MIN) % 5 === 0;
+
+/**
+ * One request in the shapes of docs/workspace.md: an entry for `requests` and a record for add(). Private until someone shares it.
+ * The app has no private store yet, so nothing calls this. The test puts the result into the app's own model.
+ */
+function toWorkspace(x, now) {
+  const cell = id => x.cells[FIELDS.findIndex(f => f.id === id)] || null, at = new Date(x.at).toISOString(), id = `sheet-${x.id}`;
+  return {
+    request: { id, title: cell("title"), from: cell("dept"), at, by: null, share: "private", summary: cell("detail") ?? "" },
+    record: { id: `${id}-${x.state}`, title: cell("title"), place: cell("place"), origin: "request", request: id, share: "private",
+      at: x.state === "new" ? at : new Date(now).toISOString(), by: null, stage: x.state === "done" ? "done" : "found",
+      text: x.state === "done" ? "요청 처리 완료" : "협조 요청 접수" },
+  };
+}

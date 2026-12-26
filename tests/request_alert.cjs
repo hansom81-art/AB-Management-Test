@@ -1,0 +1,285 @@
+// Scenarios with made-up requests. Run by tests/test_request_alert.py.
+const assert = require("node:assert"), test = require("node:test"), { world } = require("./request_alert_world.cjs");
+const HEAD = ["연번", "접수번호", "요청일", "요청부서", "요청자", "요청 내용", "위치", "긴급도", "처리상태"];
+const row = (n, title, more = {}) => [String(n), more.key ?? `R-${n}`, more.date ?? "2026-03-02", more.dept ?? "부서 가", more.who ?? "직원 A", title, more.place ?? "1층", more.urgent ?? "", more.done ?? ""];
+const kinds = list => list.map(p => p.k);
+/** Monday 10:00 in Korea, three old requests, one phone. */
+function ready(values = [["업무 협조 요청"], [...HEAD], row(1, "전구 교체"), row(2, "의자 수리"), row(3, "문 손잡이 고장")], at = "2026-03-02T01:00:00Z") {
+  const w = world(at);
+  w.values = values;
+  w.run("doGet", {});
+  w.run("register", w.device());
+  const found = w.run("inspect", "https://docs.google.com/spreadsheets/d/1234567890abcdefghijklmn/edit#gid=7");
+  w.found = found;
+  w.count = w.run("start", { sheet: found.sheet, gid: found.gid, row: found.row, cols: found.cols });
+  w.run("setPolicy", { ...w.run("view").policy, daily: false });
+  return w;
+}
+const unread = w => w.run("view").list.filter(x => x.state === "new");
+
+test("the columns are found and the old requests stay quiet", () => {
+  const w = ready();
+  assert.equal(w.found.row, 1);
+  assert.deepEqual(w.found.cols, { key: "접수번호", title: "요청 내용", dept: "요청부서", person: "요청자", date: "요청일", place: "위치", urgent: "긴급도", status: "처리상태" });
+  assert.equal(w.count, 3);
+  assert.deepEqual(w.pass(30), []);
+  assert.deepEqual(w.triggers.map(t => [t.name, t.n]), [["tick", 1]]);
+});
+
+test("a new request alerts within a minute and says nothing about its contents", () => {
+  const w = ready();
+  w.values.push(row(4, "비공개 문구 누수"));
+  const [p, ...rest] = w.pass(1);
+  assert.deepEqual(rest, []);
+  assert.deepEqual([p.k, p.r, p.u], ["new", unread(w)[0].id, "https://script.google.com/macros/s/TEST_id-1/exec"]);
+  assert.deepEqual([p.headers.Urgency, p.headers.TTL, p.headers.Topic, p.claim.aud], ["high", "86400", p.r, "https://fcm.googleapis.com"]);
+  assert.ok(p.claim.exp * 1000 - w.now <= 86400000);
+  assert.doesNotMatch(JSON.stringify([p, w.props]), /누수|직원|부서 가|example\.com/);
+});
+
+test("reminders repeat up to the limit and stop once the request is read", () => {
+  const w = ready();
+  w.values.push(row(4, "누수"), row(5, "간판 고장"));
+  assert.deepEqual(kinds(w.pass(1)), ["new", "new"]);
+  assert.deepEqual(w.pass(9), []);
+  assert.deepEqual(w.pass(1).map(p => [p.k, p.c]), [["again", 2], ["again", 2]]);
+  const [a, b] = unread(w);
+  w.run("see", a.id);
+  assert.deepEqual(w.pass(120).map(p => p.r), Array(4).fill(b.id)); // six in all
+  assert.deepEqual(w.run("view").list.filter(x => !x.old).map(x => x.state).sort(), ["new", "seen"]);
+  w.run("finish", a.id, true);
+  assert.equal(w.run("view").list.find(x => x.id === a.id).state, "done");
+  w.run("finish", a.id, false);
+  assert.equal(w.run("view").list.find(x => x.id === a.id).state, "seen");
+});
+
+test("sorting, inserting and renumbering are not new requests", () => {
+  const w = ready();
+  w.values = [...w.values.slice(0, 2), ...w.values.slice(2).reverse()];
+  assert.deepEqual(w.pass(1), []);
+  w.values.splice(2, 0, row(9, "맨 위에 넣은 요청"));
+  const [p, ...rest] = w.pass(1);
+  assert.equal(rest.length, 0);
+  assert.equal(unread(w)[0].cells[1], "맨 위에 넣은 요청");
+  assert.equal(p.r, unread(w)[0].id);
+  // Even when the running number was chosen as the key, the inserted row is the one reported.
+  const v = world("2026-03-02T01:00:00Z");
+  v.values = [HEAD, row(1, "가"), row(2, "나"), row(3, "다")];
+  v.run("register", v.device());
+  v.run("start", { sheet: "s", gid: 7, row: 0, cols: { key: "연번", title: "요청 내용", dept: "요청부서" } });
+  v.values = [HEAD, row(1, "새것"), row(2, "가"), row(3, "나"), row(4, "다")];
+  v.pass(1);
+  assert.deepEqual(unread(v).map(x => x.cells[1]), ["새것"]);
+});
+
+test("an edit keeps the request, a deletion ends it, and cut and paste restores it", () => {
+  const w = ready();
+  w.values.push(row(4, "누수"));
+  w.pass(1);
+  const id = unread(w)[0].id;
+  w.values[5] = row(4, "누수 (2층 화장실)", { place: "2층" });
+  assert.deepEqual(w.pass(1), []);
+  assert.deepEqual([unread(w)[0].id, !!unread(w)[0].edited], [id, true]);
+  const cut = w.values.pop();
+  assert.deepEqual(w.pass(20), []); // no reminders for something that is gone
+  w.values.splice(3, 0, cut);
+  assert.deepEqual(w.pass(1).map(p => p.r), [id]);
+  w.run("see", id);
+  w.values.splice(3, 1);
+  w.pass(5);
+  w.values.push(cut);
+  assert.deepEqual(w.pass(5), []);
+});
+
+test("without a request number, a different request typed over an old row is still reported", () => {
+  const w = world("2026-03-02T01:00:00Z");
+  w.values = [["요청부서", "요청일", "요청 내용", "위치"], ["가", "3/2", "전구 교체", "1층"], ["나", "3/2", "의자", "2층"]];
+  w.run("register", w.device());
+  const f = w.run("inspect", "https://docs.google.com/spreadsheets/d/1234567890abcdefghijklmn/edit");
+  w.run("setPolicy", { ...w.run("view").policy, daily: false });
+  w.run("start", f);
+  w.values[1] = ["가", "3/2", "전구 교체", "1층 복도"];
+  assert.deepEqual(w.pass(1), []);
+  w.values[1] = ["가", "3/2", "누수", "1층 복도"];
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+  w.values[2] = ["나", "3/3", "의자", "2층"]; // the same title on another day
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+  w.values.push(["나", "3/3", "의자", "2층"]); // the same words twice are two requests
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+});
+
+test("a row being typed waits for its title", () => {
+  const w = ready();
+  w.values.push(["4", "R-4", "2026-03-02", "부서 나"]);
+  assert.deepEqual(w.pass(3), []);
+  w.values[5] = row(4, "누수", { dept: "부서 나" });
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+});
+
+test("finished rows are quiet; 미완료 is not finished", () => {
+  const w = ready();
+  w.values.push(row(4, "이미 끝남", { done: "완료" }), row(5, "남음", { done: "미완료" }));
+  assert.equal(w.pass(1).length, 1);
+  w.values[6][8] = "처리 완료";
+  assert.deepEqual(w.pass(60), []);
+  assert.deepEqual(unread(w), []);
+});
+
+test("outside working hours normal requests wait and urgent ones do not", () => {
+  const w = ready(undefined, "2026-03-06T08:20:00Z"); // Friday 17:20
+  w.pass(12);
+  w.values.push(row(4, "보통"));
+  assert.deepEqual(w.pass(60), []);
+  w.values.push(row(5, "정전", { urgent: "매우 긴급" }));
+  const night = w.pass(60);
+  assert.deepEqual([...new Set(kinds(night))], ["urgent"]);
+  assert.equal(night.length, 10);
+  assert.ok(night[0].at - Date.parse("2026-03-06T09:32:00Z") <= 5 * 60000);
+  w.now = Date.parse("2026-03-08T23:20:00Z"); // Monday 08:20
+  const morning = w.pass(15);
+  assert.deepEqual(kinds(morning), ["new"]);
+  assert.equal(new Date(morning[0].at).toISOString(), "2026-03-08T23:30:00.000Z");
+});
+
+test("many at once become one alert", () => {
+  const w = ready();
+  for (let i = 4; i < 12; i++) w.values.push(row(i, `요청 ${i}`));
+  assert.deepEqual(w.pass(1).map(p => [p.k, p.n, p.r]), [["new", 8, undefined]]);
+  assert.deepEqual(w.pass(9), []);
+});
+
+test("a failed delivery is tried again; an expired phone falls back to mail", () => {
+  const w = ready();
+  w.code = 503;
+  w.values.push(row(4, "비공개 문구 누수"));
+  w.pass(1);
+  assert.equal(w.mails.length, 1); // no phone took it, so it goes out by mail at once
+  assert.doesNotMatch(JSON.stringify(w.mails), /누수/);
+  w.code = 201;
+  assert.deepEqual(kinds(w.pass(10)), ["again"]);
+  w.code = "down";
+  w.pass(20);
+  w.code = 201;
+  assert.deepEqual(kinds(w.pass(1)), ["again"]);
+  assert.equal(w.run("view").health.fails, 0);
+  w.code = 410;
+  w.pass(12);
+  assert.deepEqual(w.run("view").devices, []);
+  assert.match(w.run("view").trouble.text, /만료/);
+  w.values.push(row(5, "다음 요청"));
+  w.pass(1);
+  assert.deepEqual(w.mails.map(m => m.subject.slice(15)), ["새 업무 요청이 있습니다", "업무 요청 확인이 멈췄습니다", "새 업무 요청이 있습니다"]);
+});
+
+test("one dead phone does not stop the other", () => {
+  const w = ready();
+  w.run("register", w.device("two"));
+  w.code = url => (url.endsWith("one") ? 410 : 201);
+  w.values.push(row(4, "누수"));
+  w.pass(1);
+  assert.equal(w.run("view").devices.length, 1);
+  assert.equal(w.mails.length, 0);
+});
+
+test("trouble with the sheet is reported once and loses nothing", () => {
+  const w = ready(), ok = w.run("view").health.ok;
+  w.broken = "권한이 없습니다";
+  w.values.push(row(4, "누수"));
+  assert.deepEqual(kinds(w.pass(60)), ["stop"]);
+  assert.deepEqual([w.run("view").health.error, w.run("view").health.ok], ["권한이 없습니다", ok]);
+  w.broken = null;
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+  w.values[1][5] = "바뀐 제목";
+  w.pass(1);
+  assert.match(w.run("view").health.error, /양식이 바뀌었습니다/);
+});
+
+test("lost records are an error, not a silent new start", () => {
+  const w = ready();
+  delete w.props.items;
+  w.values.push(row(4, "누수"));
+  w.pass(1);
+  assert.match(w.run("view").health.error, /저장된 기록이 없습니다/);
+});
+
+test("a run that dies after sending repeats the alert and does not lose it", () => {
+  const w = ready();
+  w.values.push(row(4, "누수"));
+  w.code_("var realSent = sent; sent = () => { throw new Error('killed'); };");
+  assert.equal(w.pass(1).length, 1);
+  w.code_("sent = realSent;");
+  const again = w.pass(1);
+  assert.deepEqual([again.length, again[0].r], [1, unread(w)[0].id]);
+});
+
+test("pausing keeps what is unread and what came meanwhile", () => {
+  const w = ready();
+  w.values.push(row(4, "누수"));
+  w.pass(1);
+  w.run("stop");
+  w.values.push(row(5, "간판"));
+  w.pass(30);
+  w.run("start", { ...w.found });
+  w.pass(1);
+  assert.deepEqual(unread(w).map(x => x.cells[1]), ["누수", "간판"]);
+  w.run("start", { ...w.found, cols: { title: "요청 내용" } }); // other columns: the unread ones stay unread
+  assert.deepEqual(unread(w).map(x => x.cells[1]), ["누수", "간판"]);
+});
+
+test("the morning message, a new tab, and a renamed tab", () => {
+  const w = ready(undefined, "2026-03-02T23:20:00Z");
+  w.run("setPolicy", { ...w.run("view").policy, daily: true });
+  assert.deepEqual(w.pass(60).map(p => [p.k, p.headers.Urgency]), [["day", "normal"]]);
+  w.tabs.push({ sheetId: 8, title: "4월", gridProperties: {} });
+  assert.deepEqual(kinds(w.pass(30)), ["tab"]);
+});
+
+test("only a real push address and key are registered", () => {
+  const w = ready(), bad = change => Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(w.device(), "base64url")), ...change })).toString("base64url");
+  assert.throws(() => w.run("register", bad({ endpoint: "https://example.com/x" })), /올바르지/);
+  assert.throws(() => w.run("register", bad({ endpoint: "https://fcm.googleapis.com.example.com/x" })), /올바르지/);
+  assert.throws(() => w.run("register", bad({ p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64url") })), /올바르지/);
+  assert.equal(w.run("view").devices.length, 1);
+});
+
+test("arrival is recorded and the start values cannot break out of the page", () => {
+  const w = ready();
+  w.run("test");
+  const p = w.pushes.at(-1);
+  w.now += 9000;
+  w.run("receipt", String(p.s), String(p.s + 2400));
+  w.run("receipt", "1", "2");
+  assert.deepEqual(w.run("view").receipts.map(r => r.g - r.s), [2400]);
+  assert.doesNotMatch(w.code_("doGet")({ parameter: { r: "</script><script>alert(1)" } }).html, /<\/script><script>alert/);
+});
+
+test("size: the state of a large sheet fits, and time stays within the daily limit", () => {
+  const big = [HEAD];
+  for (let i = 0; i < 3000; i++) big.push(row(i, `요청 ${i} ${i * 7919}`, { who: `직원 ${i % 40}`, dept: `부서 ${i % 25}`, date: `2026-${i % 12}-${i % 28}`, place: `${i % 9}층 ${i}` }));
+  const w = ready(big), size = Object.entries(w.props).reduce((n, [k, v]) => n + Buffer.byteLength(k + v), 0);
+  console.log(`# 3000건 저장 크기 ${Math.round(size / 1024)} KB (두 벌이 겹치는 순간 ${Math.round(2 * size / 1024)} KB, 한도 500 KB)`);
+  assert.ok(2 * size < 500 * 1024);
+  const began = process.hrtime.bigint();
+  w.values.push(row(9999, "누수"));
+  assert.equal(w.pass(1).length, 1);
+  console.log(`# 3000건 확인과 발송의 계산 ${Number((process.hrtime.bigint() - began) / 1000000n)} ms`);
+  // Five seconds a run would use 90 minutes by the evening. The script slows down before that.
+  let runs = 0, used = 0;
+  for (let m = 0; m < 1440; m++) if (w.code_("turn")(Date.parse("2026-03-02T15:00:00Z") + m * 60000, w.code_("POLICY"), used)) { runs++; used += 5000; }
+  console.log(`# 하루 ${runs}회 확인, 한 번에 5초이면 ${Math.round(used / 60000)}분 (한도 90분)`);
+  assert.ok(used < 90 * 60000);
+});
+
+test("a request fits the app's own model", async () => {
+  const { add } = await import("../docs/workspace/model.js"), w = ready();
+  w.values.push(row(4, "누수", { place: "3층" }));
+  w.pass(1);
+  const convert = x => JSON.parse(JSON.stringify(w.code_("toWorkspace")(x, w.now))), first = convert(unread(w)[0]);
+  const data = { cases: [], requests: [first.request] }, made = add(data, first.record);
+  assert.deepEqual([made.result, made.data.cases[0].request, made.data.cases[0].share], ["created", first.request.id, "private"]);
+  assert.equal(add(made.data, first.record).result, "duplicate");
+  w.run("finish", unread(w)[0].id, true);
+  w.pass(1);
+  const last = convert(w.run("view").list.find(x => x.state === "done" && !x.old)), ended = add(made.data, { ...last.record, case: made.case });
+  assert.deepEqual([ended.result, ended.data.cases.length, ended.data.cases[0].actions.length], ["updated", 1, 2]);
+});
