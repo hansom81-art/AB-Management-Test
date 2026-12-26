@@ -1,0 +1,37 @@
+/* AB WORKSPACE. Shared look: base.css. Only this app's accent (its logo's navy and cyan) and layout are here. */
+:root { --go: #00204f; }
+@media (prefers-color-scheme: dark) { :root { --go: #1cbcf8; } }
+
+header, main, footer { max-width: 1080px; margin: 0 auto; padding: 0 var(--s2); }
+header { padding-top: max(var(--s1), env(safe-area-inset-top)); }
+.brand img { border-radius: 50%; } /* The approved symbol is a circle. */
+.brand h1 { font-size: 1.125rem; letter-spacing: .06em; }
+main { display: grid; gap: var(--s2); padding-block: var(--s3); outline: 0; }
+footer { display: grid; gap: var(--s1); justify-items: start; padding-bottom: var(--s3); }
+
+.eyebrow { color: var(--soft); font-size: var(--tiny); font-weight: 600; letter-spacing: .08em; }
+.head { display: grid; gap: var(--s1); }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cards .item { align-content: space-between; gap: var(--s3); min-height: 184px; }
+.cards .words { display: grid; gap: 4px; }
+.icon { width: 32px; height: 32px; color: var(--go); fill: none; stroke: currentcolor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.list { display: grid; gap: 12px; padding: 0; list-style: none; }
+.list summary { align-items: center; padding-block: 14px; }
+.list .words { display: grid; gap: 2px; min-width: 0; }
+.list .words strong { font-size: var(--head); font-weight: 600; line-height: 1.4; }
+.body { display: grid; gap: 12px; padding: 0 18px 18px; }
+.steps { display: grid; gap: 12px; padding: 0; list-style: none; }
+.steps li { padding-left: 14px; border-left: 2px solid var(--line); }
+.empty { justify-items: center; padding-block: 40px; text-align: center; }
+
+.tabs a { padding: 4px; font-size: var(--sub); text-align: center; }
+
+@media (min-width: 640px) { header, main, footer { padding-inline: var(--s3); } }
+@media (min-width: 900px) {
+  .tabs { max-width: 1080px; margin: 0 auto; padding-inline: var(--s3); }
+  .tabs a { padding-inline: 18px; font-size: .9375rem; }
+  .cards { gap: var(--s2); }
+  .cards .item { min-height: 200px; padding: var(--s3); }
+}
+@media (max-width: 899.9px) { .tabbed { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); } } /* Two lines of tabs when text is enlarged. */

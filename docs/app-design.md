@@ -9,6 +9,7 @@ Apple의 디자인 원칙은 참고만 한다. Apple의 로고, 글꼴 파일, �
 | NEXUS (`docs/dashboard`) | 원본. 자기 `style.css`를 그대로 쓴다 |
 | 영상 지식 보관함 (#108) | 적용 |
 | 이미지·영상 제작 (`prototypes/media-studio`) | 적용 |
+| AB WORKSPACE (`docs/workspace`) | 적용 |
 | LOGOS 개인 기록 (`docs/logos`), 통화 업무 기록 | 아직 옮기지 않음 |
 
 ## 원칙
