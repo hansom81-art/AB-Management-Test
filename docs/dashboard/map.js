@@ -187,3 +187,14 @@ export function track(c, now) {
       ...(c.child ? [{ text: `후속 #${c.child.number}로 이어짐`, at: null, url: c.child.url, open: false }] : []),
     ] };
 }
+
+/** Whose turn it is, as a stop of the map on the first screen. null: not on the way any more. "unknown": nobody can tell. */
+export function place(c) {
+  const { tab } = c.status, { who } = c.next;
+  if (tab === "past") return null;
+  if (tab === "done") return "done";
+  if (tab === "decide" || who === "사용자") return "user";
+  if (who === "GPT") return "gpt";
+  if (tab === "verify") return "check";
+  return tab === "trouble" && !who ? "unknown" : "claude";
+}

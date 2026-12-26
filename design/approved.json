@@ -109,7 +109,7 @@
     "project": "nexus",
     "asset": "home-layout",
     "version": 1,
-    "state": "approved",
+    "state": "superseded",
     "approved_on": "2026-12-26",
     "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/134",
     "describe": "NEXUS 첫 화면 디자인, UI. 시안 이미지는 전달되지 않았고 이슈의 글이 기준. 구현 설명은 docs/nexus-design.md",
@@ -139,7 +139,7 @@
     "project": "nexus",
     "asset": "overview",
     "version": 1,
-    "state": "approved",
+    "state": "superseded",
     "approved_on": "2026-12-26",
     "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/181",
     "describe": "NEXUS 전체 운영 지도 도식, UI. 둥근 사각형과 연결선, GPT 초록, Claude 주황, Gemini와 NEXUS 파랑, 나머지 중립색. 시안 이미지는 전달되지 않았고 이슈의 글이 기준. 구현 설명은 docs/nexus-design.md",
@@ -148,5 +148,35 @@
     "file": null,
     "value": null,
     "replaces": null
+  },
+  {
+    "id": "nexus/home-layout@2",
+    "project": "nexus",
+    "asset": "home-layout",
+    "version": 2,
+    "state": "approved",
+    "approved_on": "2026-12-27",
+    "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/188",
+    "describe": "NEXUS 첫 화면 디자인, UI. 운영 흐름 지도가 중심이고 그 아래에 네 가지 건수와 목록. 승인된 것은 이슈의 글에 적힌 구조이며 시안 이미지는 전달되지 않았음. 구현 설명은 docs/nexus-design.md",
+    "source": "https://github.com/hansom81-art/AB-Management-Test/issues/188 본문",
+    "sha256": null,
+    "file": null,
+    "value": null,
+    "replaces": "nexus/home-layout@1"
+  },
+  {
+    "id": "nexus/overview@2",
+    "project": "nexus",
+    "asset": "overview",
+    "version": 2,
+    "state": "approved",
+    "approved_on": "2026-12-27",
+    "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/188",
+    "describe": "NEXUS 운영 흐름 지도 도식, UI. 사용자, GPT, Claude와 Gemini, GPT 검수, 완료의 순서. 색은 GPT 초록, Claude 주황, Gemini 파랑. 시안 이미지는 전달되지 않았고 이슈의 글이 기준. 구현 설명은 docs/nexus-design.md",
+    "source": "https://github.com/hansom81-art/AB-Management-Test/issues/188 본문",
+    "sha256": null,
+    "file": null,
+    "value": null,
+    "replaces": "nexus/overview@1"
   }
 ]

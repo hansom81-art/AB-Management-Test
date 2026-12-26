@@ -62,8 +62,8 @@ export class MapView {
   /** The map that was open before the app replaced itself with a new version. */
   restore() { if (this.again) this.box.showModal(); }
 
-  show(view) {
-    Object.assign(this, { view, path: false });
+  show(view, task = this.task) {
+    Object.assign(this, { view, task, path: false });
     this.box.showModal();
     this.moved = this.whole = false;
     this.save();
