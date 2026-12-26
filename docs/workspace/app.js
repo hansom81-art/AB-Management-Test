@@ -1,6 +1,8 @@
-import data from "./demo.js";
+import example, { incoming } from "./demo.js";
 import journal from "./journal.js";
-import { AREAS, STATES, dayText, empty, join, place, upcoming, when } from "./model.js";
+import { AREAS, add, empty, open, place, take, when } from "./model.js";
+import { badge, el, soft } from "./ui.js";
+import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
 const SVG = "http://www.w3.org/2000/svg";
@@ -11,15 +13,9 @@ const ICONS = {
   lab: "M9.5 3h5M10.5 3v6.5L5 18.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9.5V3M7.8 15h8.4",
   library: "M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20",
 };
-let shown = join(data, journal), sample = true, offer = null;
+let data = take(example, journal).data, sample = true, offer = null;
+const chosen = { who: "", origin: "" };
 
-/** Text always goes in as text, never as HTML. */
-function el(tag, attributes = {}, ...inside) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  node.append(...inside.filter(x => x != null));
-  return node;
-}
 function icon(name) {
   const svg = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
   for (const [key, value] of Object.entries({ class: "icon", viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(key, value);
@@ -27,7 +23,6 @@ function icon(name) {
   svg.append(path);
   return svg;
 }
-const soft = text => el("span", { class: "soft" }, text);
 
 const home = () => [
   el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
@@ -36,42 +31,65 @@ const home = () => [
 ];
 
 function record(r) {
-  const [word, colour] = STATES[r.state] ?? [r.kind ?? "공유 승인됨", ""];
   return el("li", {}, el("details", {},
-    el("summary", {}, el("span", { class: "words" }, el("span", { class: `badge ${colour}` }, word), el("strong", {}, r.title), soft(`담당 ${r.owner}`))),
+    el("summary", {}, el("span", { class: "words" }, badge([r.kind ?? "공유 승인됨", ""]), el("strong", {}, r.title), soft(`담당 ${r.owner}`))),
     el("div", { class: "body" }, el("p", {}, r.summary),
       r.approved ? el("p", { class: "soft" }, `공유 승인: ${r.approved.by} · ${when(r.approved.at)}`) : null,
-      r.updated ? el("p", { class: "soft" }, `고친 시각: ${when(r.updated)}`) : null,
-      r.due ? el("p", { class: "soft" }, `예정: ${dayText(r.due.date, r.due.time)}`) : null,
-      r.check?.length ? el("p", { class: "soft" }, `확인할 것: ${r.check.join(", ")}`) : null,
-      r.from ? el("p", { class: "soft" }, `출처: 업무일지 ${r.from.map(d => dayText(d)).join(", ")}`) : null,
-      r.state ? el("h3", {}, "조치 내역") : null,
-      r.state && !r.actions.length ? el("p", { class: "soft" }, "아직 조치가 없습니다.") : null,
-      r.actions.length ? el("ol", { class: "steps" }, ...r.actions.map(a => el("li", {}, el("p", {}, a.text), soft(`${a.by} · ${when(a.at)}`)))) : null)));
+      r.updated ? el("p", { class: "soft" }, `고친 시각: ${when(r.updated)}`) : null)));
+}
+const none = id => el("div", { class: "panel empty" }, icon(id), el("p", {}, AREAS[id].none));
+
+function area(where) {
+  const all = open(data), shown = sample ? all : empty(all), { area: id, view } = where;
+  if (view === "case") {
+    return work.detail(shown, where.id, id === "projects" ? { href: "#projects", name: AREAS.projects.name } : { href: "#work/cases", name: "안건" });
+  }
+  const head = el("div", { class: "head" }, el("h2", { class: "title" }, AREAS[id].name), el("p", { class: "soft" }, AREAS[id].text));
+  if (id === "work" && view === "requests") return [head, ...work.requests(shown)];
+  if (id === "work") {
+    const change = (key, value) => { chosen[key] = value; draw(); $("view").querySelector(`[data-key="${key}"]`).focus(); };
+    return [head, ...(view === "cases" ? work.cases(shown, chosen, change) : work.calendar(shown, where, chosen, change))];
+  }
+  // A project is a case of the kind "dev", so its progress is written once and is on the calendar too.
+  const list = id === "projects" ? shown.cases.filter(c => c.kind === "dev").map(c => work.item(c, shown.today, `#projects/${c.id}`)) : shown[id].map(record);
+  return [head, list.length ? el("ul", { class: "list" }, list) : none(id)];
 }
 
-const plans = list => el("section", { class: "panel plans", "aria-labelledby": "plans" }, el("h3", { id: "plans" }, "후속 일정"),
-  el("ul", {}, ...list.map(r => el("li", {}, el("strong", {}, r.title),
-    soft([dayText(r.due.date, r.due.time), r.check?.length ? "확인 필요" : null].filter(Boolean).join(" · "))))));
-
-const area = id => [
-  el("div", { class: "head" }, el("h2", { class: "title" }, AREAS[id].name), el("p", { class: "soft" }, AREAS[id].text)),
-  id === "work" && upcoming(shown).length ? plans(upcoming(shown)) : "",
-  shown[id].length ? el("ul", { class: "list" }, ...shown[id].map(record)) : el("div", { class: "panel empty" }, icon(id), el("p", {}, AREAS[id].none)),
-];
-
 function draw() {
-  const now = place(location.hash);
+  const where = place(location.hash), now = where.area;
   $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(AREAS).map(([id, a]) => [id, a.name])]
     .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : {}) }, name)));
-  $("view").replaceChildren(...(now === "home" ? home() : area(now)));
+  $("view").replaceChildren(...(now === "home" ? home() : area(where)));
   $("sample").hidden = now === "home";
   $("sample").textContent = sample ? "예시 숨기기" : "예시 보기";
+  $("receive").hidden = now !== "work" || !sample;
   document.title = now === "home" ? "AB WORKSPACE" : `${AREAS[now].name} · AB WORKSPACE`;
 }
 
-addEventListener("hashchange", () => { draw(); scrollTo(0, 0); $("view").focus({ preventScroll: true }); });
-$("sample").addEventListener("click", () => { sample = !sample; shown = sample ? join(data, journal) : empty(); draw(); });
+addEventListener("hashchange", () => {
+  draw();
+  $("said").hidden = true;
+  const { view, day } = place(location.hash);
+  if (view === "calendar" && day) { // stay at the calendar and go to the chosen day
+    $("day").focus({ preventScroll: true });
+    return $("day").scrollIntoView({ block: "nearest" });
+  }
+  scrollTo(0, 0);
+  $("view").focus({ preventScroll: true });
+});
+$("sample").addEventListener("click", () => { sample = !sample; $("said").hidden = true; draw(); });
+// Shows how a daily journal's records reach the cases. Kept in memory only: reloading the page starts over.
+$("receive").addEventListener("click", () => {
+  const n = { created: 0, updated: 0, fixed: 0, duplicate: 0, ask: 0 };
+  for (const record of incoming) {
+    const done = add(data, record);
+    data = done.data;
+    n[done.result]++;
+  }
+  draw();
+  $("said").textContent = `예시 기록 ${incoming.length}건: 새 안건 ${n.created}, 기존 안건에 추가 ${n.updated}, 고침 ${n.fixed}, 중복 제외 ${n.duplicate}, 확인이 필요해 넣지 않음 ${n.ask}`;
+  $("said").hidden = false;
+});
 addEventListener("beforeinstallprompt", event => { event.preventDefault(); offer = event; $("install").hidden = false; });
 addEventListener("appinstalled", () => { $("install").hidden = true; });
 $("install").addEventListener("click", () => { offer?.prompt(); offer = null; $("install").hidden = true; });
