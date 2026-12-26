@@ -45,7 +45,7 @@ export const MAP = {
       note: "항상 켜져 있는 연결이 아닙니다. 무료 키로 요청할 때만 실행됩니다.",
       seen: { at: "2026-12-26T01:03:50Z", text: "영상 분석 요청이 성공함", url: "actions/runs/51874792273" },
       source: "blob/main/docs/gemini-relay.md" },
-    { id: "muse", name: "Muse", x: 40, y: 128, state: "optional", word: "선택 · 미사용", issues: [143],
+    { id: "muse", name: "Muse", x: 44, y: 128, w: 86, state: "optional", word: "선택 · 미사용", issues: [143],
       role: "필요할 때만 고를 수 있는 독립 실행 환경입니다. 기본 업무 경로에는 들어가지 않습니다.",
       note: "지금은 쓰지 않으며 장애가 아닙니다. 우편함 코드는 병합했지만 Muse가 실제로 받은 증거는 없습니다. Muse Room은 보류 중입니다.",
       next: "쓰기로 하면 GPT가 Muse에서 우편함을 한 번 실행하고 답을 직접 읽습니다.",
