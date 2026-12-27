@@ -43,7 +43,7 @@ Q-167-1은 5시간 뒤 Q-167-2로 다시 물은 뒤에야 답을 받았다. 이�
 | 이슈 댓글에 `@codex 지시` | **미지원.** 6초 뒤 공식 봇이 "Starting coding tasks by mentioning @codex on GitHub issues is currently unavailable"이라고 답함([기록](https://github.com/hansom81-art/AB-Management-Test/issues/199#issuecomment-8107466538)) |
 | PR 댓글에 `@codex 지시` | **미지원.** 5초 뒤 "Starting coding tasks from PR comments is currently unavailable"([기록](https://github.com/hansom81-art/AB-Management-Test/pull/200#issuecomment-8107511302)) |
 | PR 댓글에 `@codex review` | **작동.** 13초 뒤 시작, 약 100초 만에 끝났고 실제 화면 결함 1건을 찾음([PR #200](https://github.com/hansom81-art/AB-Management-Test/pull/200)). 코드 검토만 하고 다른 지시는 받지 않는다 |
-| `chatgpt.com/?q=` 링크 | 글이 채워진 대화를 연다고 외부 시험에 나온다. 이 환경에서는 ChatGPT가 열리지 않아 미검증. 전송은 사용자가 한 번 누른다. NEXUS 버튼이 쓴다 |
+| `chatgpt.com/?q=` 링크 | 글이 채워진 대화를 연다고 외부 시험에 나온다. NEXUS 버튼이 쓰며, 버튼이 만든 요청에 GPT가 이슈 댓글로 답한 것을 확인했다([#199의 기록](https://github.com/hansom81-art/AB-Management-Test/issues/199#issuecomment-8113039394)). 전송은 사용자가 한 번 누른다 |
 | ChatGPT의 이벤트 예약 작업(PR 활동) | 미시험. 사용자가 ChatGPT에서 한 번 만들어야 한다 |
 
 Codex와 ChatGPT 대화는 다르다. Codex는 저장소를 읽는 별도 실행이고, 사용자의 ChatGPT 대화 내용이나 기억을 모른다.
