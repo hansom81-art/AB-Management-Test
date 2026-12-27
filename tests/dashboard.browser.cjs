@@ -629,6 +629,30 @@ async function main() {
       await context.close();
     }
 
+    // A request that ended at the user again: no button until the user says it is done (#230).
+    site.change = (name, body) => name === "demo.js" ? body.replace("  issue(908,", `  issue(990, "다시 확인한 요청 — 조치 요청", 40, "후속: #907\\n요청: N-907-claude-0000000\\n구분: 시험");
+  record(990, "blocked", [[39, "accepted"], [30, "blocked"]], 30, { reason: "본인만 가능", needs: "권한", action: "설정 글 붙여 넣기", purpose: "합성" });
+  issue(908,`) : body;
+    for (const width of [344, 1280]) {
+      const context = await browser.newContext({ viewport: { width, height: 882 }, locale: "ko-KR", serviceWorkers: "block", deviceScaleFactor: shots ? 2 : 1 });
+      const page = await context.newPage();
+      page.setDefaultTimeout(10000);
+      await page.goto(`${url}?demo=1`);
+      await page.click("#tab-decide");
+      await page.click("#more-990");
+      const card = page.locator(".card:has(#more-990)"), ask = card.getByText(/에게 조치 요청$/), mark = card.locator(".senders button");
+      assert.equal(await ask.count(), 0);
+      assert.match(await card.locator(".senders").textContent(), /GPT와 Claude: 이미 다시 확인했고[^]*조치했다고 표시/);
+      if (shots) await card.screenshot({ path: `${shots}/settled-${width}.png` });
+      await mark.click();
+      await ask.first().waitFor();
+      assert.equal(await ask.count(), 2);
+      assert.match(decodeURIComponent(await ask.last().getAttribute("href")), /조치했다고\+?\s?표시함/);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await context.close();
+    }
+    site.change = (_, body) => body;
+
     // An open app replaces itself after a deployment and keeps its place.
     const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR" });
     const page = await context.newPage();

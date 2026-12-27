@@ -1275,6 +1275,28 @@ test("GPT has received a request only when its own app says so (#199)", () => {
   assert.equal(said("확인", "claude").live, null);
 });
 
+test("a request that ended at the user is not sent again until the user has acted (#230)", () => {
+  const needs = { needs: "권한", action: "설정 글 붙여 넣기", purpose: "합성", reason: "본인만 가능", link: null };
+  const chain = d => { press(d, "Claude", 990); runOf(d, 990, "blocked", needs); };
+  const c = card(990, chain);
+  assert.equal(c.status.tab, "decide");
+  assert.deepEqual(deliveries(c).map(w => w.settled), [true, true]);
+  // After the user acted, the request opens again and says so. The title does not grow with every request.
+  const open = deliveries(c, true), form = new URL(open[1].url).searchParams;
+  assert.deepEqual(open.map(w => w.settled), [false, false]);
+  assert.match(form.get("body"), /조치했다고 표시함 \(아직 검증되지 않음\)/);
+  assert.equal(form.get("title").match(/조치 요청/g).length, 1);
+  // The first request is still possible, and so is one for trouble that an AI has to solve.
+  assert.deepEqual(deliveries(card(907)).map(w => w.settled), [false, false]);
+  const failed = card(990, d => { press(d, "Claude", 990); runOf(d, 990, "failed", { reason: "합성 오류" }); });
+  assert.deepEqual(deliveries(failed).map(w => w.settled), [false, false]);
+  // GPT said that it cannot: only its own button closes.
+  const id = deliveries(card(907))[0].id;
+  const declined = card(907, d => d.comments.push({ id: 99200, issue_url: `https://api.github.com/repos/${REPO}/issues/907`, user: { login: REPO.split("/")[0] },
+    created_at: new Date(NOW).toISOString(), body: `불가: ${id}\n합성`, performed_via_github_app: { slug: "chatgpt-codex-connector" } }));
+  assert.deepEqual(deliveries(declined).map(w => w.settled), [true, false]);
+});
+
 // The shared state file (#205): made after every change, read instead of the API.
 /** A GitHub with a login for the job that makes the file, and a phone without one. `every`: how often the job runs. */
 function sharing({ size = 0 } = {}) {
