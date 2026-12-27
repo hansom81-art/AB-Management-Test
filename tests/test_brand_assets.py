@@ -66,6 +66,30 @@ class BrandAssets(unittest.TestCase):
             self.assertFalse([n for n in used if not (app / "icons" / n).is_file()], file)
         self.assertEqual({v.split("-")[1] for v in dashboard_version.current(app)}, {dashboard_version.digest(app)})
 
+    def test_a_neighbouring_page_that_borrows_the_icon_follows_it(self):
+        near = self.app.parent / "install"
+        shutil.copytree(ROOT / "docs/install", near)
+        brand_assets.apply(self.source, BOX, "test-1", self.app)
+        used = re.findall(r"\.\./dashboard/(icons/[\w.-]+)", (near / "index.html").read_text())
+        self.assertTrue(used)
+        self.assertFalse([n for n in used if not (self.app / n).is_file()])
+
+    def test_the_video_archive_and_the_screen_it_is_copied_from(self):
+        self.assertEqual([p.relative_to(ROOT).as_posix() for p in brand_assets.with_original(ROOT / "docs/archive")],
+                         ["prototypes/video-knowledge-archive/web", "docs/archive"])
+        self.assertEqual(brand_assets.with_original(self.app), [self.app])
+        for n, source in enumerate(brand_assets.with_original(ROOT / "docs/archive")):
+            app = self.app.parent / f"copy{n}"
+            shutil.copytree(source, app)
+            brand_assets.apply(self.source, BOX, "test-1", app)
+            files = {p.name for p in (app / "icons").iterdir()}
+            self.assertEqual(files, {f"test-1-{k}.png" for k in ("48", "192", "512", "maskable-192", "maskable-512")})
+            used = {n for f in ("index.html", "sw.js", "manifest.webmanifest")
+                    for n in re.findall(r"icons/([\w.-]+)", (app / f).read_text())}
+            self.assertEqual(used, files)
+            for i in json.loads((app / "manifest.webmanifest").read_text())["icons"]:
+                self.assertEqual("maskable" in i["src"], i["purpose"] == "maskable", i)
+
     def test_keeps_shape_and_colour_and_fits_the_safe_circle(self):
         brand_assets.apply(self.source, BOX, "test-1", self.app)
         for name in ("test-1-512.png", "test-1-maskable-512.png"):

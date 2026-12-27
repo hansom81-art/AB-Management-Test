@@ -15,9 +15,11 @@ from PIL import Image, ImageChops
 import approved
 import dashboard_version
 
+ROOT = pathlib.Path(__file__).parents[1]
 SAFE = 0.8  # maskable icons may lose everything outside a centred circle of this diameter
 FULL = 0.96  # other icons survive a circular cut too, because some launchers cut those as well
-BRANDS = {"dashboard": "nexus", "workspace": "ab-workspace"}  # app folder: whose logo it wears
+BRANDS = {"dashboard": "nexus", "workspace": "ab-workspace", "archive": "bch"}  # app folder: whose logo it wears
+ORIGINALS = {"archive": "prototypes/video-knowledge-archive/web"}  # app folder: the screen it is copied from, which wears the same icons
 ICON = r"icons/[\w.-]+\.(?:svg|png)"
 
 
@@ -95,12 +97,19 @@ def apply(source, box, name, app=dashboard_version.APP, small=None):
     worker.write_text(re.sub(rf'"{ICON}"(?:,\s*"{ICON}")*', f'"icons/{name}-48.png", "icons/{name}-192.png"',
                              worker.read_text()))
     path = app / "manifest.webmanifest"
-    text = re.sub(r"icons/[\w-]+?-((?:maskable-)?(?:192|512)\.png)", rf"icons/{name}-\1", path.read_text())
+    text = re.sub(r"icons/(?:[\w-]+?-)??((?:maskable-)?(?:192|512)\.png)", rf"icons/{name}-\1", path.read_text())
     # Android's start screen shows the icon on this colour, so it must match the icon's own background.
     path.write_text(re.sub(r'("background_color": ")[^"]*', r"\g<1>#%02x%02x%02x" % art[2], text))
 
     for inner in (p for p in app.glob("*/**/*") if p.suffix in (".html", ".js")):  # such as workspace/alert
         inner.write_text(re.sub(r"icons/[\w-]+?-((?:maskable-)?(?:48|192|512)\.png)", rf"icons/{name}-\1", inner.read_text()))
+
+    # Neighbouring pages may borrow this app's icon, as docs/install does with the one of NEXUS.
+    for near in (p for p in app.parent.glob("*/*") if p.parent != app and p.suffix in (".html", ".js")):
+        text = near.read_text()
+        fixed = re.sub(rf"(\.\./{app.name}/icons/)(?:[\w-]+?-)??((?:maskable-)?(?:48|192|512)\.png)", rf"\g<1>{name}-\2", text)
+        if fixed != text:
+            near.write_text(fixed)
 
     for old in (app / "icons").iterdir():
         if not old.name.startswith(f"{name}-"):
@@ -109,6 +118,12 @@ def apply(source, box, name, app=dashboard_version.APP, small=None):
     return {"source_sha256": hashlib.sha256(pathlib.Path(source).read_bytes()).hexdigest(),
             "artwork": list(art[0].size), "background": "#%02x%02x%02x" % art[2],
             "enlarged": round(largest, 2) if largest > 1 else False}
+
+
+def with_original(app):
+    """The screen the app is copied from comes first, then the app."""
+    first = ORIGINALS.get(app.resolve().name)
+    return [*([ROOT / first] if first else []), app]
 
 
 def check_source(source, app):
@@ -133,7 +148,8 @@ def main():
     try:
         box, small = (text and tuple(int(n) for n in text.split(",")) for text in (args.box, args.small))
         check_source(args.source, args.app)
-        print(json.dumps(apply(args.source, box, args.name, args.app, small=small)))
+        for app in with_original(args.app):
+            print(json.dumps(apply(args.source, box, args.name, app, small=small)))
     except (ValueError, OSError) as error:
         sys.exit(f"거부: {error}")
 
