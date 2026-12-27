@@ -95,12 +95,12 @@ function stamp(words) {
   return h.toString(36).padStart(7, "0");
 }
 
-function order(card, id) {
+function order(card, id, marked) {
   const a = card.ask, line = (name, value) => value ? `${name}: ${value}` : null;
   return [
     `대상: ${card.url}`, line("PR", card.pull?.url), `상태: ${card.status.label}`,
     line("원인", a?.cause || mask(card.reason)), line("기록된 조치", a?.action), line("권한 유형", a?.kind), line("조치 목적", a?.purpose),
-    line("질문 ID", card.question?.name),
+    line("질문 ID", card.question?.name), marked ? "사용자 표시: 조치했다고 표시함 (아직 검증되지 않음)" : null,
     "",
     "할 일",
     "1. 최신 이슈, 실행 기록, PR 재조회. 이미 해결된 건이면 근거를 남기고 종료. 다른 세션이 실행 중이면 중복 실행 금지.",
@@ -116,19 +116,23 @@ function order(card, id) {
  * One delivery per AI. Neither service lets a page send in the user's name without a token, and a token must not be in a
  * browser. So the button opens the official form with everything filled in, and the user's own login sends it.
  * Claude: a new issue, which starts a session. GPT: a ChatGPT conversation, which reports back on the issue.
+ * `settled`: an AI already looked again and only the user can go on. Asking again gives the same answer in a new session
+ * (#212 → #223 → #230), so the button waits until the user says it is done.
  */
-export function deliveries(card) {
+export function deliveries(card, marked = false) {
   const state = stamp(card.state);
+  const mine = card.status.tab === "decide" && Boolean(card.ask?.kind) && !marked, again = Boolean(requestOf(card.request));
+  const title = mask(card.title.replace(/^(?:\[[^\]]*\]\s*)+/, "").replace(/(?:\s*— 조치 요청)+$/, "")).slice(0, 80);
   return Object.entries(AI).map(([key, ai]) => {
     const base = `N-${card.number}-${key}-${state}`, sent = card.sent.filter(s => s.ai === ai);
     const tries = sent.filter(s => (s.id === base || s.id.startsWith(`${base}-`)) && s.failed).length;
     const id = tries ? `${base}-${tries + 1}` : base, live = sent.find(s => !s.failed && !s.over) ?? sent.find(s => s.id === id && !s.failed) ?? null;
     const url = ai === "Claude"
-      ? `${WEB}/issues/new?${new URLSearchParams({ title: `[NEXUS → Claude] ${mask(card.title.replace(/^\[[^\]]*\]\s*/, "")).slice(0, 80)} — 조치 요청`,
-        body: `후속: #${card.number}\n요청: ${id}\n구분: 시험\n\n${order(card, id)}` })}`
+      ? `${WEB}/issues/new?${new URLSearchParams({ title: `[NEXUS → Claude] ${title} — 조치 요청`,
+        body: `후속: #${card.number}\n요청: ${id}\n구분: 시험\n\n${order(card, id, marked)}` })}`
       : `${HOME.gpt}?${new URLSearchParams({ q: `GitHub 저장소 ${REPO}의 조치 요청. 연결된 GitHub 앱으로 처리.\n`
         + `먼저 이슈 #${card.number}에 첫 줄이 "확인: ${id}"인 댓글 등록. 끝나면 첫 줄이 "답변: ${id}"인 댓글로 결과와 근거 등록. 할 수 없으면 "불가: ${id}"와 이유 등록. 댓글을 쓸 수 없으면 그 사실을 이 대화에 표시.\n`
-        + `Claude의 실행이 필요하면 본문 첫 줄이 "후속: #${card.number}"인 새 이슈 등록.\n\n${order(card, id)}` })}`;
-    return { ai, id, url, live };
+        + `Claude의 실행이 필요하면 본문 첫 줄이 "후속: #${card.number}"인 새 이슈 등록.\n\n${order(card, id, marked)}` })}`;
+    return { ai, id, url, live, settled: mine && !live && (again || sent.at(-1)?.label === "답변 불가") };
   });
 }

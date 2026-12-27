@@ -148,8 +148,8 @@ const AT = { Claude: "GitHub", GPT: "ChatGPT" };
 
 /** The two buttons (#199) and what is proven about each request. Used by the map panel and by the card. */
 function senders(c, now) {
-  const ways = deliveries(c), notes = [];
-  const buttons = ways.map(({ ai, id, url, live }) => {
+  const ways = deliveries(c, marked.has(c.ask?.key)), notes = [], settled = ways.filter(w => w.settled).map(w => w.ai);
+  const buttons = ways.filter(w => !w.settled).map(({ ai, id, url, live }) => {
     if (live) {
       const a = link(live.url, `${ai} · ${live.label}`);
       a.className = "sent";
@@ -173,7 +173,26 @@ function senders(c, now) {
         el("strong", { className: "badge" }, `${ai} · ${failed.label}`), " · ", link(failed.url, "근거"))));
     }
   }
-  return el("div", { className: "senders" }, el("p", { className: "actions" }, ...buttons), ...notes);
+  if (settled.length) {
+    const can = canMark(c);
+    notes.push(el("p", { className: "small" }, `${settled.join("와 ")}: 이미 다시 확인했고 본인만 할 수 있는 일입니다. `
+      + (can ? "조치한 뒤 아래를 누르면 요청 버튼이 다시 열립니다." : "PR을 병합하거나 닫으면 자동으로 반영됩니다.")));
+    if (can) notes.push(el("p", { className: "actions" }, markButton(c)));
+  }
+  return el("div", { className: "senders" }, buttons.length ? el("p", { className: "actions" }, ...buttons) : null, ...notes);
+}
+
+const canMark = c => Boolean(c.ask?.kind) && c.pull?.state !== "open"; // a merge shows up here by itself
+
+function markButton(c, id) {
+  const on = marked.has(c.ask.key);
+  const mark = el("button", { type: "button", ...(id ? { id } : {}), "aria-pressed": String(on) }, on ? "표시 취소" : "조치했다고 표시");
+  mark.addEventListener("click", () => {
+    if (on) marked.delete(c.ask.key); else marked.add(c.ask.key);
+    keep();
+    render();
+  });
+  return mark;
 }
 
 /** Title, state and the three facts. Everything else stays folded. */
@@ -215,18 +234,11 @@ function helpers(c) {
   if (unknown.length) {
     parts.push(el("p", { className: "small" }, `${unknown.join("와 ")}: 관련 대화 주소가 기록되지 않아 첫 화면을 엽니다.`));
   }
-  if (c.ask?.kind && c.pull?.state !== "open") { // a merge shows up here by itself
+  if (canMark(c)) {
     const on = marked.has(c.ask.key);
-    const mark = el("button", { type: "button", id: `mark-${c.number}`, "aria-pressed": String(on) },
-      on ? "표시 취소" : "조치했다고 표시");
-    mark.addEventListener("click", () => {
-      if (on) marked.delete(c.ask.key); else marked.add(c.ask.key);
-      keep();
-      render();
-    });
     if (on) parts.push(el("p", { className: "warn" },
       "조치했다고 표시함 · 확인 전입니다. 메시지를 복사해 GPT나 Claude에 붙여넣으면 확인하고 재개합니다."));
-    parts.push(el("p", { className: "actions" }, mark));
+    parts.push(el("p", { className: "actions" }, markButton(c, `mark-${c.number}`)));
   }
   return parts;
 }
