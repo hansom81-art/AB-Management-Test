@@ -109,7 +109,9 @@ def stage(issue, comments, owner, heirs=()):
     elif rec["state"] == "queued":
         text, bad = "시작 대기 · 아직 수신 안 됨", True
     elif rec["state"] in ACTIVE:
-        why, again = expired(rec), rec["attempt"] > 1  # taking over is not yet a recovery
+        before = [r["state"] for r in found if r.get("attempt")][-2:-1]
+        # Taking over is not yet a recovery. A run reopened by a late answer had not failed (#201).
+        why, again = expired(rec), rec["attempt"] > 1 and before != ["succeeded"]
         text = (f"정체 · {why}" if why else "실행 중" if rec["state"] == "running"
                 else "수신 · 실행 증거 아직 없음") + (" · 이전 실패의 복구 확인 전" if again else "")
         bad = bool(why)
