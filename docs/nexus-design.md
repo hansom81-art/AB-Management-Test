@@ -41,7 +41,7 @@ Apple의 [디자인 안내](https://developer.apple.com/design/human-interface-g
 
 | 원칙 | 출처 | NEXUS에 적용한 것 |
 |---|---|---|
-| 중요한 것을 위에 둔다 | [Layout](https://developer.apple.com/design/human-interface-guidelines/layout) | 인사말 → 운영 흐름 지도 → 네 가지 건수 → 프로젝트 목록. 할 일은 알림 숫자로도 표시 |
+| 중요한 것을 위에 둔다 | [Layout](https://developer.apple.com/design/human-interface-guidelines/layout) | 인사말 → 운영 흐름 지도 → 네 가지 건수 → 프로젝트 목록. 할 일은 `조치 필요` 카드에 표시 |
 | 자세한 내용은 단계적으로 보여 준다 | Layout | 로그와 단계는 카드를 눌러야 펼쳐진다 |
 | 여백과 면으로 묶는다 | Layout | 테두리 대신 회색 바탕 위의 흰 면으로 구분 |
 | 색만으로 뜻을 전하지 않는다 | [Color](https://developer.apple.com/design/human-interface-guidelines/color) | 상태마다 색과 글, 모양이 다른 아이콘을 함께 표시 |
@@ -103,7 +103,7 @@ Apple HIG [Color](https://developer.apple.com/design/human-interface-guidelines/
 | 주요 버튼 | `.actions .main` | 한 묶음에 하나만 채운다 |
 | 보조 버튼 | `button`, `.actions a` | 윤곽만 있다 |
 | 상태 | `.badge`와 카드의 `go ok ask wait bad off` | 글과 색. 줄 앞의 `.tile` 아이콘이 상태마다 다르다 |
-| 알림, 설정 | `dialog` | 헤더의 아이콘으로 연다. 조회에 실패하면 알림이 "최신 상태 미확인"으로 바뀌고 할 일이 없다고 하지 않는다 |
+| 앱 설치 센터(종), 설정 | `dialog` | 헤더의 아이콘으로 연다. 종의 숫자는 새로 설치할 수 있는 앱의 수이다(#245) |
 | 건수 | `nav button` | 아이콘에만 색을 쓰고 숫자는 검정. 모르는 값은 `–` |
 | 진행 막대 | `progress` | 근거가 있는 단계의 수가 있을 때만 표시하고 `단계 3/6`을 함께 적는다 |
 | 아이콘 | `index.html`의 `symbol` | 굵기 1.6의 선. 외부 아이콘 파일은 쓰지 않는다 |
