@@ -32,7 +32,7 @@ export async function inspect(p, { base = new URL("../", import.meta.url).href, 
     await Promise.all(["192x192", "512x512"].map(async sizes => {
       const found = icons.find(i => i.sizes === sizes);
       if (!found || size(await (await read(found.src, "아이콘", "no-cache")).arrayBuffer()) !== sizes) throw new Error(`${sizes} 아이콘이 없거나 크기가 다름`);
-      icon ??= new URL(found.src, home).href;
+      if (sizes === "192x192") icon = new URL(found.src, home).href; // the small one, whichever answers first
     }));
     return { ok: true, version, icon, why: null };
   } catch (error) { return { ok: false, version: null, icon, why: error.message }; }
