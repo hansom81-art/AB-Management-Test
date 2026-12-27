@@ -195,6 +195,7 @@ class AskTest(unittest.TestCase):
         ask.settle(self.gh)
         self.claim("s2")
         q = self.put()
+        self.reply(f"확인: C-{order['id']}", app="claude")
         self.block(q, "s2")
         self.reply(f"답변: {q['id']}\n예")
         self.assertEqual(ask.settle(self.gh), [f"{q['id']}: 작업 재개 요청"])

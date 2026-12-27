@@ -135,6 +135,9 @@ async function main() {
       const under = await page.evaluate(() => ["overview-note", "legend", "overview-way"].map(id => document.getElementById(id).getBoundingClientRect().y));
       assert.ok(under[0] < under[1] && under[1] < under[2], `${name}: the legend is right under the note`);
       assert.deepEqual(await page.$$eval("#chip-907 .tile, #chip-921 .tile, #chip-904 .tile", all => all.map(t => getComputedStyle(t).backgroundColor)).then(c => c.slice(0, 2)), ["rgb(255, 59, 48)", "rgb(255, 214, 10)"]);
+      assert.deepEqual(await page.$$eval("nav button", all => all.map(b => { b.setAttribute("aria-pressed", "true"); return getComputedStyle(b.querySelector(".tile")).color; })),
+        ["rgb(255, 255, 255)", "rgb(29, 29, 31)", "rgb(255, 255, 255)", "rgb(29, 29, 31)"], `${name}: a chosen card keeps its sign`);
+      await page.click("#tab-past"); // draws the cards again
       assert.deepEqual(await page.$$eval(".chips", all => all.map(c => c.textContent)), ["#907#908", "#921#916#917+3", "#906#901#905+2", "", "#924"]);
       await page.click("#chip-921");
       assert.match(await page.innerText("#where"), /답하지 않음[^]*정체 · GPT 답변 없음[^]*멈춘 이유\s*무료 등급 확인 필요[^]*GPT에게 조치 요청\s*Claude에게 조치 요청/);
