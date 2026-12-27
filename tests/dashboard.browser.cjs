@@ -47,11 +47,11 @@ async function main() {
   const site = { root: APP, change: (_, body) => body };
   const { server, url } = await serve(site);
   const browser = await chromium.launch();
-  // The real shared status must never decide a check (#255). A check that is about it adds its own answer, which wins.
-  const plain = browser.newContext.bind(browser);
+  // The published status file is real and changes by itself. No test may read it; a test that needs one adds its own route, which wins.
+  const newContext = browser.newContext.bind(browser);
   browser.newContext = async options => {
-    const context = await plain(options);
-    await context.route("https://raw.githubusercontent.com/**", route => route.fulfill({ status: 404, headers: headers(), body: "" }));
+    const context = await newContext(options);
+    await context.route("https://raw.githubusercontent.com/**", route => route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" }, body: "" }));
     return context;
   };
   try {

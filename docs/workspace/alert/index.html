@@ -12,6 +12,7 @@
 <link rel="icon" href="../icons/ab-2-48.png">
 <link rel="stylesheet" href="../base.css">
 <link rel="stylesheet" href="../style.css">
+<script src="door.js"></script>
 <script type="module" src="alert.js"></script>
 </head>
 <body>
@@ -19,8 +20,9 @@
 <main id="view">
   <h2 class="title">업무 요청 알림</h2>
   <p id="text" class="notice" role="status">확인하는 중</p>
+  <a id="open" class="button" hidden>업무 요청 열기</a>
   <button id="on" class="main" type="button" hidden>알림 켜기</button>
-  <p class="soft">잠금 화면에는 “새 업무 요청”처럼 내용 없는 문구만 나옵니다. 내용은 Google 로그인 뒤에만 보입니다. 이 화면에는 업무 자료가 저장되지 않습니다.</p>
+  <p class="soft">잠금 화면에는 “새 업무 요청”처럼 내용 없는 문구만 나옵니다. 설정에서 요지 보이기를 켜면 정해진 낱말만 함께 나옵니다. 전체 내용은 Google 로그인 뒤에만 보입니다. 이 화면에는 업무 자료가 저장되지 않고, 업무 요청 화면의 주소만 이 휴대폰에 남습니다.</p>
   <section id="update" class="panel" hidden>
     <h3>이미 설치한 코드 바꾸기</h3>
     <p class="soft">설정, 시트 연결, 휴대폰 등록은 그대로 남습니다. 새로 설치하거나 다시 등록하지 마세요. PC에서 하는 것이 편합니다.</p>

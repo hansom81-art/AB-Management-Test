@@ -1,7 +1,7 @@
 // Google Apps Script: reads the sheet, keeps the state, sends the alerts. Runs in the owner's account only.
 const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/";
 /** Raised by hand, only when a change is worth asking the owner to paste the code again. VERSION is added by build.py. */
-const LEVEL = 3;
+const LEVEL = 4;
 /** The public list of deployed projects. New projects and alerts change that file only, never this script. */
 const NEWS = "https://hansom81-art.github.io/AB-Management-Test/install/projects.json";
 const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.notify\.windows\.com)\//;
@@ -39,9 +39,31 @@ function tabs(sheet) {
   return Sheets.Spreadsheets.get(sheet, { fields: "sheets.properties(sheetId,title,gridProperties)" }).sheets.map(s => s.properties)
     .filter(t => t.gridProperties);
 }
-const table = (sheet, tab) => Sheets.Spreadsheets.Values.get(sheet, `'${tab.replace(/'/g, "''")}'`).values ?? [];
+const range = tab => `'${tab.replace(/'/g, "''")}'`;
+const table = (sheet, tab) => Sheets.Spreadsheets.Values.get(sheet, range(tab)).values ?? [];
+/**
+ * Months connected by themselves: the chosen tab and every tab named after a later month, from two months ago on. Other tabs are never read.
+ * A tab that has fitted once and no longer does is an error. A new one that does not fit yet is only named in `odd`.
+ */
+function readMonths(config, policy) {
+  const now = monthAt(Date.now()), low = Math.max(config.month, now - 2), month = t => monthOf(t.title);
+  const use = tabs(config.sheet).filter(t => t.sheetId === config.gid || month(t) >= low).sort((a, b) => month(b) - month(a));
+  if (!use.length) throw new Error("설정한 탭이 시트에 없습니다");
+  const all = Sheets.Spreadsheets.Values.batchGet(config.sheet, { ranges: use.map(t => range(t.title)) }).valueRanges;
+  const proven = load("tabs", [config.gid]), lists = [], good = [], odd = [];
+  use.forEach((t, i) => {
+    const values = all[i].values ?? [];
+    try { lists.push(readRows(values, { ...config, row: headerRow(values, config) }, policy)); good.push(t); } catch (error) {
+      if (proven.includes(t.sheetId)) throw error;
+      odd.push(t.title);
+    }
+  });
+  if (!good.length) throw new Error(`시트의 양식이 바뀌었습니다: ${odd.join(", ")}`);
+  return { rows: merge(lists), extra: [], good, odd, missing: now >= config.month && !good.some(t => month(t) === now) };
+}
 /** Follows the tab by its number, so renaming it is harmless. */
 function readSheet(config, policy) {
+  if (config.month) return readMonths(config, policy);
   const list = tabs(config.sheet), tab = list.find(t => t.sheetId === config.gid);
   if (!tab) throw new Error("설정한 탭이 시트에 없습니다");
   return { rows: readRows(table(config.sheet, tab.title), config, policy), extra: list.filter(t => !config.known.includes(t.sheetId)).map(t => t.sheetId) };
@@ -207,23 +229,30 @@ function tick() {
   }
 }
 function check(config, policy, now, today, health) {
-  const before = loadItems(), { rows, extra } = readSheet(config, policy);
+  const before = loadItems(), { rows, extra, good, odd, missing } = readSheet(config, policy);
   // Starting over in silence would mark requests nobody has read as known.
   if (!before) throw new Error("저장된 기록이 없습니다. 설정에서 다시 시작해 주세요.");
   const { items } = compare(before, rows, now, policy, newId);
   // Saved before sending: a run that dies in between repeats an alert and never loses one.
   if (JSON.stringify(before) !== JSON.stringify(items)) saveItems(items);
+  if (good && String(load("tabs", [])) !== String(good.map(t => t.sheetId))) save("tabs", good.map(t => t.sheetId));
   let any = false, failed = false;
   const list = due(items, now, policy);
   for (const note of notices(list)) {
     const about = note.r ? list.filter(x => x.i === note.r) : list;
-    let ok = push(note);
+    const row = note.r && rows.find(x => x.id === note.r), words = row ? gist(row.cells, policy) : "";
+    let ok = push(words ? { ...note, b: words } : note);
     if (!ok && about.some(x => !x.n)) { mail("새 업무 요청이 있습니다"); ok = true; }
     if (ok) { about.forEach(x => sent(x, now, policy)); any = true; } else failed = true;
   }
   if (any) saveItems(items);
   if (extra.length && !health.tab) { health.tab = 1; push({ k: "tab" }); }
-  if (!extra.length) delete health.tab;
+  // A month's tab with other columns, or none by the 4th: said once, after ten minutes, because someone may still be making it.
+  if ((odd && odd.length) || (missing && new Date(now + KST).getUTCDate() >= 4)) {
+    health.odd = health.odd ?? now;
+    if (!health.tab && now - health.odd >= 10 * MIN && working(now, policy) === now && push({ k: "month" })) health.tab = 1;
+  } else delete health.odd;
+  if (!extra.length && !health.odd) delete health.tab;
   // The morning message is how the user notices that everything has stopped: it does not come.
   if (policy.daily && working(now, policy) === now && props().getProperty("day") !== today) {
     props().setProperty("day", today);
@@ -258,7 +287,8 @@ function view() {
     receipts: load("receipts", []), on: triggers("tick").length > 0, news: newsNow(), now: Date.now(), site: SITE, list: [] };
   if (!config) return out;
   try {
-    const { rows, extra } = readSheet(config, policy);
+    const { rows, extra, good, odd, missing } = readSheet(config, policy);
+    if (good) out.months = { good: good.map(t => t.title), odd, missing };
     const { items } = compare(loadItems(), rows, Date.now(), policy, newId), byId = new Map(items.map(x => [x.i, x]));
     const known = new Set((loadItems() ?? []).map(x => x.i));
     out.extra = extra.length;
@@ -321,17 +351,26 @@ function inspect(link, gid, row) {
   const sheet = part(/\/spreadsheets\/d\/([\w-]{20,})/);
   if (!sheet) throw new Error("구글 시트의 주소를 붙여 넣어 주세요");
   const list = tabs(sheet), wanted = gid ?? Number(part(/[#&?]gid=(\d+)/) ?? NaN);
-  const tab = list.find(t => t.sheetId === wanted) ?? list[0], values = table(sheet, tab.title);
+  const now = monthAt(Date.now());
+  // An address shared from a phone names no tab: then this month's, or the latest one before it.
+  const latest = list.filter(t => monthOf(t.title) && monthOf(t.title) <= now).sort((a, b) => monthOf(b.title) - monthOf(a.title))[0];
+  const tab = list.find(t => t.sheetId === wanted) ?? latest ?? list[0], values = table(sheet, tab.title);
   const found = guess(row == null ? values : [values[row] ?? []]), at = row ?? found.row;
   return { sheet, gid: tab.sheetId, tabs: list.map(t => ({ gid: t.sheetId, name: t.title })), row: at,
-    headers: [...new Set((values[at] ?? []).map(h => String(h).trim()).filter(Boolean))], cols: found.cols, count: Math.max(0, values.length - at - 1) };
+    headers: [...new Set((values[at] ?? []).map(h => String(h).trim()).filter(Boolean))], cols: found.cols, month: monthOf(tab.title) > 0, count: Math.max(0, values.length - at - 1) };
 }
 /** Starts watching. What is already in the sheet raises no alert, except a request that was still unread before. */
 function start({ sheet, gid, row, cols }) {
   return locked(() => {
-    const old = load("config"), policy = policyNow(), now = Date.now(), plan = c => JSON.stringify([c.sheet, c.gid, c.row, FIELDS.map(f => c.cols[f.id])]);
-    const config = { sheet, gid, row, cols, known: tabs(sheet).map(t => t.sheetId) }, before = loadItems();
-    let { items } = compare(null, readSheet(config, policy).rows, now, policy, newId);
+    const old = load("config"), policy = policyNow(), now = Date.now(), plan = c => JSON.stringify([c.sheet, c.gid, c.month ?? 0, c.row, FIELDS.map(f => c.cols[f.id])]);
+    const all = tabs(sheet), tab = all.find(t => t.sheetId === gid), columns = { ...cols }, before = loadItems();
+    if (RUNNING.test(squash(columns.key))) delete columns.key;
+    const config = { sheet, gid, row, cols: columns, known: all.map(t => t.sheetId), month: tab ? monthOf(tab.title) : 0 };
+    const kept = props().getProperty("tabs");
+    props().deleteProperty("tabs");
+    let found;
+    try { found = readSheet(config, policy); } catch (error) { if (kept) props().setProperty("tabs", kept); throw error; }
+    let { items } = compare(null, found.rows, now, policy, newId);
     if (before && old && plan(old) === plan(config)) items = before; // only paused: what came meanwhile is still news
     else if (before && old && old.sheet === sheet) {
       const unread = new Set(before.filter(waiting).map(x => x.m[TITLE]));
@@ -339,6 +378,7 @@ function start({ sheet, gid, row, cols }) {
     }
     saveItems(items);
     save("config", config);
+    if (found.good) save("tabs", found.good.map(t => t.sheetId));
     save("health", { ok: now, fails: 0 });
     triggers("tick").forEach(t => ScriptApp.deleteTrigger(t));
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(1).create();
@@ -352,7 +392,8 @@ function setPolicy(p) {
   const number = (v, low, high) => { if (!Number.isInteger(v) || v < low || v > high) throw new Error("숫자를 확인해 주세요"); return v; };
   const words = list => list.map(w => String(w).trim()).filter(Boolean);
   const next = { start: number(p.start, 0, 1438), end: number(p.end, 1, 1439), every: number(p.every, 1, 240), max: number(p.max, 1, 30),
-    urgentEvery: number(p.urgentEvery, 1, 240), urgentMax: number(p.urgentMax, 1, 30), urgentAnytime: !!p.urgentAnytime, daily: !!p.daily,
+    urgentEvery: number(p.urgentEvery, 1, 240), urgentMax: number(p.urgentMax, 1, 30), urgentAnytime: !!p.urgentAnytime, newAnytime: !!p.newAnytime, daily: !!p.daily,
+    preview: !!p.preview, previewWords: words(p.previewWords ?? []).slice(0, 100),
     days: [...new Set(p.days)].map(d => number(d, 0, 6)), off: words(p.off).filter(d => /^\d{4}-\d\d-\d\d$/.test(d)),
     doneWords: words(p.doneWords), urgentWords: words(p.urgentWords) };
   if (next.start >= next.end || !next.days.length) throw new Error("근무시간과 요일을 확인해 주세요");
