@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261227-b1792dca">
+<meta name="version" content="20261227-ede59808">
 <meta name="theme-color" content="#f5f5f7">
 <title>NEXUS</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -85,6 +85,10 @@
   <h2 id="need-title">알림</h2>
   <p id="need-text"></p>
   <ul id="need-list"></ul>
+  <h3>프로젝트 완료 알림</h3>
+  <p id="release-text">불러오는 중입니다.</p>
+  <ul id="release-list"></ul>
+  <p class="actions"><a href="../install/">앱 설치와 열기</a></p>
   <form method="dialog"><button>닫기</button></form>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">

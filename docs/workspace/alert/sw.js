@@ -1,6 +1,8 @@
 // Shows alerts for new work requests. The message holds a kind, a random id and a count, never the request itself.
 const APP = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/;
 const HERE = new URL("./", self.location).href;
+const INSTALL = new URL("../../install/", self.location).href;
+importScripts("../../install/log.js"); // remembers project alerts on this phone. Work requests are never written there.
 const TEXT = {
   new: ["새 업무 요청", "눌러서 내용을 확인하세요."],
   urgent: ["긴급 업무 요청", "눌러서 내용을 확인하세요."],
@@ -12,9 +14,21 @@ const TEXT = {
 };
 
 self.addEventListener("install", () => self.skipWaiting());
+/** A project was deployed and checked (#211). Its name and result are public. The address is built here, never taken from the message. */
+function release(m) {
+  const cut = (text, n) => String(text ?? "").slice(0, n), row = { e: m.e, p: m.p, sent: m.s, got: Date.now() };
+  return Promise.all([
+    self.registration.showNotification(cut(m.t, 80) || "앱이 준비되었습니다", {
+      body: cut(m.b, 200), lang: "ko", tag: `app-${m.p}`, renotify: true, requireInteraction: true, vibrate: [300, 150, 300],
+      icon: "../icons/ab-2-192.png", timestamp: m.s, data: { p: m.p, e: m.e },
+    }),
+    self.releaseLog.got(row).catch(() => {}),
+  ]);
+}
 self.addEventListener("push", event => {
   let m = {};
   try { m = event.data.json(); } catch { /* still show something: a silent push loses the permission */ }
+  if (m.k === "app" && [m.p, m.e].every(x => /^[a-z0-9-]{1,80}$/.test(x))) return event.waitUntil(release(m));
   const quiet = m.k === "day", [title, body] = Object.hasOwn(TEXT, m.k) ? TEXT[m.k] : TEXT.new;
   const count = m.n > 1 || quiet ? `미확인 ${Number(m.n) || 0}건. ` : m.c > 1 ? `${Number(m.c)}번째 알림. ` : "";
   event.waitUntil(self.registration.showNotification(title, {
@@ -24,8 +38,9 @@ self.addEventListener("push", event => {
   }));
 });
 self.addEventListener("notificationclick", event => {
-  const { r, s, g, u } = event.notification.data ?? {};
+  const { r, s, g, u, p, e } = event.notification.data ?? {};
   event.notification.close();
+  if (p) return event.waitUntil(Promise.all([self.clients.openWindow(`${INSTALL}?p=${p}&e=${e}`), self.releaseLog.opened(e, Date.now()).catch(() => {})]));
   const query = new URLSearchParams(Object.entries({ r, s, g }).filter(([, v]) => v != null));
   event.waitUntil(self.clients.openWindow(u ? `${u}?${query}` : HERE));
 });

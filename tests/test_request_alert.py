@@ -53,7 +53,7 @@ class RequestAlert(unittest.TestCase):
         self.assertEqual(scopes, {"spreadsheets.readonly", "script.external_request", "script.scriptapp", "script.send_mail", "userinfo.email"})
         code = "".join((HERE / n).read_text() for n in ("rules.js", "push.js", "server.js"))
         self.assertNotRegex(code, r"SpreadsheetApp|DriveApp|GmailApp|console\.log|Logger\.")
-        self.assertEqual(re.findall(r"UrlFetchApp\.fetch\((\S+),", code), ["d.endpoint"])
+        self.assertEqual(re.findall(r"UrlFetchApp\.fetch\((\S+),", code), ["d.endpoint", "NEWS"])
 
     def test_no_sheet_address_or_secret_in_the_repository(self):
         for path in [*HERE.glob("*.*"), *ALERT.glob("*"), *ROOT.glob("tests/request_alert*"), ROOT / "docs" / "request-alert.md"]:

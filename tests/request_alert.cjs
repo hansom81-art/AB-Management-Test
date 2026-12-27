@@ -23,7 +23,7 @@ test("the columns are found and the old requests stay quiet", () => {
   assert.deepEqual(w.found.cols, { key: "접수번호", title: "요청 내용", dept: "요청부서", person: "요청자", date: "요청일", place: "위치", urgent: "긴급도", status: "처리상태" });
   assert.equal(w.count, 3);
   assert.deepEqual(w.pass(30), []);
-  assert.deepEqual(w.triggers.map(t => [t.name, t.n]), [["tick", 1]]);
+  assert.deepEqual(w.triggers.map(t => [t.name, t.n]), [["news", 5], ["tick", 1]]);
 });
 
 test("a new request alerts within a minute and says nothing about its contents", () => {
@@ -415,4 +415,87 @@ test("a registration cannot slip in while alerts are being sent, and an old rece
   assert.match(step(w, "시험 알림 수신").fix, /알림 서버까지는/);
   w.locked = true;
   for (const [name, ...args] of [["register", w.device("three")], ["test"], ["phoneLink"]]) assert.throws(() => w.run(name, ...args), /다른 작업/);
+});
+
+// ---- Finished projects (#211) ----
+const NEWS = (more = {}, id = "app-1-trial") => ({ projects: [{ id: "app", name: "가상 앱" }, { id: "two", name: "둘째 앱" }],
+  events: [{ id, project: "app", version: "1", stage: "trial", line: "첫 시험판", at: "2026-03-01T00:00:00Z", until: "2026-03-08T00:00:00Z", ...more }] });
+/** Only the page was opened and a phone registered: no sheet. */
+function phoneOnly(at = "2026-03-02T01:00:00Z") {
+  const w = world(at);
+  w.run("doGet", {});
+  w.run("register", w.device());
+  w.news = NEWS();
+  return w;
+}
+
+test("a finished project is announced once, without a sheet", () => {
+  const w = phoneOnly();
+  const [p, ...rest] = w.pass(60);
+  assert.deepEqual(rest, []);
+  assert.deepEqual([p.k, p.p, p.e, p.t, p.b], ["app", "app", "app-1-trial", "가상 앱 시험판", "첫 시험판 (1) 눌러서 설치하거나 여세요."]);
+  assert.equal(p.u, undefined, "the private address of the script is not needed");
+  assert.match(p.headers.Topic, /^[\w-]{1,32}$/);
+  assert.ok(Number(p.headers.TTL) > 86400 * 5 && Number(p.headers.TTL) <= 86400 * 6, "an offline phone gets it until it expires");
+  w.run("doGet", {});
+  assert.deepEqual(w.triggers.map(t => t.name), ["news"], "opened again: still one trigger");
+  w.news = NEWS({ update: true, stage: "final", version: "2", at: "2026-03-02T01:30:00Z" }, "app-2-final");
+  assert.deepEqual(w.pass(30).map(p => p.t), ["가상 앱 완료 업데이트"]);
+});
+
+test("old, future, expired and malformed project alerts stay quiet, and so does the night", () => {
+  for (const more of [{ until: "2026-03-01T12:00:00Z" }, { at: "2026-03-05T00:00:00Z" }, { id: "../x" }, { project: "none" }]) {
+    const w = phoneOnly();
+    w.news = NEWS(more);
+    assert.deepEqual(w.pass(30), [], JSON.stringify(more));
+  }
+  const w = phoneOnly("2026-03-02T13:30:00Z"); // 22:30 in Korea
+  assert.deepEqual(w.pass(8 * 60), []);
+  assert.equal(w.pass(60).length, 1);
+  const two = phoneOnly();
+  two.news.events.push({ ...two.news.events[0], id: "app-2-trial", version: "2", at: "2026-03-02T00:00:00Z" });
+  assert.deepEqual(two.pass(30).map(p => p.e), ["app-2-trial"], "only the newest version is news");
+});
+
+test("a project alert is tried again, goes out by mail after an hour, and never both", () => {
+  const w = phoneOnly();
+  w.code = 503;
+  assert.equal(w.pass(20).length, 4);
+  w.code = 201;
+  assert.equal(w.pass(60).length, 1);
+  assert.equal(w.mails.length, 0);
+  const lost = phoneOnly();
+  lost.code = "down";
+  lost.pass(120);
+  assert.equal(lost.mails.length, 1);
+  assert.match(lost.mails[0].body, /install\/\?p=app&e=app-1-trial/);
+  lost.code = 201;
+  assert.deepEqual(lost.pass(30), []);
+});
+
+test("an unreadable project list is said and does not stop the work requests", () => {
+  const w = ready();
+  for (const [news, words] of [["down", /no network/], ["{", /JSON/], [undefined, /404/]]) {
+    w.news = news;
+    w.pass(5);
+    assert.match(w.run("view").news.error, words);
+  }
+  w.values.push(row(4, "누수"));
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+  w.news = NEWS();
+  assert.deepEqual(kinds(w.pass(5)), ["app"]);
+  assert.equal(w.run("view").news.error, "");
+});
+
+test("project alerts and the sheet are switched separately", () => {
+  const w = ready();
+  w.news = NEWS();
+  w.run("stop");
+  assert.deepEqual([w.run("view").on, w.run("view").news.on], [false, true]);
+  assert.deepEqual(kinds(w.pass(5)), ["app"]);
+  w.run("setNews", false);
+  w.run("doGet", {});
+  assert.deepEqual(w.triggers, []);
+  w.run("setNews", true);
+  assert.deepEqual(w.pass(30), [], "switched on again: nothing is repeated");
 });
