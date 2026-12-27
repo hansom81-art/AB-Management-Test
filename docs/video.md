@@ -50,4 +50,10 @@
 
 세션에 키가 없을 때 계속 쓰는 방법은 [Gemini 중계](gemini-relay.md)이다(#103).
 
-**미검증:** 세션에서 자리표시 헤더에 실제 키가 붙는지, 긴 영상을 나눈 분석, 원본 영상과 직접 대조한 정확도.
+2026-12-27, 사용자가 Network secret을 등록한 뒤 새 세션에서 자리표시 키로 확인했다(#241). 모델 목록, 토큰 계산, 텍스트 응답, 공개 쇼츠 분석이 모두 HTTP 200이었다. 실제 키는 세션에 보이지 않는다. 다시 확인하는 명령:
+
+```
+GEMINI_API_KEY=network-secret python3 scripts/gemini-check/check.py --free-tier-confirmed
+```
+
+**미검증:** 긴 영상을 나눈 분석, 원본 영상과 직접 대조한 정확도.
