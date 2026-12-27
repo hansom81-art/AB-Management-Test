@@ -290,6 +290,26 @@ class AskTest(unittest.TestCase):
         ar.finish(self.led, "s1", "failed", reason="y")
         self.assertIsNone(self.led.attempts()[0]["needs"])
 
+    def test_a_follow_up_does_not_ask_gpt_again_for_the_same_decision(self):  # regression: #225
+        need = {"needs": "결정", "action": "PR 병합 여부 결정", **TASK}
+        self.claim()
+        q = self.put()
+        self.gh.issues[9] = {**self.gh.issue(9), "body": "후속: #7"}
+        after = ar.Ledger(self.gh, 9)
+        ar.claim(after, "s2", "github:issues.opened")
+
+        def refused(**more):
+            with self.assertRaises(ar.RunError):
+                ar.finish(after, "s2", "blocked", reason="x", **{**need, **more})
+        refused()  # GPT has not answered on #7
+        self.reply(f"불가: {q['id']}")
+        refused()  # #7 does not wait for the user
+        ar.finish(self.led, "s1", "blocked", reason="x", **need)
+        refused(needs="비용")
+        refused(link=TASK["link"] + "0")  # another decision
+        ar.finish(after, "s2", "blocked", reason="x", **need)
+        self.assertEqual(after.attempts()[-1]["needs"], "결정")
+
     def test_no_answer(self):
         self.claim()
         q = self.put()

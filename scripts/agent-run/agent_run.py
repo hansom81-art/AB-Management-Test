@@ -400,7 +400,15 @@ def user_task(action, purpose, link):
     return out
 
 
-def check_block(ledger, question, needs, action, purpose=None, link=None, tried=None):
+def asked_before(ledger, parent, needs, link):
+    """True if this repeats what the earlier issue waits for, after GPT was asked there (#225)."""
+    from ask import OPEN, Mailbox
+    last = (Ledger(ledger.gh, parent).attempts() or [{}])[-1] if parent else {}
+    return (last.get("state") == "blocked" and (last.get("needs"), last.get("link")) == (needs, link)
+            and any(q["state"] not in OPEN for q in Mailbox(ledger.gh, parent).questions()))
+
+
+def check_block(ledger, question, needs, action, purpose=None, link=None, tried=None, parent=None):
     """A blocked task waits either for GPT or for one named action of the user."""
     from ask import OPEN, Mailbox  # ask.py builds on this module
     if bool(question) == bool(needs):
@@ -417,7 +425,8 @@ def check_block(ledger, question, needs, action, purpose=None, link=None, tried=
         raise RunError("--tried에 기존 승인·권한을 확인한 결과와 AI가 직접 할 수 없다는 증거를 적습니다. "
                        "없으면 사용자 조치가 아닙니다")
     # #87 asked the user for a fact that GPT could already confirm.
-    if needs in ("비용", "결정") and all(q["state"] in OPEN for q in box.questions()):
+    if (needs in ("비용", "결정") and all(q["state"] in OPEN for q in box.questions())
+            and not asked_before(ledger, parent, needs, task["link"])):
         raise RunError("비용과 결정은 사용자에게 묻기 전에 GPT가 근거를 가졌는지 먼저 확인합니다. "
                        "ask.py ask를 실행하고 답변이나 기한을 기다리세요")
     return {"needs": needs, **task, "tried": tried.strip(), "waits": None}
@@ -453,7 +462,7 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
             raise RunError(f"{state}에는 --reason이 필요합니다")
         if state == "blocked":
             check_read(ledger, rec)  # #199 stopped for the user with three unread instructions
-            extra.update(check_block(ledger, question, needs, action, purpose, link, tried))
+            extra.update(check_block(ledger, question, needs, action, purpose, link, tried, rec.get("parent")))
         elif rec.get("waits") or rec.get("needs"):
             extra.update(waits=None, needs=None, action=None)
         return ledger.move(rec, state, **extra)
