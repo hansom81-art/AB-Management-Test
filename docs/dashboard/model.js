@@ -177,6 +177,11 @@ function mailOf(q, rec, now) {
 
 const quiet = (rec, now) => rec.history.length > 0 && now - rec.history.at(-1).at > LIMIT.quiet;
 
+/** What a colour means, everywhere on the screen (#199). Red is only for what nobody but the user can do. */
+export const KINDS = { done: "완료", run: "진행 중", act: "조치 필요", check: "점검 중", wait: "대기" };
+export const kindOf = ({ tab, tone }) => tab === "decide" ? "act" : tab === "done" ? "done"
+  : tab === "verify" || (tab === "trouble" && tone === "bad") ? "check" : tab === "active" && tone === "go" ? "run" : "wait";
+
 const HOLD = { conflict: "PR 충돌 · AI 수정 필요", checks: "PR 검사 실패 · AI 수정 필요", draft: "PR 초안 · AI 작업 필요",
   behind: "PR이 main보다 뒤처짐 · AI 갱신 필요", rule: "PR이 보호 규칙에 막힘 · AI 확인 필요",
   pending: "PR 검사 대기 중", unknown: "PR 병합 가능 여부 미확인" };

@@ -1,9 +1,9 @@
-import { ago, build } from "./model.js";
+import { ago, build, kindOf } from "./model.js";
 import { Feed, SPENT, UNREACHED } from "./feed.js";
 import { ofDevice, readOnce, Share } from "./share.js";
 import { demo } from "./demo.js";
 import { entries, message } from "./help.js";
-import { clock, el, heading, link, svg } from "./dom.js";
+import { clock, el, heading, link, tile } from "./dom.js";
 import { chart } from "./map.js";
 import { MAP } from "./map-data.js";
 import { MapView } from "./map-view.js";
@@ -11,12 +11,11 @@ import { HomeMap } from "./home-map.js";
 import { Vault } from "./vault.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
-const TABS = [["active", "진행 중", "play"], ["done", "완료", "check"], ["decide", "조치 필요", "alert"], ["verify", "검증 중", "shield"]];
+const TABS = [["active", "진행 중", "run"], ["done", "완료", "done"], ["decide", "조치 필요", "act"], ["verify", "검증 중", "check"]];
 const TITLE = {
   active: "진행 중인 프로젝트", done: "완료된 프로젝트", decide: "조치가 필요한 프로젝트",
   verify: "검증 중인 프로젝트", trouble: "해결 중인 프로젝트", past: "정리된 기록",
 };
-const TONE = { go: "play", ok: "check", ask: "alert", wait: "clock", bad: "stop", off: "archive" };
 const EMPTY = {
   active: "지금 진행 중인 작업이 없습니다.", decide: "사용자가 할 일이 없습니다.",
   trouble: "장애가 있는 작업이 없습니다.", verify: "검증 중인 작업이 없습니다.", done: "완료된 작업이 없습니다.",
@@ -61,9 +60,6 @@ async function demoFetch(url) {
   if (pull) return new Response(JSON.stringify(data.pulls.find(p => p.number === +pull[1])));
   return new Response(JSON.stringify(url.includes("/comments") ? data.comments : data.issues));
 }
-
-/** A line icon from the sprite in index.html. The words next to it carry the meaning. */
-const icon = name => svg("svg", { "aria-hidden": "true" }, svg("use", { href: `#i-${name}` }));
 
 const row = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, ...value));
 
@@ -229,7 +225,7 @@ const flow = f => el("p", { className: f.bad ? "flow failed" : "flow" }, `${f.fr
 function card(c, now) {
   const open = opened.has(c.number);
   const box = el("details", { open }, el("summary", { id: `more-${c.number}` },
-    el("span", { className: "tile" }, icon(TONE[c.status.tone])), el("div", {},
+    tile(kindOf(c.status)), el("div", {},
       el("h2", {}, heading(c)),
       el("p", { className: "about" }, el("strong", { className: "badge" }, c.status.label),
         ` · ${c.next.who ? `담당 ${c.next.who} · ` : ""}#${c.number}`),
@@ -244,7 +240,7 @@ function card(c, now) {
     render();
     if (box.open && c.ask) verified(c);
   });
-  return el("article", { className: `card ${c.status.tone}` }, box);
+  return el("article", { className: `card k-${kindOf(c.status)}` }, box);
 }
 
 const code = () => feed.error?.kind === "saving" ? "초기화 대기" : feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
@@ -311,10 +307,10 @@ function need(list, old) {
 
 /** The four cards. A number that is not known is a dash, never 0. */
 function counts(all, old) {
-  $("tabs").replaceChildren(...TABS.map(([name, label, sign]) => {
+  $("tabs").replaceChildren(...TABS.map(([name, label, kind]) => {
     const unknown = !all || (old && name === "decide");
     const button = el("button", { type: "button", id: `tab-${name}`, "aria-pressed": String(name === tab), className: name },
-      icon(sign), el("b", {}, unknown ? "–" : String(all.filter(c => c.status.tab === name).length)),
+      tile(kind), el("b", {}, unknown ? "–" : String(all.filter(c => c.status.tab === name).length)),
       el("span", {}, unknown ? `${label} · 미확인` : label));
     button.addEventListener("click", () => go(name));
     return button;

@@ -1,12 +1,11 @@
 // The flow map in the middle of the first screen (#188): every open piece of work stands where its next step is.
 // It uses the same cards and the same evidence as the lists and the Map. It judges nothing by itself.
-import { ago } from "./model.js";
-import { clock, el, heading, link, svg } from "./dom.js";
+import { ago, kindOf, KINDS } from "./model.js";
+import { clock, el, heading, link, tile } from "./dom.js";
 import { mask } from "./help.js";
 import { place, track } from "./map.js";
 
 const CHIPS = 3, ROWS = 8; // work numbers in one box, and lines in the panel, before "모두 보기"
-const SIGN = { bad: "stop", ask: "alert", wait: "clock", go: "play", ok: "check", off: "archive" };
 const FIRST = ["bad", "ask", "wait", "go"]; // what is stuck comes before what is moving
 export const STOPS = {
   user: { name: "사용자", role: "목표를 정하고 지시합니다. 결정과 승인이 필요한 업무만 여기에 섭니다.",
@@ -25,7 +24,6 @@ export const STOPS = {
 const said = x => `${x.word}${x.at ? ` · 마지막 확인 ${clock(x.at)}` : ""}`;
 const $ = id => document.getElementById(id);
 const fact = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, ...value));
-const icon = c => svg("svg", { "aria-hidden": "true" }, svg("use", { href: `#i-${SIGN[c.status.tone]}` }));
 
 /** Why it does not move on, or null while nothing holds it up. */
 export function holdup(c) {
@@ -38,6 +36,8 @@ export class HomeMap {
   /** `open`: shows the card of a piece of work. `flow`: its nine steps. `all`: a list below. */
   constructor({ saved, keep, open, flow, all }) {
     Object.assign(this, { keep, open, flow, all, chosen: STOPS[saved?.at] || saved?.task ? saved : null, cards: [], drawn: "" });
+    $("legend").replaceChildren(...Object.entries(KINDS).map(([kind, name]) => el("li", { className: `k-${kind}` },
+      el("span", { className: "dot-mark" }), name)));
     for (const at of Object.keys(STOPS)) $(`at-${at}`).addEventListener("click", () => this.pick({ at }));
   }
 
@@ -82,7 +82,7 @@ export class HomeMap {
     this.drawn = look;
     const focused = document.activeElement?.id;
     $("overview-note").textContent = !model.read ? "업무의 위치를 아직 확인하지 못했습니다."
-      : `${stale ? "이전 정보입니다. " : ""}번호는 업무이고, 지금 차례인 곳에 있습니다. 누르면 이유와 다음 행동이 나옵니다.`;
+      : `${stale ? "이전 정보입니다. " : ""}번호는 업무이고 지금 차례인 곳에 있습니다. 누르면 이유와 다음 행동이 나옵니다.`;
     // Only the way to Claude and from there to the checks can be proven. The other lines never change (style.css).
     const line = state => ["ok", "bad"].includes(state) ? state : "unknown";
     Object.assign($("overview-way").dataset, { in: line(order), out: line(checks) });
@@ -101,8 +101,8 @@ export class HomeMap {
   }
 
   chip(c) {
-    const button = el("button", { type: "button", id: `chip-${c.number}`, className: `chip ${c.status.tone}`,
-      "aria-label": `#${c.number} ${heading(c)}, ${c.status.label}`, "aria-expanded": String(this.chosen?.task === c.number) }, icon(c), `#${c.number}`);
+    const button = el("button", { type: "button", id: `chip-${c.number}`, className: `chip k-${kindOf(c.status)}`,
+      "aria-label": `#${c.number} ${heading(c)}, ${c.status.label}`, "aria-expanded": String(this.chosen?.task === c.number) }, tile(kindOf(c.status)), `#${c.number}`);
     button.addEventListener("click", () => this.pick({ task: c.number }));
     return button;
   }
@@ -125,7 +125,7 @@ export class HomeMap {
     all.addEventListener("click", () => this.all("done"));
     const rows = list.slice(0, at === "done" ? ROWS : Infinity).map(c => {
       const button = el("button", { type: "button", id: `row-${c.number}` }, el("span", {}, heading(c)),
-        el("span", { className: `small ${c.status.tone}` }, `#${c.number} · `, el("strong", { className: "badge" }, c.status.label)));
+        el("span", { className: `small k-${kindOf(c.status)}` }, `#${c.number} · `, el("strong", { className: "badge" }, c.status.label)));
       button.addEventListener("click", () => this.pick({ task: c.number }));
       return el("li", {}, button);
     });
@@ -141,7 +141,7 @@ export class HomeMap {
     const steps = el("button", { type: "button", id: "where-flow" }, "전체 단계 보기");
     steps.addEventListener("click", () => this.flow(c.number));
     return [this.top(heading(c)),
-      el("p", { className: c.status.tone }, el("strong", { className: "badge" }, c.status.label), " · ", link(c.url, `이슈 #${c.number}`)),
+      el("p", { className: `k-${kindOf(c.status)}` }, el("strong", { className: "badge" }, c.status.label), " · ", link(c.url, `이슈 #${c.number}`)),
       el("dl", {}, fact("위치", `${STOPS[at]?.name ?? "지도에 없음 (정리된 기록)"}${way.current && at !== "unknown" ? ` · ${way.summary.split(" · ")[0]}` : ""}`),
         fact("담당", c.next.who || (["done", "past"].includes(c.status.tab) ? "없음" : "확인 안 됨")),
         why ? fact("멈춘 이유", why) : null,

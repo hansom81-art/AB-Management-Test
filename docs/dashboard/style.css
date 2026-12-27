@@ -13,6 +13,9 @@
   --go: #0091ff; --ok: #30d158; --ask: #ff9230; --warm: #ff9230; --bad: #ff4245; --off: #aeaeb2;
   --shadow: none;
 }
+/* One colour per state of a piece of work (#199). --m-* are the exact marks; --act and --check are the same hue, readable as text. */
+:root { --m-done: #34c759; --m-run: #0a84ff; --m-act: #ff3b30; --m-check: #ffd60a; --m-wait: #8e8e93; --act: #d70015; --check: #7a5b00; }
+:root[data-theme="dark"] { --act: #ff3b30; --check: #ffd60a; }
 @media (min-width: 640px) { :root { --title: 2.125rem; --number: 2.5rem; } }
 
 * { box-sizing: border-box; }
@@ -29,8 +32,15 @@ p, h1, h2, h3, dl, dd, ul, ol { margin: 0; }
 a { color: var(--go); }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
 .small, footer, .flow, label { color: var(--soft); font-size: var(--sub); }
-.warn { color: var(--ask); }
-.failed, .flow.failed { color: var(--bad); }
+.warn, .failed, .flow.failed { color: var(--check); }
+
+/* The state of a piece of work, the same everywhere: a mark in the exact colour, and words next to it. */
+.k-done { --mark: var(--m-done); --ink: var(--ok); --glyph: #1d1d1f; } .k-run { --mark: var(--m-run); --ink: var(--go); --glyph: #ffffff; }
+.k-act { --mark: var(--m-act); --ink: var(--act); --glyph: #ffffff; } .k-check { --mark: var(--m-check); --ink: var(--check); --glyph: #1d1d1f; }
+.k-wait { --mark: var(--m-wait); --ink: var(--off); --glyph: #ffffff; }
+.dot-mark { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--mark); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%); }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: var(--s1); padding: 0 6px; list-style: none; font-size: var(--sub); }
+#legend li { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
 
 /* Surface: every white block on the page. */
 .card, nav button, dialog, .notice { background: var(--card); border-radius: var(--round); box-shadow: var(--shadow); }
@@ -53,17 +63,16 @@ h1 { flex: 1; font-size: 1.375rem; font-weight: 800; letter-spacing: .02em; }
 #open-settings { margin-right: -10px; } /* the line, not the touch area, meets the edge of the cards */
 #alerts-count {
   position: absolute; top: 2px; left: 24px; min-width: 18px; padding: 0 5px; border-radius: 9px;
-  background: var(--ask); color: var(--card); font-size: .75rem; font-weight: 700; line-height: 18px;
+  background: var(--act); color: var(--card); font-size: .75rem; font-weight: 700; line-height: 18px;
 }
 #read { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: center; }
 #read p { flex: 1 1 12rem; }
 #refresh { border-color: transparent; color: var(--go); padding: 8px; }
 #refresh:disabled { color: var(--soft); }
 #checked { color: var(--soft); font-size: var(--tiny); }
-#checked.old { color: var(--bad); font-weight: 600; }
-.notice { margin: var(--s1) 0; padding: 10px var(--s2); border: 1px solid var(--ask); font-size: .9375rem; }
-.notice.bad { border-color: var(--bad); }
-.notice strong { color: var(--bad); }
+#checked.old { color: var(--check); font-weight: 600; }
+.notice { margin: var(--s1) 0; padding: 10px var(--s2); border: 1px solid var(--check); font-size: .9375rem; }
+.notice strong { color: var(--check); }
 
 /* First screen: the greeting, then four equal cards, two by two even on a folded phone. */
 #hello { margin: var(--s1) 0 var(--s2); color: var(--soft); }
@@ -75,7 +84,7 @@ nav button {
   border-color: transparent; border-radius: var(--round); color: var(--soft); font-size: var(--sub); text-align: left;
 }
 nav b { margin-top: 10px; color: var(--text); font-size: var(--number); font-weight: 700; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-nav .active svg { color: var(--go); } nav .done svg { color: var(--ok); } nav .decide svg { color: var(--warm); }
+nav .tile { width: 36px; height: 36px; border-radius: 10px; }
 nav [aria-pressed="true"] span { color: var(--text); font-weight: 600; } /* the title of the list below says it too */
 @media (min-width: 640px) { nav { gap: var(--s2); } nav button { padding: 20px; } }
 @media (min-width: 900px) { nav { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -100,11 +109,9 @@ main { display: grid; gap: 12px; align-items: start; grid-template-columns: repe
 .card { min-width: 0; padding: 0 18px; border: 1px solid transparent; }
 .old .card { background: transparent; border: 1px dashed var(--edge); box-shadow: none; }
 h2 { font-size: var(--head); font-weight: 600; line-height: 1.4; letter-spacing: -.01em; }
-.badge { color: var(--off); font-weight: 600; }
-.go .badge { color: var(--go); } .ok .badge { color: var(--ok); } .bad .badge { color: var(--bad); }
-.ask .badge, .wait .badge { color: var(--ask); }
+.badge { color: var(--ink, var(--off)); font-weight: 600; }
 .about, .progress { color: var(--soft); font-size: var(--sub); }
-.tile { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--bg); color: var(--soft); }
+.tile { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--mark); color: var(--glyph); }
 .progress { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; font-size: var(--tiny); }
 progress { flex: 1; width: 3rem; min-width: 3rem; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
 progress::-webkit-progress-bar { background: var(--line); }
@@ -120,7 +127,7 @@ time { display: inline-block; max-width: 100%; } /* whole on one line if it fits
 .actions { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .actions a, .actions button { flex: 1 1 auto; }
 .actions .main, .actions .copy { flex: 1 0 100%; }
-.ok .actions .main, .off .actions .main { flex: 1 1 auto; background: transparent; color: var(--text); font-weight: 500; border-color: var(--edge); }
+.k-done .actions .main, .k-wait .actions .main { flex: 1 1 auto; background: transparent; color: var(--text); font-weight: 500; border-color: var(--edge); }
 .actions .copy { border-color: var(--go); color: var(--go); font-weight: 600; }
 textarea {
   width: 100%; padding: 12px; font: inherit; font-size: 1rem; border: 1px solid var(--edge); border-radius: 12px;
@@ -173,7 +180,7 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #overview ol { --gap: 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap) 12px; margin: 14px 0 0; padding: 0; list-style: none; }
 #overview li { --who: var(--edge); --way: solid; --wide: 2px; --ink: var(--edge); position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; border: 2px solid var(--who); border-radius: 16px; line-height: 1.35; }
 #overview li:not(.who-claude, .who-gemini) { grid-column: 1 / -1; justify-self: center; width: min(100%, 300px); }
-#overview .who-gpt, #overview .who-check { --who: var(--ok); } #overview .who-claude { --who: var(--ask); } #overview .who-gemini { --who: var(--go); }
+#overview .who-gpt, #overview .who-check { --who: var(--ok); } #overview .who-claude { --who: var(--ask); } /* the colours of the AIs, not of states */ #overview .who-gemini { --who: var(--go); }
 #overview li.here { background: var(--bg); box-shadow: 0 0 0 2px var(--who); }
 #overview li > button { flex-direction: row; flex-wrap: wrap; gap: 0 6px; align-items: baseline; align-content: center; width: 100%; min-width: 0; padding: 8px 6px; border: 0; border-radius: 14px; font-weight: 400; line-height: 1.35; }
 #overview li b { color: var(--who); font-size: 1.0625rem; font-weight: 700; }
@@ -182,11 +189,10 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #overview li span { flex: 0 0 100%; min-width: 0; color: var(--soft); font-size: var(--tiny); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; padding: 0 4px 6px; }
 .chips:empty { display: none; }
-.chip { --tone: var(--off); gap: 3px; min-width: 44px; padding: 0 7px; border-color: var(--tone); border-radius: 14px; background: var(--card); font-size: var(--sub); font-weight: 600; font-variant-numeric: tabular-nums; }
-.chip svg { width: 16px; height: 16px; color: var(--tone); stroke-width: 2; }
-.chip.go { --tone: var(--go); } .chip.bad { --tone: var(--bad); } .chip.ask, .chip.wait { --tone: var(--ask); }
+.chip { --mark: var(--edge); --ink: var(--off); gap: 3px; min-width: 44px; padding: 0 7px; border-color: var(--mark); border-radius: 14px; background: var(--card); font-size: var(--sub); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chip .tile { width: 18px; height: 18px; border-radius: 6px; }
+.chip svg { width: 14px; height: 14px; stroke-width: 2.4; }
 .chip[aria-expanded="true"] { background: var(--text); border-color: var(--text); color: var(--card); }
-.chip[aria-expanded="true"] svg { color: inherit; }
 #where { margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--bg); font-size: .9375rem; }
 #where > * + * { margin-top: var(--s1); }
 #where .top { display: flex; gap: var(--s1); align-items: flex-start; }
@@ -203,7 +209,7 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #overview [data-in="unknown"] .who-claude::before, #overview [data-in="unknown"] .who-gpt::after,
 #overview [data-out="unknown"] .who-claude::after, #overview [data-out="unknown"] .who-check::before { --way: dashed; }
 #overview [data-in="bad"] .who-claude::before, #overview [data-in="bad"] .who-gpt::after,
-#overview [data-out="bad"] .who-claude::after, #overview [data-out="bad"] .who-check::before { --wide: 4px; --ink: var(--bad); }
+#overview [data-out="bad"] .who-claude::after, #overview [data-out="bad"] .who-check::before { --wide: 4px; --ink: var(--check); }
 #overview [data-in="ok"] .who-gpt::after, #overview [data-in="bad"] .who-gpt::after { --way: solid; }
 #overview li::before, #overview li::after { position: absolute; box-sizing: border-box; border: 0 var(--way) var(--ink); }
 #overview .who-gpt::before, #overview .who-done::before { content: ""; bottom: calc(100% + 2px); left: calc(50% - 1px); height: var(--gap); border-left-width: 2px; }
@@ -234,7 +240,7 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 
 /* Flow and Map (#153 to #155). Two equal cards at the end of the first screen, one panel for everything else.
    Every state has its own line pattern and its own words, so colour is never the only sign. */
-.s-ok { --state: var(--ok); } .s-building { --state: var(--go); } .s-bad { --state: var(--bad); }
+.s-ok { --state: var(--ok); } .s-building { --state: var(--go); } .s-bad { --state: var(--check); }
 .s-plan, .s-none, .s-optional, .s-unknown, .s-stale { --state: var(--off); }
 .wire { stroke: var(--state); stroke-width: 2.5; stroke-linecap: butt; fill: none; }
 .wire.s-building { stroke-dasharray: 7 5; }

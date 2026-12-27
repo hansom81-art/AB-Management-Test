@@ -13,6 +13,10 @@ export function svg(tag, props = {}, ...children) {
   node.append(...children.filter(c => c !== null && c !== undefined));
   return node;
 }
+const SIGN = { done: "check", run: "play", act: "alert", check: "shield", wait: "clock" };
+/** The mark of a state: its colour and its own sign. The words next to it carry the meaning. */
+export const tile = kind => el("span", { className: `tile k-${kind}` },
+  svg("svg", { "aria-hidden": "true" }, svg("use", { href: `#i-${SIGN[kind]}` })));
 export const link = (href, label) =>
   el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
 export const clock = at => new Date(at).toLocaleString("ko-KR", {
