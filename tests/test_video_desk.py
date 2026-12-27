@@ -85,6 +85,13 @@ class Intake(Case):
         self.assertEqual((view["title"], view["channel"], info["asked"], info["before"], info["past"]), ("제목", "채널", "2026-11-02", "이전 핵심", True))
         self.assertIn("확인하지 않음", self.desk.card(f"yt-{A}"))
 
+    def test_a_known_video_gains_what_was_said_before(self):
+        self.desk.take(URL % A, "f1")
+        self.desk.take(f"{URL % A} | | | 2026-12-19 | 예전 설명", "f2", "past-links-1.txt")
+        self.desk.take(f"{URL % A} | | | 2026-12-20 | 다른 설명", "f3", "past-links-2.txt")
+        info = self.desk.data["info"]["yt-" + A]
+        self.assertEqual((info["asked"], info["before"], info["past"]), ("2026-12-19", "예전 설명", False))
+
     def test_new_links_go_before_recovered_ones(self):
         self.desk.take(URL % A, "f1", "past-links-1.txt")
         self.desk.take(URL % B, "f2", "new.txt")
@@ -200,6 +207,26 @@ class Review(Case):
         self.assertIn("몇 점이라고", provider.asked[0])
         self.assertIn("90점이라고", fresh.card(self.key))
         self.assertEqual(fresh.ask(provider)["asked"], [])
+
+    def test_only_questions_about_the_video_go_to_gemini(self):
+        got = self.desk.review(self.text(more="추가 질문: 몇 점인가요?\n확인 요청: 공식 주소는?"), "r1")
+        self.assertEqual(got["for_claude"], ["공식 주소는?"])
+        provider = Fake()
+        self.desk.ask(provider)
+        self.assertEqual(len(provider.asked), 1)
+        self.desk.tell(self.key, "공식 주소는?", "https://example.com/tool")
+        self.fails("no_question", self.desk.tell, self.key, "없는 질문", "답")
+        fresh = self.again()
+        self.assertIn("Claude: https://example.com/tool", fresh.card(self.key))
+        asked = fresh.request(self.key)  # The next review sees both answers and what the analysis really used.
+        for words in ("Gemini의 답: 화면에 90점", "Claude의 답: https://example.com/tool", "영상 입력 사용 기록 화면"):
+            self.assertIn(words, asked)
+
+    def test_a_wrong_answer_can_be_replaced(self):
+        self.desk.review(self.text(more="추가 질문: 처리 기록은?"), "r1")
+        self.desk.ask(Fake())
+        self.desk.tell(self.key, "처리 기록은?", "화면 사용 기록 있음")
+        self.assertNotIn("90점이라고", self.desk.card(self.key))
 
     def test_approval_without_the_original_stays_unapproved(self):
         self.assertEqual(self.desk.review(self.text(decision="approved"), "r1")["result"], "held")
