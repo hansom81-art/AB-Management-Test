@@ -281,6 +281,63 @@ async function main() {
       site.status = null;
     }
 
+    // The shared state file (#205): opened ten times with the limit used up, the screen is right and the API is left alone.
+    {
+      const { demo } = await import("../docs/dashboard/demo.js"), { snapshot } = await import("../scripts/nexus_snapshot.mjs");
+      const world = { merged: false, file: null, gone: false }, make = async () => {
+        const own = async address => {
+          const data = demo(Date.now()), merged_at = new Date().toISOString(), change = world.merged ? { state: "closed", updated_at: merged_at } : {};
+          Object.assign(data.issues.find(i => i.number === 909), change, world.merged ? { pull_request: { merged_at } } : {});
+          return new Response(JSON.stringify(address.includes("/actions/runs") ? { workflow_runs: [] } : /pulls\/909$/.test(address)
+            ? data.pulls.find(p => p.number === 909) : address.includes("/comments") ? data.comments : data.issues));
+        };
+        world.file = JSON.stringify((await snapshot({ fetch: own })).made);
+      };
+      await make();
+      const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR", deviceScaleFactor: shots ? 2 : 1 });
+      let asked = 0;
+      await context.route("https://api.github.com/**", route => { asked += 1; return route.fulfill({ status: 403, body: "{}",
+        headers: headers({ "x-ratelimit-limit": "60", "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 1800) }) }); });
+      await context.route("https://raw.githubusercontent.com/**", route => world.gone ? route.fulfill({ status: 404, headers: headers(), body: "" })
+        : route.fulfill({ headers: headers(), contentType: "text/plain", body: world.file }));
+      const page = await context.newPage(), problems = [];
+      page.setDefaultTimeout(10000);
+      page.on("pageerror", e => problems.push(e.message));
+      await page.clock.install();
+      await page.goto(url);
+      for (let i = 0; i < 10; i++) {
+        await page.waitForSelector(".card, #cards .empty");
+        await page.waitForSelector("#checked:has-text('연결됨')");
+        await page.reload();
+      }
+      const other = await context.newPage(); // a second window
+      await other.goto(url);
+      await other.waitForSelector("#checked:has-text('연결됨')");
+      await other.close();
+      assert.equal(asked, 0, "opening asks the API nothing");
+      await page.waitForSelector("#checked:has-text('연결됨')");
+      assert.equal(await page.isVisible("#problem"), false);
+      const wanted = Number(await page.textContent("#tab-decide b"));
+      assert.ok(wanted > 0);
+      assert.match(await page.textContent("#facts"), /자동 갱신 파일.* 생성 · 정상/);
+      assert.ok(!/null|undefined/.test(await page.textContent("#facts")));
+      if (shots) await page.screenshot({ path: `${shots}/shared.png` });
+      // A merge reaches the open screen by itself.
+      world.merged = true;
+      await make();
+      await page.clock.runFor(61e3);
+      await page.waitForFunction(n => Number(document.querySelector("#tab-decide b").textContent) === n - 1, wanted);
+      assert.equal(asked, 0);
+      // Without the file and with the limit used up, the screen says that its data is old.
+      world.gone = true;
+      for (let n = 0; n < 8; n++) { await page.clock.runFor(60e3); await page.waitForTimeout(50); }
+      await page.waitForSelector("#problem:has-text('이전 정보입니다')");
+      assert.match(await page.textContent("#checked"), /^이전 정보/);
+      assert.ok(asked <= 2, `${asked}`);
+      assert.deepEqual(problems, []);
+      await context.close();
+    }
+
     // Flow and Map: two entries, one tap each, everything about a part on one screen (#153 to #155).
     for (const [name, width, height, touch] of [["folded", 344, 882, true], ["unfolded", 690, 829, true], ["pc", 1280, 800], ["wide-folded", 430, 932, true], ["wide-unfolded", 960, 829]]) {
       const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR", deviceScaleFactor: shots ? 2 : 1, hasTouch: Boolean(touch) });
