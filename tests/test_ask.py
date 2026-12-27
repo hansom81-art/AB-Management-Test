@@ -366,6 +366,39 @@ class AskTest(unittest.TestCase):
         self.assertNotIn("queued", self.states()[-1:])
         self.assertEqual(ask.settle(self.gh), [])
 
+    def two_answers_for_one_session(self):
+        """#214: both answers came while nobody worked, and one session handled both."""
+        self.claim()
+        first, second = self.put(), self.put(question="검수 답을 저장했습니까?")
+        self.block(first)
+        for q in (first, second):
+            self.reply(f"답변: {q['id']}\n예")
+            self.box.questions()
+            self.shift(q, "answered_at", 60)
+        self.assertEqual(ask.settle(self.gh), [f"{first['id']}: 작업 재개 요청"])
+        self.claim("s2")
+        return second
+
+    def test_an_answer_the_last_session_had_does_not_restart_the_work(self):  # regression: #214
+        second = self.two_answers_for_one_session()
+        ar.finish(self.led, "s2", "blocked", reason="x", needs="권한", action="허용한다", **TASK)
+        self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked", "queued", "blocked"]))
+        self.assertEqual(self.box.get(second["id"])["taken"], "s2")
+
+    def test_an_answer_a_lost_session_had_still_restarts_the_work(self):
+        second = self.two_answers_for_one_session()
+        ar.finish(self.led, "s2", "failed", reason="heartbeat 중단")
+        self.assertEqual(ask.settle(self.gh), [f"{second['id']}: 작업 재개 요청"])
+
+    def test_an_answer_after_the_last_attempt_keeps_the_request_to_the_user(self):  # regression: #214
+        for run, n in (("s1", 1), ("s2", 2), ("s3", 3)):
+            self.led.create("blocked", run_id=run, attempt=n, needs="권한", action="허용한다", reason="x", **TASK)
+        q = self.put()
+        self.late(f"답변: {q['id']}\n저장함")
+        self.assertIn("시도 횟수 소진", ask.settle(self.gh)[0])
+        self.assertIn(f"전달하지 못한 지시: {q['id']}", self.gh.comments[-1]["body"])
+        self.assertEqual((ask.settle(self.gh), self.states()[-1]), ([], "blocked"))
+
     def test_stop_ends_the_exchange(self):
         self.claim()
         ar.finish(self.led, "s1", "failed", reason="오류")
