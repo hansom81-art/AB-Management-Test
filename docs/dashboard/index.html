@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261227-286ab2f2">
+<meta name="version" content="20261227-c7df5d8c">
 <meta name="theme-color" content="#f5f5f7">
 <title>NEXUS</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -32,8 +32,8 @@
 <header>
   <img src="icons/nexus-4-192.png" alt="" width="44" height="44">
   <h1>NEXUS</h1>
-  <button id="open-alerts" class="icon" type="button" aria-label="알림" aria-haspopup="dialog">
-    <svg aria-hidden="true"><use href="#i-bell"/></svg><span id="alerts-count" hidden></span>
+  <button id="open-apps" class="icon" type="button" aria-label="앱 설치 센터" aria-haspopup="dialog">
+    <svg aria-hidden="true"><use href="#i-bell"/></svg><span id="apps-count" hidden></span>
   </button>
   <button id="open-settings" class="icon" type="button" aria-label="설정" aria-haspopup="dialog">
     <svg aria-hidden="true"><use href="#i-sliders"/></svg>
@@ -81,16 +81,6 @@
   </div>
   <p>공개 시험 저장소의 기록을 읽기만 합니다. 작동 신호는 세션이 살아 있다는 뜻이며, 일이 진척된다는 뜻은 아닙니다.</p>
 </footer>
-<dialog id="alerts" aria-labelledby="need-title">
-  <h2 id="need-title">알림</h2>
-  <p id="need-text"></p>
-  <ul id="need-list"></ul>
-  <h3>프로젝트 완료 알림</h3>
-  <p id="release-text">불러오는 중입니다.</p>
-  <ul id="release-list"></ul>
-  <p class="actions"><a href="../install/">앱 설치와 열기</a></p>
-  <form method="dialog"><button>닫기</button></form>
-</dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">설정</h2>
   <button id="install" type="button" hidden>앱 설치</button>
@@ -145,6 +135,19 @@
     <p id="vault-verdict" role="status"></p>
   </section>
   <p class="small">비공개 보관함은 본인의 Google 계정으로 로그인해야 열립니다.</p>
+</dialog>
+<dialog id="apps" aria-labelledby="apps-title">
+  <div class="top">
+    <h2 id="apps-title">앱 설치 센터</h2>
+    <form method="dialog"><button class="icon" type="submit" aria-label="닫기"><svg aria-hidden="true"><use href="#i-close"/></svg></button></form>
+  </div>
+  <p id="apps-note" role="status"></p>
+  <div id="apps-new"></div>
+  <details id="apps-others" hidden>
+    <summary></summary>
+    <div id="apps-rest"></div>
+  </details>
+  <p class="small"><a href="../install/">완료 알림 기록</a></p>
 </dialog>
 <noscript>이 화면은 JavaScript가 필요합니다.</noscript>
 </body>

@@ -14,7 +14,7 @@ const NEXT = "20991231-ffffffff";
 const TABS = ["active", "done", "decide", "verify", "trouble", "past"];
 const { SHOTS: shots, OLD: old } = process.env;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
-  ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+  ".json": "application/json", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 
 /** `site.root` and `site.change` stand in for a deployment. */
 function serve(site) {
@@ -23,10 +23,13 @@ function serve(site) {
     if (!name) name = "index.html";
     // Published next to the app (#184). Only the check that is about it gets it.
     if (request.url === "/repo/status/nexus.json" && site.status) return reply.writeHead(200, { "content-type": "application/json" }).end(site.status);
-    const file = path.join(site.root, name);
-    if (request.url.startsWith("/repo/dashboard/") && fs.existsSync(file)) {
+    // The other apps are published next to it too (#245). The status file is not: each check decides about it.
+    const own = request.url.startsWith("/repo/dashboard/"), other = /^\/repo\/((?:install|workspace|archive|life-solver|logos)\/[^?]*)/.exec(request.url)?.[1];
+    const file = own ? path.join(site.root, name) : path.join(APP, "..", (other ?? "").replace(/\/$/, "/index.html"));
+    if ((own || other) && fs.existsSync(file)) {
+      if (other) name = path.basename(file);
       let body = fs.readFileSync(file);
-      if (/html|js/.test(path.extname(name))) body = site.change(name, String(body));
+      if (own && /html|js/.test(path.extname(name))) body = site.change(name, String(body));
       // GitHub Pages also lets browsers keep files for ten minutes.
       reply.writeHead(200, { "content-type": TYPES[path.extname(name)], "cache-control": "max-age=600" });
       reply.end(body);
@@ -63,7 +66,8 @@ async function main() {
       const boxes = await page.$$eval("nav button", all => all.map(b => b.getBoundingClientRect()).map(b => [b.x, b.y, b.width, b.height].map(Math.round)));
       assert.equal(new Set(boxes.map(b => b.slice(2).join())).size, 1, `${name}: ${JSON.stringify(boxes)}`);
       assert.equal(new Set(boxes.map(b => b[0])).size, width < 900 ? 2 : 4);
-      assert.equal(await page.locator("#alerts-count").textContent(), await page.textContent("#tab-decide b"));
+      await page.waitForSelector("#apps-count:not([hidden])"); // new apps only, not the work that waits for the user (#245)
+      assert.equal(await page.textContent("#apps-count"), String(JSON.parse(fs.readFileSync(path.join(APP, "../install/projects.json"))).projects.filter(p => p.kind === "pwa").length));
       const banner = await page.locator("#demo").boundingBox(); // the real page does not have it
       const [centre, tabs, list] = await Promise.all(["#overview", "#tabs", "#cards"].map(s => page.locator(s).boundingBox()));
       assert.ok(tabs.y + tabs.height - banner.height - 8 < height * .65, `${name}: all four numbers are on the first screen (${tabs.y + tabs.height})`);
@@ -201,20 +205,23 @@ async function main() {
       await page.goto(`${url}?demo=1`);
       await page.waitForSelector(".card");
       assert.match(await page.textContent("#checked"), /^연결됨 · .*기준/);
-      assert.equal(await page.textContent("#need-title"), `할 일 ${await page.textContent("#tab-decide b")}건`);
+      await page.waitForSelector("#apps-count:not([hidden])");
       // Only a project with evidence of its stages has a bar; the one without new steps has none.
       assert.deepEqual(await page.locator("progress").evaluateAll(all => all.map(p => [p.closest("summary").id, p.value, p.max])), [["more-904", 3, 6]]);
-      // Keyboard only: the bell, the action, then its card is open and has the focus.
+      // Keyboard only: the bell opens the new apps, and Escape leads back to it.
       await page.keyboard.press("Tab");
-      assert.equal(await page.evaluate(() => document.activeElement.id), "open-alerts");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "open-apps");
       assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid");
-      assert.equal(await page.getAttribute("#open-alerts", "aria-label"), "알림 · 할 일 2건");
+      assert.equal(await page.getAttribute("#open-apps", "aria-label"), "앱 설치 센터 · 새 앱 5개");
       await page.keyboard.press("Enter");
-      if (shots) await page.screenshot({ path: `${shots}/alerts.png` });
+      await page.waitForSelector("#apps[open] #apps-note:has-text('새로 설치할 수 있는 앱')");
       await page.keyboard.press("Escape");
-      assert.equal(await page.evaluate(() => document.activeElement.id), "open-alerts");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "open-apps");
+      assert.ok(await page.isHidden("#apps-count")); // seen
+      // What the user has to do is behind its card (#134).
+      await page.focus("#tab-decide");
       await page.keyboard.press("Enter");
-      await page.focus("#need-907");
+      await page.focus("#more-907");
       await page.keyboard.press("Enter");
       await page.waitForSelector("#tab-decide[aria-pressed=true]");
       await page.waitForSelector("#words-907", { state: "attached" });
@@ -733,8 +740,7 @@ async function main() {
       assert.match(text, words);
       assert.match(text, /이전 정보입니다.*자동으로 다시 조회합니다/);
       assert.match(await live.textContent("#checked"), /^이전 정보/);
-      assert.equal(await live.textContent("#need-title"), "최신 상태 미확인"); // never "nothing to do"
-      assert.equal(await live.textContent("#tab-decide"), "–조치 필요 · 미확인");
+      assert.equal(await live.textContent("#tab-decide"), "–조치 필요 · 미확인"); // never "nothing to do"
       if (shots) await live.screenshot({ path: `${shots}/error-${name}.png` });
       assert.match(await live.textContent("#overview-note"), /^이전 정보입니다/);
       assert.deepEqual(await live.$eval("#overview-way", w => ({ ...w.dataset })), { in: "unknown", out: "unknown" });

@@ -61,9 +61,9 @@ header img { flex: none; margin-right: 6px; border-radius: 24%; }
 h1 { flex: 1; font-size: 1.375rem; font-weight: 800; letter-spacing: .02em; }
 .icon { position: relative; min-width: 44px; padding: 0; border-color: transparent; }
 #open-settings { margin-right: -10px; } /* the line, not the touch area, meets the edge of the cards */
-#alerts-count {
+#apps-count {
   position: absolute; top: 2px; left: 24px; min-width: 18px; padding: 0 5px; border-radius: 9px;
-  background: var(--act); color: var(--card); font-size: .75rem; font-weight: 700; line-height: 18px;
+  background: var(--go); color: var(--card); font-size: .75rem; font-weight: 700; line-height: 18px;
 }
 #read { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: center; }
 #read p { flex: 1 1 12rem; }
@@ -99,13 +99,6 @@ dialog::backdrop { background: rgb(0 0 0 / 40%); }
 dialog h2 { font-size: 1.25rem; font-weight: 700; }
 dialog > * + * { margin-top: var(--s2); }
 dialog form { text-align: right; }
-#need-text { color: var(--soft); font-size: .9375rem; }
-#need-list { display: grid; gap: var(--s1); padding: 0; list-style: none; }
-#need-list:empty, #release-list:empty { display: none; }
-#release-list { display: grid; gap: var(--s1); padding: 0; list-style: none; }
-#release-list a { display: grid; gap: 2px; min-height: 44px; padding: 12px var(--s2); border-radius: 14px; background: var(--bg); color: var(--text); text-decoration: none; }
-#release-list :is(span, small) { color: var(--soft); font-size: var(--sub); }
-#need-list button { width: 100%; justify-content: flex-start; padding: 12px var(--s2); border-color: transparent; border-radius: 14px; background: var(--bg); text-align: left; }
 
 /* Project row. The words of the state stay next to its colour, so colour is never the only sign. */
 main { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); }
@@ -307,6 +300,23 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #vault-file { width: 100%; min-height: 44px; font: inherit; font-size: .9375rem; color: var(--text); }
 #vault-file::file-selector-button { min-height: 44px; margin-right: var(--s1); padding: 8px 16px; font: inherit; border: 1px solid var(--edge); border-radius: 24px; background: transparent; color: var(--text); }
 #vault-verdict { font-weight: 600; }
+
+/* App install centre (#245): the bell's window. New apps first, one card for each app. */
+#apps { width: min(100% - 32px, 720px); max-height: calc(100dvh - 32px); overscroll-behavior: contain; background: var(--bg); }
+#apps .top { display: flex; align-items: center; } #apps .top h2 { flex: 1; }
+#apps-note { color: var(--soft); font-size: .9375rem; }
+#apps-new, #apps-rest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#apps article { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); min-width: 0; padding: var(--s2) 18px; border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
+#apps .name { display: flex; gap: 12px; align-items: center; } #apps .name div { min-width: 0; }
+#apps .name img { flex: none; border-radius: 24%; }
+#apps h3 { font-size: var(--head); font-weight: 600; }
+#apps .badge { color: var(--off); font-size: var(--sub); font-weight: 600; } #apps .badge.ok { color: var(--ok); }
+#apps button:disabled { border-color: var(--line); color: var(--soft); cursor: default; }
+#apps .actions > * { flex: 1 1 5em; }
+#apps .howto { display: grid; gap: var(--s1); }
+#apps summary { display: flex; align-items: center; min-height: 44px; color: var(--go); cursor: pointer; }
+#apps > p a { display: inline-flex; align-items: center; min-height: 44px; }
+#apps [id^="apps-"]:empty { display: none; }
 
 #map { width: 100%; max-width: none; height: 100dvh; max-height: none; border-radius: 0; background: var(--bg);
   padding: max(var(--s1), env(safe-area-inset-top)) max(var(--s2), env(safe-area-inset-right)) max(var(--s1), env(safe-area-inset-bottom)) max(var(--s2), env(safe-area-inset-left)); }
