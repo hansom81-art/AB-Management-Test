@@ -14,10 +14,10 @@
   {
     "project": "bch",
     "asset": "logo",
-    "describe": "BCH 로고",
+    "describe": "BCH 로고. 짙은 녹색 원형, 에메랄드 재생 삼각형, 흰 BCH VIDEO ARCHIVE",
     "covers": null,
-    "reason": "이슈, 저장소, 비공개 보관함에 승인 기록과 원본이 없음",
-    "issue": "https://github.com/hansom81-art/AB-Management-Test/issues/191"
+    "reason": "2026-12-27에 승인됐지만 원본 파일을 아직 받지 못함",
+    "issue": "https://github.com/hansom81-art/AB-Management-Test/issues/244"
   },
   {
     "project": "bch",
@@ -26,5 +26,21 @@
     "covers": null,
     "reason": "이슈, 저장소, 비공개 보관함에 승인 기록과 원본이 없음",
     "issue": "https://github.com/hansom81-art/AB-Management-Test/issues/191"
+  },
+  {
+    "project": "nexus",
+    "asset": "logo",
+    "describe": "NEXUS 로고. 붉은 크리스털과 붉은 고리",
+    "covers": null,
+    "reason": "2026-12-27에 승인됐지만 원본 파일을 아직 받지 못함",
+    "issue": "https://github.com/hansom81-art/AB-Management-Test/issues/244"
+  },
+  {
+    "project": "ab-workspace",
+    "asset": "logo",
+    "describe": "AB WORKSPACE 로고. 은색 원형 테두리, 네이비 AB, A 안의 시안 가로획",
+    "covers": null,
+    "reason": "2026-12-27에 승인됐지만 원본 파일을 아직 받지 못함",
+    "issue": "https://github.com/hansom81-art/AB-Management-Test/issues/244"
   }
 ]

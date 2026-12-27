@@ -40,8 +40,15 @@ class Registered(unittest.TestCase):
 
     def test_open_names_only_the_one_checked_original(self):
         for words, sha in ((["NEXUS", "최종", "로고"], logo("nexus")), (["ab workspace", "로고"], logo("ab-workspace"))):
-            code, answer = self.open(*words)
+            code, answer = approved.choose(self.items, words)
             self.assertEqual((code, approved.digest(answer["path"])), (0, sha))
+
+    def test_an_older_logo_is_not_named_while_the_latest_approved_original_is_missing(self):  # 244
+        item = next(i for i in self.items if i["id"] == "nexus/logo@2")
+        want = {"project": "nexus", "asset": "logo", "describe": "NEXUS 로고", "covers": None, "reason": "", "issue": ""}
+        code, answer = approved.choose([{**item, "state": "approved"}], ["nexus", "로고"], [want])
+        self.assertEqual((code, answer["decision"], answer["in_use"]), (3, "newer_missing", "nexus/logo@2"))
+        self.assertNotIn("path", answer)
 
     def test_a_set_of_logos_is_never_answered_with_single_or_older_ones(self):
         for words in ("3종 합본", "최종 승인 3종 로고", "세 가지 로고", "NEXUS AB BCH 로고", "합본", "두 브랜드 합본", "BCH 로고", "BCH UI"):
@@ -51,11 +58,11 @@ class Registered(unittest.TestCase):
                 self.assertNotIn("path", answer)
         self.assertEqual(self.open("로고")[1]["decision"], "ambiguous")
 
-    def test_what_is_missing_is_not_also_approved(self):
-        now = {(i["project"], i["asset"]) for i in self.items if i["state"] == "approved"}
-        for want in approved.load(approved.WANTED):
+    def test_what_is_missing_is_listed_once(self):
+        wanted = approved.load(approved.WANTED)
+        self.assertEqual(len({(w["project"], w["asset"]) for w in wanted}), len(wanted))
+        for want in wanted:
             self.assertEqual(set(want), {"project", "asset", "describe", "covers", "reason", "issue"})
-            self.assertNotIn((want["project"], want["asset"]), now)
 
     def test_nothing_found_is_not_silent(self):
         with contextlib.redirect_stdout(io.StringIO()):

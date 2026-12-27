@@ -122,7 +122,7 @@ async function main() {
   await page.waitForSelector("#count:has-text('3개 중 3개')");
 
   // A search still on its way must not stop another page from opening.
-  await page.route("**/api/videos/yt-*", async r => { await new Promise(done => setTimeout(done, 500)); await r.continue(); });
+  await page.route("**/api/videos/yt-*", async r => { await new Promise(done => setTimeout(done, 500)); await r.continue().catch(() => {}); }); // unroute below may have let it go already
   await page.fill("input[type=search]", "산책");
   await page.waitForSelector("#count:has-text('3개 중 1개')");
   await page.fill("input[type=search]", "");
