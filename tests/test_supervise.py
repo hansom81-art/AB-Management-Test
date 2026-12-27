@@ -185,6 +185,16 @@ class SuperviseTest(unittest.TestCase):
         self.assertEqual(supervise.audit(self.gh)[0]["stage"], "수신 · 실행 증거 아직 없음 · 이전 실패의 복구 확인 전")
         self.assertEqual(self.cli("run", "--name", "x", "--", "true", run="s2")[0], 3)  # each session reads the skill itself
 
+    def test_a_late_answer_after_a_finished_run_is_not_a_failure(self):  # #201, answered hours later
+        self.begin()
+        self.assertEqual(self.finish([PASS])[0], 0)
+        self.led.create("queued", retry=True, late=["Q-7-1"])
+        self.cli("claim", run="s2")
+        self.assertEqual(supervise.audit(self.gh)[0]["stage"], "수신 · 실행 증거 아직 없음")
+        self.cli("finish", "failed", "--reason", "오류", run="s2")
+        self.cli("claim", run="s3")
+        self.assertIn("이전 실패의 복구 확인 전", supervise.audit(self.gh)[0]["stage"])
+
     def test_an_issue_whose_event_was_lost_is_found_and_started(self):
         starts = []
         start = lambda repo, n: starts.append(n) or ("cse_s2", None)
