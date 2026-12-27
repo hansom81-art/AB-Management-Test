@@ -1,0 +1,69 @@
+name: nexus status
+# Makes the state file that NEXUS reads instead of GitHub's API (docs/dashboard.md, #205).
+# "read" runs this repository's code and may only read. "publish" may write, and runs nothing but the lines below.
+# Pushes made with GITHUB_TOKEN start no workflow, so this cannot start itself.
+on:
+  issues:
+  issue_comment:
+  push:
+    branches: [main]
+  workflow_run: # a new or changed PR, and records written by Actions, which send no other event
+    workflows: [agent-run verify, agent-run watch]
+    types: [completed]
+  schedule:
+    - cron: "4,14,24,34,44,54 * * * *"
+  workflow_dispatch:
+permissions: {}
+# One at a time. Of those that wait only the newest stays, and it reads everything new. A run that will
+# do nothing gets a group of its own, or it would push out one that has work to do.
+concurrency:
+  group: nexus-status${{ github.event.workflow_run.conclusion == 'skipped' && github.run_id || '' }}
+jobs:
+  read:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      checks: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          FULL: ${{ (github.event.action == 'deleted' || github.event.action == 'transferred' || github.event_name == 'workflow_dispatch') && '--full' || '' }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/nexus.json?ref=nexus-status" > "$RUNNER_TEMP/old.json" || echo "이전 파일 없음: 처음부터 읽음"
+          node scripts/nexus_snapshot.mjs --from "$RUNNER_TEMP/old.json" --out nexus.json $FULL | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nexus
+          path: nexus.json
+          retention-days: 1
+  publish:
+    needs: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # only for the branch nexus-status
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: nexus
+      # One commit without a parent, so the repository does not grow with every change.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git="repos/$GITHUB_REPOSITORY/git"
+          blob=$(jq -n --rawfile text nexus.json '{content: $text, encoding: "utf-8"}' | gh api "$git/blobs" --input - --jq .sha)
+          tree=$(jq -n --arg sha "$blob" '{tree: [{path: "nexus.json", mode: "100644", type: "blob", sha: $sha}]}' | gh api "$git/trees" --input - --jq .sha)
+          commit=$(jq -n --arg tree "$tree" '{message: "NEXUS 상태", tree: $tree, parents: []}' | gh api "$git/commits" --input - --jq .sha)
+          gh api -X PATCH "$git/refs/heads/nexus-status" -f sha="$commit" -F force=true --silent \
+            || gh api "$git/refs" -f ref=refs/heads/nexus-status -f sha="$commit" --silent
+        shell: bash
