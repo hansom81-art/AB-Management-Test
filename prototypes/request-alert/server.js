@@ -1,7 +1,9 @@
 // Google Apps Script: reads the sheet, keeps the state, sends the alerts. Runs in the owner's account only.
 const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/";
 /** Raised by hand, only when a change is worth asking the owner to paste the code again. VERSION is added by build.py. */
-const LEVEL = 2;
+const LEVEL = 3;
+/** The public list of deployed projects. New projects and alerts change that file only, never this script. */
+const NEWS = "https://hansom81-art.github.io/AB-Management-Test/install/projects.json";
 const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.notify\.windows\.com)\//;
 const props = () => PropertiesService.getScriptProperties();
 const load = (name, other) => JSON.parse(props().getProperty(name) ?? "null") ?? other;
@@ -78,16 +80,18 @@ function meaning(d, code, fresh) {
   if (code === 429 || code >= 500) return `${from}가 잠시 받지 못합니다(${code}). 다음 알림 때 다시 보냅니다. 다시 등록할 필요는 없습니다.`;
   return `${from}가 발송을 거부했습니다(${code}). 다시 등록하지 말고 이 문구를 GPT나 Claude에게 알려 주세요.`;
 }
+/** JSON whose every character is one byte, as ascii() needs. */
+const plain = value => JSON.stringify(value).replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 /** One message to one device. The answer's code, or 0 when there was none. */
-function deliver(d, message, secret) {
+function deliver(d, message, secret, ttl) {
   const now = Date.now(), part = value => web(ascii(JSON.stringify(value)));
   const claim = `${part({ typ: "JWT", alg: "ES256" })}.${part({ aud: d.endpoint.match(/^https:\/\/[^/]+/)[0], exp: Math.floor(now / 1000) + 43200, sub: SITE })}`;
-  const body = seal(ascii(JSON.stringify({ ...message, s: now, u: props().getProperty("app") })), { p256dh: unweb(d.p256dh), auth: unweb(d.auth) }, hmac, random);
+  const body = seal(ascii(plain({ ...message, s: now, u: message.k === "app" ? undefined : props().getProperty("app") })), { p256dh: unweb(d.p256dh), auth: unweb(d.auth) }, hmac, random);
   try {
     return UrlFetchApp.fetch(d.endpoint, {
       method: "post", contentType: "application/octet-stream", payload: signed(body), muteHttpExceptions: true, followRedirects: false,
-      headers: { "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: message.k === "day" ? "normal" : "high",
-        Topic: message.r ?? message.k, Authorization: `vapid t=${claim}.${web(sign(secret, sha(ascii(claim)), random))}, k=${web(publicKey(secret))}` },
+      headers: { "Content-Encoding": "aes128gcm", TTL: String(ttl ?? 86400), Urgency: message.k === "day" ? "normal" : "high",
+        Topic: message.r ?? (message.k === "app" ? web(sha(ascii(message.p))).slice(0, 32) : message.k), Authorization: `vapid t=${claim}.${web(sign(secret, sha(ascii(claim)), random))}, k=${web(publicKey(secret))}` },
     }).getResponseCode();
   } catch (error) { return 0; } // no answer: tried again at the next turn
 }
@@ -95,13 +99,13 @@ function deliver(d, message, secret) {
  * Sends to every registered device. A device that no longer exists is removed. True when at least one accepted it.
  * The caller holds the script lock: a registration made meanwhile would be overwritten by the list saved here.
  */
-function push(message) {
+function push(message, ttl) {
   const devices = load("devices", []), now = Date.now(), secret = devices.length ? vapid() : null, dead = [];
   let ok = false, trouble = "";
   devices.forEach((d, i) => {
     const fresh = i === devices.length - 1 && now - d.at < 10 * MIN;
-    let code = deliver(d, message, secret);
-    if (fresh && gone(code)) { Utilities.sleep(3000); code = deliver(d, message, secret); } // once more before a new registration is thrown away
+    let code = deliver(d, message, secret, ttl);
+    if (fresh && gone(code)) { Utilities.sleep(3000); code = deliver(d, message, secret, ttl); } // once more before a new registration is thrown away
     d.last = { at: now, code };
     if (code >= 200 && code < 300) ok = true;
     else if (!gone(code) || fresh) trouble = meaning(d, code, fresh);
@@ -121,6 +125,49 @@ function push(message) {
 function mail(subject) {
   MailApp.sendEmail(Session.getEffectiveUser().getEmail(), `[AB WORKSPACE] ${subject}`,
     `휴대폰 알림을 보내지 못해 메일로 알립니다.\n내용은 로그인한 뒤 확인하세요.\n\n${props().getProperty("app") ?? ""}`);
+}
+
+/**
+ * The second time trigger (#211): tells the owner that a project was deployed and checked. Reads a public file and works without a sheet.
+ * An alert that no phone accepted is tried again every five minutes. After an hour it goes out once by mail.
+ */
+function news() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    const now = Date.now(), state = load("news", { done: [], tries: {} });
+    if (state.off) return;
+    try {
+      const answer = UrlFetchApp.fetch(NEWS, { muteHttpExceptions: true, followRedirects: false });
+      if (answer.getResponseCode() !== 200) throw new Error(`앱 목록 응답 ${answer.getResponseCode()}`);
+      const data = JSON.parse(answer.getContentText());
+      for (const e of freshNews(data.events, state.done, now)) {
+        const p = data.projects.find(p => p.id === e.project);
+        if (!p) continue;
+        const title = `${p.name} ${e.stage === "final" ? "완료" : "시험판"}${e.update ? " 업데이트" : ""}`;
+        const left = Math.floor((Date.parse(e.until) - now) / 1000), tries = (state.tries[e.id] ?? 0) + 1;
+        let how = push({ k: "app", p: p.id, e: e.id, t: title, b: `${e.line} (${e.version}) 눌러서 설치하거나 여세요.` }, Math.min(left, 2419200)) ? "push" : "";
+        if (!how && tries >= 12) {
+          MailApp.sendEmail(Session.getEffectiveUser().getEmail(), `[프로젝트 알림] ${title}`, `${e.line}\n버전 ${e.version}\n\n설치와 열기: ${NEWS.replace("projects.json", "")}?p=${p.id}&e=${e.id}\n\n휴대폰 알림을 보내지 못해 메일로 알립니다.`);
+          how = "mail";
+        }
+        if (how) { state.done = [...state.done, e.id].slice(-50); delete state.tries[e.id]; state.last = { at: now, title, how }; } else state.tries = { [e.id]: tries };
+        save("news", state); // at once: a run that dies later repeats nothing that was sent
+      }
+      state.ok = now;
+      state.error = "";
+    } catch (error) { state.error = explain(error); }
+    save("news", state);
+  } finally { lock.releaseLock(); }
+}
+const triggers = name => ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === name);
+/** Opening the page is enough to start project alerts, unless the owner turned them off. */
+function newsOn() {
+  if (!load("news", {}).off && !triggers("news").length) ScriptApp.newTrigger("news").timeBased().everyMinutes(5).create();
+}
+function setNews(on) {
+  locked(() => save("news", { done: [], tries: {}, ...load("news", {}), off: !on }));
+  if (on) newsOn(); else triggers("news").forEach(t => ScriptApp.deleteTrigger(t));
 }
 
 /** Google's words with the likely cause and what to do. Unknown words are shown as they are. */
@@ -191,19 +238,24 @@ function check(config, policy, now, today, health) {
 function doGet(e) {
   const url = ScriptApp.getService().getUrl();
   if (/\/exec$/.test(url)) props().setProperty("app", url);
+  try { newsOn(); } catch (error) { save("news", { done: [], tries: {}, ...load("news", {}), error: explain(error) }); }
   const { r, s, g, sub } = (e && e.parameter) ?? {};
   const start = JSON.stringify({ r, s, g, sub }).replace(/</g, "\\u003c");
   return HtmlService.createHtmlOutput(PAGE.replace("/*START*/null", () => start)).setTitle("업무 요청 · AB WORKSPACE")
     .addMetaTag("viewport", "width=device-width, initial-scale=1");
 }
 
+function newsNow() {
+  const n = load("news", {});
+  return { on: triggers("news").length > 0, off: !!n.off, ok: n.ok, error: n.error, last: n.last };
+}
 /** Everything the page shows. The words come from the sheet each time and are not stored here. */
 function view() {
   const config = load("config"), policy = policyNow(), health = load("health", {});
   const out = { fields: FIELDS.map(({ id, name }) => ({ id, name })), policy, health, set: !!config, app: props().getProperty("app"),
     devices: load("devices", []).map(d => ({ id: idOf(d.endpoint), at: d.at,
       sent: !d.last ? "" : d.last.code >= 200 && d.last.code < 300 ? `${serverOf(d.endpoint)}가 받음` : `${serverOf(d.endpoint)} 응답 ${d.last.code || "없음"}` })), trouble: troubleNow(), version: VERSION, level: LEVEL,
-    receipts: load("receipts", []), on: ScriptApp.getProjectTriggers().length > 0, now: Date.now(), site: SITE, list: [] };
+    receipts: load("receipts", []), on: triggers("tick").length > 0, news: newsNow(), now: Date.now(), site: SITE, list: [] };
   if (!config) return out;
   try {
     const { rows, extra } = readSheet(config, policy);
@@ -260,7 +312,7 @@ function setupCheck() {
     if (!rows.length) throw new Error("시트에서 요청을 찾지 못했습니다. ‘시트 다시 연결’에서 제목 줄과 열을 확인하세요.");
     return true;
   });
-  step("자동 확인", "시트를 연결하면 켜집니다. 이미 연결했으면 다시 시작해 주세요.", () => config && ScriptApp.getProjectTriggers().length);
+  step("자동 확인", "시트를 연결하면 켜집니다. 이미 연결했으면 다시 시작해 주세요.", () => config && triggers("tick").length);
   return out;
 }
 
@@ -288,13 +340,13 @@ function start({ sheet, gid, row, cols }) {
     saveItems(items);
     save("config", config);
     save("health", { ok: now, fails: 0 });
-    ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+    triggers("tick").forEach(t => ScriptApp.deleteTrigger(t));
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(1).create();
     return items.filter(x => x.s && !x.g).length;
   });
 }
 function stop() {
-  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  triggers("tick").forEach(t => ScriptApp.deleteTrigger(t));
 }
 function setPolicy(p) {
   const number = (v, low, high) => { if (!Number.isInteger(v) || v < low || v > high) throw new Error("숫자를 확인해 주세요"); return v; };

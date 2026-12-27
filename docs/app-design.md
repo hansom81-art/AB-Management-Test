@@ -103,4 +103,5 @@ python3 scripts/app_design.py            # 원본을 고친 뒤 모든 앱에 �
 - [ ] 비어 있음, 불러오는 중, 오류, 연결 없음 상태를 직접 열어 봤는가
 - [ ] 이전 버전이 설치된 상태에서 새 화면으로 바뀌는가
 - [ ] 같은 자료로 찍은 전후 화면을 PR에 넣었는가. 개인 자료 대신 합성 자료를 쓴다
+- [ ] 새 앱이면 `docs/install/projects.json`에 등록했는가 ([release-alert.md](release-alert.md))
 - [ ] 실제 휴대폰에서 보지 못했으면 미검증이라고 적었는가

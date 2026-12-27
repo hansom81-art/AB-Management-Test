@@ -25,7 +25,7 @@ function world(at) {
     ScriptApp: {
       getService: () => ({ getUrl: () => "https://script.google.com/macros/s/TEST_id-1/exec" }), getProjectTriggers: () => [...w.triggers],
       deleteTrigger: t => { w.triggers = w.triggers.filter(x => x !== t); },
-      newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => w.triggers.push({ name, n }) }) }) }),
+      newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => w.triggers.push({ name, n, getHandlerFunction: () => name }) }) }) }),
     },
     Sheets: { Spreadsheets: {
       get: () => { if (w.broken) throw new Error(w.broken); return { sheets: w.tabs.map(properties => ({ properties })) }; },
@@ -42,6 +42,11 @@ function world(at) {
       gzip: b => blob(zlib.gzipSync(b.data)), ungzip: b => blob(zlib.gunzipSync(b.data)),
     },
     UrlFetchApp: { fetch(url, o) {
+      if (o.method !== "post") {
+        if (w.news === "down") throw new Error("no network");
+        w.reads = (w.reads ?? 0) + 1;
+        return { getResponseCode: () => (w.news ? 200 : 404), getContentText: () => (typeof w.news === "string" ? w.news : JSON.stringify(w.news)) };
+      }
       if (w.code === "down") throw new Error("no network");
       const body = raw(o.payload), salt = body.subarray(0, 16), theirs = body.subarray(21, 86), sealed = body.subarray(86);
       const mac = (key, ...parts) => crypto.createHmac("sha256", key).update(Buffer.concat(parts.map(p => Buffer.from(p)))).digest();
@@ -65,7 +70,7 @@ function world(at) {
   w.run = (name, ...args) => { const out = vm.runInContext(name, context)(...JSON.parse(JSON.stringify(args))); return out === undefined ? null : JSON.parse(JSON.stringify(out)); };
   w.code_ = text => vm.runInContext(text, context);
   /** Passes the minutes one by one, as the trigger does. Returns the alerts sent meanwhile. */
-  w.pass = minutes => { const from = w.pushes.length; for (let i = 0; i < minutes; i++) { w.now += 60000; if (w.triggers.length) w.run("tick"); } return w.pushes.slice(from); };
+  w.pass = minutes => { const from = w.pushes.length; for (let i = 0; i < minutes; i++) { w.now += 60000; if (w.triggers.some(t => t.name === "tick")) w.run("tick"); if (i % 5 === 4 && w.triggers.some(t => t.name === "news")) w.run("news"); } return w.pushes.slice(from); };
   return w;
 }
 module.exports = { world, ROOT };

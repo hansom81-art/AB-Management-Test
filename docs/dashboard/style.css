@@ -101,7 +101,10 @@ dialog > * + * { margin-top: var(--s2); }
 dialog form { text-align: right; }
 #need-text { color: var(--soft); font-size: .9375rem; }
 #need-list { display: grid; gap: var(--s1); padding: 0; list-style: none; }
-#need-list:empty { display: none; }
+#need-list:empty, #release-list:empty { display: none; }
+#release-list { display: grid; gap: var(--s1); padding: 0; list-style: none; }
+#release-list a { display: grid; gap: 2px; min-height: 44px; padding: 12px var(--s2); border-radius: 14px; background: var(--bg); color: var(--text); text-decoration: none; }
+#release-list :is(span, small) { color: var(--soft); font-size: var(--sub); }
 #need-list button { width: 100%; justify-content: flex-start; padding: 12px var(--s2); border-color: transparent; border-radius: 14px; background: var(--bg); text-align: left; }
 
 /* Project row. The words of the state stay next to its colour, so colour is never the only sign. */
