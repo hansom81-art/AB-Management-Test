@@ -40,18 +40,25 @@ export function ofDevice() {
 }
 
 /**
- * Reads unless another window just did, or a limit is in force. `gap`: a result this recent is good enough.
- * True: GitHub was asked.
+ * Looks at the shared state file, and asks GitHub's API only if Feed.due() says so or the user did.
+ * `check`, `gap`, `auto`: see Feed.due(). `active`: tells whether some work is running. `seen`: called when records are ready to show.
+ * True: GitHub's API was asked.
  */
-export function readOnce(feed, share, { check = null, gap = 0, runs = false } = {}) {
+export function readOnce(feed, share, { check = null, gap = 0, runs = false, auto = false, active = () => false, seen = () => {} } = {}) {
   return share.alone(async () => {
     feed.adopt(share.load());
-    const now = feed.now();
-    if (feed.error?.until > now) return false;
-    const fresh = !feed.error && feed.readAt && now - feed.readAt < gap;
-    if (fresh && !(runs && feed.runsDue())) return false;
-    // Opening the map right after a read must cost one request, not a whole read again.
-    if (fresh) await feed.readRuns(); else await feed.read({ check, runs });
+    const first = !feed.at;
+    if (await feed.look()) seen();
+    const due = !(feed.error?.until > feed.now()) && feed.due({ gap, auto, first, active: active() });
+    if (due) {
+      await feed.read({ check, runs });
+      feed.settle();
+    } else if (runs && !feed.error && feed.runsDue()) {
+      await feed.readRuns(); // opening the map right after a read must cost one request, not a whole read again
+    } else {
+      if (feed.shared) share.save(feed.pack());
+      return false;
+    }
     share.save(feed.pack());
     return true;
   });
