@@ -214,6 +214,37 @@ const checks = {
     assert.deepEqual([before, after, type], [true, false, 1600]);
   },
 
+  /** Years of use: a thousand problems still open, search and save quickly. */
+  async growth(browser, url) {
+    const page = await fresh(browser, url);
+    const times = await page.evaluate(async pass => {
+      const [m, v] = await Promise.all([import("./model.js"), import("./vault.js")]);
+      const doc = m.blank();
+      for (let i = 0; i < 1000; i++) {
+        const p = m.create({ title: `지어낸 문제 ${i}`, details: "가".repeat(500), category: "home" });
+        for (let j = 0; j < 3; j++) {
+          const r = m.ask(p, "질문");
+          m.receive(p, { life_solver: 1, kind: "answer", request: r.id, summary: "나".repeat(500), options: [{ name: "방법", pros: ["다".repeat(100)] }] });
+        }
+        doc.problems.push(p);
+      }
+      const vault = await v.setup(pass, doc);
+      const time = async act => { const from = performance.now(); await act(); return performance.now() - from; };
+      return { size: JSON.stringify(doc).length, save: await time(() => vault.save(structuredClone(doc))), find: await time(() => m.find(doc.problems, { text: "문제 999" })),
+        similar: await time(() => m.similar(doc.problems, "지어낸 문제")) };
+    }, PASS);
+    await page.reload();
+    const from = Date.now();
+    await unlock(page);
+    await page.waitForSelector(".counts");
+    times.open = Date.now() - from;
+    await go(page, "list");
+    await page.waitForSelector("#result .item");
+    times.list = Date.now() - from - times.open;
+    console.log(JSON.stringify(times));
+    for (const [name, most] of [["save", 1500], ["find", 1000], ["similar", 1000], ["open", 5000], ["list", 3000]]) assert.ok(times[name] < most, `${name}: ${times[name]} ms`);
+  },
+
   /** The data survives the browser, is unreadable where it is stored, and opens only with the passphrase. */
   async keeping(browser, url) {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "life-"));
