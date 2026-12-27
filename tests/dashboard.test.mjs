@@ -1177,6 +1177,7 @@ test("red is only for what the user alone can do; the legend covers every card (
   for (const c of cards) { assert.ok(KINDS[kindOf(c.status)]); (kinds[kindOf(c.status)] ??= []).push(c.number); }
   assert.deepEqual(kinds.act.sort(), [907, 908]);
   assert.deepEqual([904, 912, 921, 924, 919, 915].map(n => kindOf(card(n).status)), ["run", "done", "check", "check", "wait", "wait"]);
+  assert.deepEqual(brief(card(908)).map(f => f[1]), ["본인 승인 대상 PR · 병합 대기", "PR #909 병합 여부 결정", "합성 PR"]);
   // An ordinary PR is approved in advance. Only one that says it needs approval is a decision.
   const plain = card(908, d => { const p = d.issues.find(i => i.number === 909); p.title = p.title.replace("승인 필요: ", ""); });
   assert.deepEqual([plain.status.label, kindOf(plain.status), plain.ask, plain.next.who], ["PR 병합 대기 · AI 처리 대상", "check", null, "Claude"]);
@@ -1237,6 +1238,10 @@ test("a request counts as delivered only by its records, and a failed one can be
   assert.match(card(907, d => { press(d, "Claude", 990); runOf(d, 990, "succeeded"); }).status.label, /^후속 #990 · 완료/);
   // A second identical issue is refused by work.py. The first one stays the live one.
   assert.equal(live(d => { press(d, "Claude", 990); runOf(d, 990, "running"); press(d, "Claude", 991); runOf(d, 991, "failed", { reason: "중복: #990" }); }).live.number, 990);
+  const twice = state => live(d => { press(d, "Claude", 990); runOf(d, 990, state); press(d, "Claude", 991); runOf(d, 991, "failed", { reason: "중복: #990" }); d.issues.reverse(); });
+  assert.equal(twice("running").live.number, 990); // newest first, as GitHub sends them
+  assert.match(twice("failed").id, /-2$/);
+  assert.equal(live(d => { press(d, "Claude", 990); runOf(d, 990, "running"); press(d, "Claude", 991); d.issues.reverse(); }).live.number, 990);
   let id; const retry = live(d => { id = press(d, "Claude", 990); runOf(d, 990, "failed", { reason: "합성 오류" }); });
   assert.deepEqual([retry.live, retry.id], [null, `${id}-2`]);
   assert.equal(card(907, d => { press(d, "Claude", 990); runOf(d, 990, "failed", { reason: "합성 오류" }); }).status.tab, "decide"); // not lost

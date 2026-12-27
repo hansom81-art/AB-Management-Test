@@ -148,12 +148,12 @@ export function readIssue(raw) {
 /** The three facts of the detail screen, in the fewest words. What is not recorded is left out, never guessed (#199). */
 export function brief(c) {
   if (c.ask && c.status.tab === "decide") {
-    return [["멈춘 이유", c.ask.cause || "미확인"], ["내가 할 일", c.ask.action], ["조치 목적", c.ask.purpose || "미기록"]];
+    return [["멈춘 이유", c.ask.pull ? "본인 승인 대상 PR · 병합 대기" : c.ask.cause || "미확인"], ["내가 할 일", c.ask.action], ["조치 목적", c.ask.purpose || "미기록"]];
   }
   const idle = !c.next.text || /할 일은 없습니다\.$/.test(c.next.text) ? null : c.next.text;
   return [["멈춘 이유", c.status.tab === "trouble" ? c.ask?.cause || mask(c.reason) || "미확인" : null],
     ["현재 단계", c.status.tab === "trouble" ? null : c.lastStep?.text ?? null],
-    ["다음 조치", idle && c.status.tab === "trouble" ? "AI 원인 조사 및 재개" : null]].filter(([, value]) => value);
+    ["다음 조치", !idle || c.status.tab !== "trouble" ? null : /아님/.test(c.status.label) ? "AI 결과 검증" : c.status.label === AUTO ? "AI 검증 및 병합" : "AI 원인 조사 및 재개"]].filter(([, value]) => value);
 }
 
 const stateOf = (raw, merged) => merged ? "merged" : raw.state === "open" ? "open" : "closed";
@@ -514,11 +514,12 @@ function sentOf(number, issues, records, notes, now) {
     const sent = requestOf(issue.request);
     if (sent?.issue !== number) continue;
     const rec = currentRecord(records.get(issue.number) || []);
+    if (rec?.state === "failed" && /^중복/.test(rec.reason || "")) continue; // the first one with this ID is the request
     const dead = ACTIVE.includes(rec?.state) && now - rec.beat > LIMIT.dead;
     const [kind, label] = !issue.open && !rec?.attempt ? ["wait", "시작 전에 닫힘"] : !rec ? ["wait", "등록됨 · 수신 전"]
       : dead ? ["check", "실행 신호 끊김"]
         : { queued: ["wait", "등록됨 · 수신 전"], accepted: ["run", "수신 확인"], running: ["run", "실행 중"], blocked: ["check", "답변 또는 조치 대기"],
-          succeeded: ["done", "완료 · 결과 확인"], failed: /^중복/.test(rec.reason || "") ? ["wait", "중복 요청 · 한 번만 실행"] : ["check", "실패 · 재요청 가능"] }[rec.state];
+          succeeded: ["done", "완료 · 결과 확인"], failed: ["check", "실패 · 재요청 가능"] }[rec.state];
     out.push({ ...sent, number: issue.number, url: rec?.evidence ?? `${WEB}/issues/${issue.number}`, kind, label,
       failed: label.startsWith("실패") || label.startsWith("시작 전") || dead, over: rec?.state === "succeeded", session: sessionLink(rec?.runId), beat: rec?.attempt ? rec.beat : null });
   }
@@ -532,7 +533,7 @@ function sentOf(number, issues, records, notes, now) {
       if (old) Object.assign(old, now_); else out.push(now_);
     }
   }
-  return out;
+  return out.sort((a, b) => a.number - b.number); // GitHub lists the newest first; an equal second press must not hide the first
 }
 
 function describe(event, hidden) {
