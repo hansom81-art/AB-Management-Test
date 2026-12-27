@@ -32,7 +32,8 @@ def skill_facts(text):
 def accept_skill(ledger, run_id, code, path=SKILL):
     want, version = skill_facts(path.read_text(encoding="utf-8"))
     if code != want:
-        raise RunError("적용 코드가 다릅니다. proactive-collaboration 스킬을 호출해 그 안의 코드를 쓰세요")
+        raise RunError("적용 코드가 다릅니다. proactive-collaboration 스킬을 호출해 그 안의 코드를 쓰세요. 방금 호출한 코드라면 "
+                       "세션이 시작된 뒤 스킬이 바뀐 것이므로 SKILL.md 파일을 직접 다시 읽으세요")
     with ledger.locked():
         rec = ledger.mine(run_id)
         if (rec.get("skill") or {}).get("version") != version:
