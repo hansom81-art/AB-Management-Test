@@ -89,10 +89,9 @@ def apply(source, box, name, app=dashboard_version.APP, small=None):
     for key, picture in made.items():
         picture.save(app / "icons" / f"{name}-{key}.png", optimize=True, icc_profile=profile)
 
-    page = app / "index.html"
-    text = page.read_text()
-    text = re.sub(rf'(<link rel="icon" href="){ICON}', rf"\g<1>icons/{name}-48.png", text)
-    page.write_text(re.sub(rf'(<img src="|<link rel="apple-touch-icon" href="){ICON}', rf"\g<1>icons/{name}-192.png", text))
+    for page in app.glob("*.html"):  # NEXUS has a second one, DESIGN STUDIO
+        text = re.sub(rf'(<link rel="icon" href="){ICON}', rf"\g<1>icons/{name}-48.png", page.read_text())
+        page.write_text(re.sub(rf'(<img src="|<link rel="apple-touch-icon" href="){ICON}', rf"\g<1>icons/{name}-192.png", text))
     worker = app / "sw.js"
     worker.write_text(re.sub(rf'"{ICON}"(?:,\s*"{ICON}")*', f'"icons/{name}-48.png", "icons/{name}-192.png"',
                              worker.read_text()))

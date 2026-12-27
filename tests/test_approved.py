@@ -14,7 +14,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import approved  # noqa: E402
 
 OLD = "516fa1cb2cf242346be05c2918da993c2d834265dade7985b08a4f1c6e4ee3f1"
-NEW = "ea3e977c60baa6e0625dc644ed25893a9aea15a208f4d722b78e90e81766c20a"
+
+
+def logo(project):
+    """The current one, whichever version that is: an approval on the phone (#250) must not break the tests."""
+    return next(i["sha256"] for i in approved.load() if i["state"] == "approved" and (i["project"], i["asset"]) == (project, "logo"))
 
 
 class Registered(unittest.TestCase):
@@ -28,14 +32,14 @@ class Registered(unittest.TestCase):
         for words in (["AB WORKSPACE", "로고"], ["ab", "workspace", "logo"], ["평행사변형"], ["ab", "삼각형"]):
             with self.subTest(words):
                 answer = approved.find(self.items, words)
-                self.assertEqual([i["sha256"] for i in answer["current"]], [NEW])
+                self.assertEqual([i["sha256"] for i in answer["current"]], [logo("ab-workspace")])
                 self.assertIn(OLD, [i["sha256"] for i in answer["do_not_use"]])
 
     def open(self, *words):
         return approved.choose(self.items, words, approved.load(approved.WANTED))
 
     def test_open_names_only_the_one_checked_original(self):
-        for words, sha in ((["NEXUS", "최종", "로고"], "79c80e6624c68e3d373117983e08bee6c90585f0c529623a901372874dbd61fb"), (["ab workspace", "로고"], NEW)):
+        for words, sha in ((["NEXUS", "최종", "로고"], logo("nexus")), (["ab workspace", "로고"], logo("ab-workspace"))):
             code, answer = self.open(*words)
             self.assertEqual((code, approved.digest(answer["path"])), (0, sha))
 

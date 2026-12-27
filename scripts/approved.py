@@ -83,8 +83,8 @@ def problems(items, root=ROOT):
         if item["parent"] and not (parent and parent.get("sha256") and parent["sha256"] != item["sha256"]
                                    and (parent["project"], parent["asset"]) == (item["project"], item["asset"])):
             found.append(f"{name}: parent는 같은 자산의 다른 원본이어야 합니다")
-        if item["edit"] is not None and not (item["parent"] and set(item["edit"]) == {"regions", "color"}):
-            found.append(f"{name}: edit에는 원본(parent)과 regions, color가 필요합니다")
+        if item["edit"] is not None and not (item["parent"] and set(item["edit"]) in ({"regions", "color"}, {"recipe"})):
+            found.append(f"{name}: edit에는 원본(parent)과 regions, color(또는 DESIGN STUDIO의 recipe)가 필요합니다")
         groups.setdefault((item["project"], item["asset"]), []).append(item)
     for (project, asset), group in groups.items():
         name = f"{project}/{asset}"

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; connect-src https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f5f5f7">
+<title>DESIGN STUDIO</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/nexus-4-48.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="studio.css">
+<script src="theme.js"></script>
+<script type="module" src="studio.js"></script>
+</head>
+<body>
+<header>
+  <a id="back" href="./" aria-label="NEXUS로 돌아가기">‹ NEXUS</a>
+  <h1 lang="en">DESIGN STUDIO</h1>
+</header>
+<main>
+  <section id="source" class="card">
+    <label for="pick">고칠 원본</label>
+    <select id="pick" disabled></select>
+    <details>
+      <summary>내 파일 열기</summary>
+      <label for="file">PNG나 레이어가 있는 SVG. 파일은 이 기기 밖으로 나가지 않습니다.</label>
+      <input id="file" type="file" accept="image/png,image/svg+xml,.svg">
+    </details>
+    <p id="state" class="small" role="status">승인본 목록을 불러오는 중입니다.</p>
+  </section>
+  <section id="work" hidden>
+    <div id="views" role="group" aria-label="보기">
+      <button id="view-after" type="button" aria-pressed="true">결과</button>
+      <button id="view-before" type="button" aria-pressed="false">원본</button>
+      <button id="view-both" type="button" aria-pressed="false">나란히</button>
+    </div>
+    <div id="stage" data-view="after">
+      <figure id="before"><div class="frame"></div><figcaption>원본</figcaption></figure>
+      <figure id="after"><div class="frame"></div><figcaption>결과 · 승인 전</figcaption></figure>
+    </div>
+    <form id="ask">
+      <label for="words">어디를 어떻게 바꿀까요?</label>
+      <div class="line">
+        <input id="words" type="text" autocomplete="off" enterkeyhint="done" placeholder="예: 가운데 수정만 붉게">
+        <button id="mic" type="button">말하기</button>
+        <button id="go" type="submit">적용</button>
+      </div>
+      <div id="consent" class="notice" hidden>
+        <p>말한 소리는 이 브라우저의 음성 인식 서비스(Chrome은 Google)로 보내져 글자로 바뀝니다. 보내지 않으려면 자판의 마이크나 글로 적으세요.</p>
+        <p class="actions"><button id="consent-yes" type="button">동의하고 말하기</button><button id="consent-no" type="button">쓰지 않기</button></p>
+      </div>
+      <p id="said" role="status"></p>
+    </form>
+    <div class="actions" id="steps">
+      <button id="undo" type="button">되돌리기</button>
+      <button id="redo" type="button">다시</button>
+      <button id="reset" type="button">처음으로</button>
+      <button id="save" type="button">버전 저장</button>
+    </div>
+    <section class="card">
+      <h2>바꿀 부분</h2>
+      <p class="small">그림을 누르거나 이름을 고르세요.</p>
+      <div id="parts" role="group" aria-label="바꿀 부분"></div>
+      <div id="controls"></div>
+    </section>
+    <section class="card">
+      <h2>지금까지 바꾼 것</h2>
+      <ul id="summary"></ul>
+      <p id="proof" class="small" role="status"></p>
+      <div class="actions">
+        <button id="approve" class="main" type="button">승인하고 배포 요청</button>
+        <button id="download" type="button">이미지 저장</button>
+        <button id="share" type="button" hidden>보내기 (Drive 등)</button>
+      </div>
+      <p id="approve-note" class="small"></p>
+    </section>
+    <section class="card">
+      <h2>저장한 버전</h2>
+      <p id="no-versions" class="small">저장한 버전이 없습니다. 이 기기에만 저장됩니다.</p>
+      <ul id="versions"></ul>
+    </section>
+  </section>
+</main>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">이 결과를 최종 승인할까요?</h2>
+  <div id="confirm-pair"></div>
+  <ul id="confirm-list"></ul>
+  <p class="small">누르면 승인 기록이 채워진 GitHub 화면이 열립니다. 거기서 <b>Create</b>를 한 번 누르면 Claude가 같은 결과를 다시 만들어 해시를 대조하고, 앱 아이콘에 적용합니다. 기록은 공개됩니다.</p>
+  <div class="actions">
+    <a id="confirm-yes" class="main" target="_blank" rel="noopener noreferrer">승인하고 GitHub 열기</a>
+    <button id="confirm-no" type="button">취소</button>
+  </div>
+</dialog>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>

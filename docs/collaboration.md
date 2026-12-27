@@ -98,7 +98,7 @@
 | 사용자가 GPT에게 보낸 유튜브 링크의 접수, 비공개 보관, 검수, 브리핑 | [video-desk.md](video-desk.md) |
 | 무료 이미지·영상 제작 모듈, 모델과 라이선스 비교 | [media-studio.md](media-studio.md) |
 | 로고, 화면, 문구의 최종 승인본 목록과 등록 방법 | [approved-assets.md](approved-assets.md). Claude는 `.claude/skills/approved-assets/` |
-| 승인본의 일부만 고치기, 시안 비교와 승인, ChatGPT 채팅에서 하는 방법 | [design-studio.md](design-studio.md) |
+| 승인본의 일부만 고치기(음성·글 편집 화면 포함), 시안 비교와 승인, ChatGPT 채팅에서 하는 방법 | [design-studio.md](design-studio.md) |
 | 앱의 설치 주소 등록과 완료 알림 | [release-alert.md](release-alert.md) |
 | 앱을 만들거나 화면을 바꿀 때의 기본 디자인과 점검표 | [app-design.md](app-design.md). Claude는 `.claude/skills/app-design/` |
 | 스킬 적용 확인, 완료 기준 대조, 전체 업무 점검 | [supervision.md](supervision.md) |

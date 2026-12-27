@@ -135,7 +135,7 @@ class Registered(unittest.TestCase):
         for name, entry in book.items():
             self.assertEqual(by[name]["sha256"], entry["sha256"])
         pictures = {}
-        for item in (i for i in items if i["edit"] and i["file"] and by[i["parent"]]["file"]):
+        for item in (i for i in items if i["edit"] and "regions" in i["edit"] and i["file"] and by[i["parent"]]["file"]):
             with self.subTest(item["id"]):
                 parent = by[item["parent"]]
                 self.assertEqual(approved.digest(ROOT / parent["file"]), parent["sha256"])

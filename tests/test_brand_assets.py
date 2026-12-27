@@ -130,7 +130,7 @@ class BrandAssets(unittest.TestCase):
         self.assertEqual(dashboard_version.digest(self.app), version)
 
     def test_only_the_current_approved_logo_of_the_same_brand(self):
-        nexus = ROOT / "design/approved/nexus-logo-2.png"
+        nexus = ROOT / next(i["file"] for i in brand_assets.approved.load() if i["state"] == "approved" and i["id"].startswith("nexus/logo@"))
         brand_assets.check_source(nexus, ROOT / "docs/dashboard")
         for source, app in ((nexus, "workspace"), (self.source, "dashboard"), (nexus, "elsewhere")):
             with self.subTest(source=source.name, app=app), self.assertRaises(ValueError):

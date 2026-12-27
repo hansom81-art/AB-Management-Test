@@ -508,7 +508,7 @@ async function main() {
     // DESIGN VAULT (#191): only a picture whose bytes are the approved ones appears, on every width.
     const design = path.join(__dirname, "../design");
     const shelf = JSON.parse(fs.readFileSync(path.join(design, "approved.json"), "utf8"));
-    const files = shelf.filter(i => i.state === "approved" && i.file);
+    const files = shelf.filter(i => i.state === "approved" && i.file), logo = files.find(i => i.project === "nexus" && i.asset === "logo");
     for (const [name, width, height, how, extra] of [["folded", 344, 882, "good"], ["unfolded", 690, 829, "good"], ["pc", 1280, 800, "good"],
       ["dark", 344, 882, "good", "dark"], ["swapped", 344, 882, "swapped"], ["no-picture", 344, 882, "gone"], ["no-list", 344, 882, "offline"]]) {
       const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR", serviceWorkers: "block", deviceScaleFactor: shots ? 2 : 1 });
@@ -538,12 +538,13 @@ async function main() {
         assert.equal(await page.locator("#vault a:has-text('원본 파일')").count(), how === "good" ? files.length : 0, name);
         if (how === "swapped") assert.match(await page.textContent("#vault-nexus-logo"), /승인된 원본과 다릅니다/);
         for (const id of ["common-logo-set", "bch-logo", "bch-ui"]) assert.match(await page.textContent(`#vault-${id}`), /승인본 미확보/);
-        assert.match(await page.textContent("#vault-nexus-logo"), /현재 승인본 버전 2 · 2026-12-26 승인.*이전 승인본 · 버전 1.*합본/);
+        assert.match(await page.textContent("#vault-nexus-logo"), new RegExp(`현재 승인본 버전 ${logo.version} · ${logo.approved_on} 승인.*이전 승인본 · 버전 1.*합본`));
         assert.doesNotMatch(await page.innerText("#vault"), /null|undefined|NaN/); // an asset without a history said "null" once
         // The address of a private file is not on the public page. The search needs the user's own login.
         const html = await page.content();
         for (const id of shelf.flatMap(i => [i.vault, ...(i.source ?? "").match(/(?<=\/d\/)[\w-]+/g) ?? []]).filter(Boolean)) assert.ok(!html.includes(id), id);
-        assert.equal(await page.getAttribute("#vault-nexus-logo a:has-text('비공개 보관함')", "href"), "https://drive.google.com/drive/search?q=nexus-logo-2");
+        if (logo.vault) assert.equal(await page.getAttribute("#vault-nexus-logo a:has-text('비공개 보관함')", "href"), `https://drive.google.com/drive/search?q=nexus-logo-${logo.version}`);
+        assert.equal(await page.getAttribute("#vault-nexus-logo a:has-text('부분만 고치기')", "href"), `studio.html#${logo.id}`); // DESIGN STUDIO (#250)
         // Finding by name, and nothing in place of what is not there (#243).
         await page.fill("#vault-search", "nexus 로고");
         assert.deepEqual(await page.$$eval("#vault article", all => all.filter(a => a.offsetParent).map(a => a.id)), ["vault-nexus-logo", "vault-common-logo-set"]); // the set is a "미확보" that also holds it
@@ -552,7 +553,7 @@ async function main() {
         assert.equal(await page.locator("#vault-list article:visible").count(), 0);
         await page.fill("#vault-search", "");
         // Drafts come only when asked for, next to the original, and never without both checks.
-        const drafts = shelf.filter(i => i.state === "draft" && i.parent === "nexus/logo@2");
+        const drafts = shelf.filter(i => i.state === "draft" && i.parent === logo.id);
         if (drafts.length) {
           await page.click("#vault-nexus-logo .drafts button");
           await page.waitForFunction(n => [...document.querySelectorAll("#vault .drafts [role=status]")].filter(s => /일치|열지 못했|다릅니다/.test(s.textContent)).length === n, drafts.length);
