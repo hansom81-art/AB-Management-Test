@@ -60,7 +60,7 @@ export const MAP = {
       role: "추가 요금 없이 클라우드에서 이미지와 짧은 영상을 만듭니다. 노트북을 켜 두지 않아도 됩니다.",
       note: "비공개 Drive의 시험 요청을 클라우드 세션이 처리해 다시 Drive에 저장했습니다. 한 번에 수십 분이 걸립니다.",
       next: "휴대폰의 ChatGPT에서 보낸 첫 실제 요청이 끝까지 처리되는지 확인합니다.",
-      seen: { at: "2026-12-26T02:41:37Z", text: "실제 제작 시험 통과", url: "issues/151#issuecomment-8082692965" },
+      seen: { at: "2026-12-27T15:26:00Z", text: "노트북 없이 클라우드에서 실제 제작 시험 통과", url: "issues/255#issuecomment-8123734800" },
       source: "blob/main/docs/media-studio.md" },
     { id: "logos", name: "LOGOS", x: 380, y: 312, state: "building", word: "시연판만", issues: [81, 108, 148],
       role: "개인 기록과 영상 지식을 보관하는 독립된 앱입니다.",
