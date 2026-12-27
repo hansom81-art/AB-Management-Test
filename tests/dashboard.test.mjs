@@ -1048,9 +1048,8 @@ test("the map claims only what live records prove", () => {
   const vision = mapped(); // the order of the long-term steps, without a line from personal records to a public product (#159)
   assert.deepEqual(["product", "global", "income"].map(id => vision.node.get(id).state), ["plan", "plan", "plan"]);
   assert.ok(!vision.links.some(l => l.from === "logos" && l.to === "product") && vision.links.some(l => l.from === "global" && l.to === "income"));
-  assert.equal(part("muse").state, "optional"); // not used by choice: neither trouble nor unknown (#155)
-  assert.equal(part("mailbox").state, "optional");
-  assert.equal(part("muse", { stale: true }).state, "optional");
+  assert.equal(part("muse").state, "unknown"); // approved for use, but nothing proves that it ran (#212)
+  assert.equal(part("mailbox").state, "unknown");
   // Registered issues and merged PRs alone prove nothing.
   const bare = { change: d => { d.comments = []; d.runs = []; }, screenAt: null };
   assert.equal(part("order", bare).state, "bad"); // registered long ago, and no session ever came
