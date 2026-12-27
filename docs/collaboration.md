@@ -92,6 +92,7 @@
 | 토큰과 한도를 아끼는 절차, 절약 도구의 비교 결과 | `.claude/skills/token-manager/`, [token-optimization.md](token-optimization.md) |
 | 질문·답변 형식, GPT 예약 작업 지시문, 자동 재개, 지연 시간 | [gpt-mailbox.md](gpt-mailbox.md) |
 | 지시 등록과 결과 대조 순서 | [work-id.md](work-id.md) |
+| 사용자가 Claude 채팅에서 바로 시킨 일 | [chat-session.md](chat-session.md) |
 | 착수, heartbeat, 시간 제한, 완료 증거 | [agent-run.md](agent-run.md) |
 | 장기 목표, 단계, 새 제품을 설계할 때 확인할 것 | [vision.md](vision.md) |
 | 무료 이미지·영상 제작 모듈, 모델과 라이선스 비교 | [media-studio.md](media-studio.md) |
@@ -128,7 +129,8 @@ Claude는 GPT 계정에 스킬을 설치하거나 설정을 바꿀 수 없다. G
 | 이슈로 시작된 클라우드 세션 | `main`에 병합된 뒤부터 |
 | 웹·휴대폰·PC의 Claude 앱에서 이 저장소를 골라 시작한 클라우드 세션 | 같은 저장소 파일을 읽는다. `main`에 병합된 뒤부터 |
 | PC에 내려받은 저장소에서 실행하는 Claude Code | 저장소를 최신으로 받으면 적용. **미검증** |
-| 저장소를 고르지 않은 Claude 채팅, 다른 저장소 | 적용되지 않음 |
+| 저장소를 고르지 않은 Claude 채팅 | 저장소 규칙은 읽지 않음. 계정 스킬과 메모리로 [채팅 절차](chat-session.md)를 따른다 |
+| 다른 저장소 | 적용되지 않음 |
 | GPT | 위의 두 곳에 문구를 넣은 뒤. 실제로 따르는지는 이슈의 답변으로만 확인할 수 있음 |
 
 ## 스킬 시험 기록 (2026-12-25)

@@ -56,6 +56,16 @@ class CollaborationSkill(unittest.TestCase):
             self.assertIn(word, common)
         self.assertIn("확인: C-", TEXT)
 
+    def test_chat_sessions_have_a_procedure_and_its_links_work(self):
+        common = (ROOT / "docs/collaboration.md").read_text(encoding="utf-8")
+        self.assertIn("(chat-session.md)", common)
+        chat = (ROOT / "docs/chat-session.md").read_text(encoding="utf-8")
+        for name, anchor in re.findall(r"\]\(([\w-]+\.md)#?([^)]*)\)", chat):
+            text = (ROOT / "docs" / name).read_text(encoding="utf-8")
+            slugs = {h.strip().lower().replace(" ", "-") for h in re.findall(r"^#+ (.+)$", text, re.M)}
+            with self.subTest(link=name + "#" + anchor):
+                self.assertTrue(not anchor or anchor in slugs)
+
     def test_faults_are_fixed_without_an_order_and_the_principles_have_one_source(self):
         common = (ROOT / "docs/collaboration.md").read_text(encoding="utf-8")
         rule = (ROOT / ".claude/rules/problem-solving.md").read_text(encoding="utf-8")
