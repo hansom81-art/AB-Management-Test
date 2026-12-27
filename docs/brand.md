@@ -1,41 +1,33 @@
 # 공식 로고 적용
 
-AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 않는다(#123). 현재 NEXUS 아이콘은 `nexus-4`이며, 사용자가 2026-12-26에 최종 승인한 정사각형 시안(심벌 아래에 `NEXUS` 글씨)으로 만들었다([#145](https://github.com/hansom81-art/AB-Management-Test/issues/145#issuecomment-8080496358)). AB WORKSPACE 아이콘은 `ab-2`이며, 2026-12-26의 최종 승인본(`ab-workspace/logo@2`)으로 만들었다(#167).
+NEXUS, AB WORKSPACE, BCH는 서로 다른 브랜드이며 로고를 섞어 쓰지 않는다(#123). 지금 아이콘은 `nexus-5`, `ab-3`, `bch-1`이다. 사용자가 2026-12-28에 다시 첨부하고 교체를 지시한 로고로 만들었다([#244](https://github.com/hansom81-art/AB-Management-Test/issues/244#issuecomment-8123917483)).
 
-| 브랜드 | 확정된 모양 (#123의 설명) | 적용할 앱 |
+| 브랜드 | 확정된 모양 | 적용할 앱 |
 |---|---|---|
-| NEXUS | 은색 4방향 곡선 별 프레임, 푸른 세로 크리스털, 시안 수평 타원 고리, 그 아래 네이비 워드마크 | `docs/dashboard/` |
-| BCH 영상 아카이브 | 승인 원본 미확보(#244). 아이콘은 아직 임시 | `docs/archive/`와 그 원본 `prototypes/video-knowledge-archive/web/` |
-| AB WORKSPACE | 네이비 원 안의 얇은 AB, A 안의 가로로 긴 시안 평행사변형(#167). 삼각형은 이전 승인본 | `docs/workspace/` |
+| NEXUS | 은색 4방향 별, 붉은 수정과 붉은 띠, 아래 네이비 `NEXUS` 글씨 | `docs/dashboard/` |
+| AB WORKSPACE | 은색 원형 테두리와 네이비 안쪽 테두리, 네이비 AB, A 안의 시안 평행사변형 | `docs/workspace/` |
+| BCH 영상 아카이브 | 짙은 녹색 원형, 에메랄드 재생 삼각형, 흰 `BCH VIDEO ARCHIVE` | `docs/archive/`와 그 원본 `prototypes/video-knowledge-archive/web/` |
 
 설명을 보고 비슷하게 다시 그린 것은 공식 로고가 아니다. 반드시 원본 파일에서 잘라 쓴다.
 
 ## 적용한 원본
 
-| 항목 | 값 |
-|---|---|
-| 파일 | 사용자의 Google Drive `NEXUS-final-approved-app-icon.png`. [위치](https://github.com/hansom81-art/AB-Management-Test/issues/145#issuecomment-8080496358) |
-| 크기 | 1254×1254px, 1,168,680바이트 |
-| SHA-256 | `79c80e6624c68e3d373117983e08bee6c90585f0c529623a901372874dbd61fb` |
-| 심벌과 글씨 | `--box 190,168,1075,1025`. 원본의 간격과 비율을 그대로 쓴다 |
-| favicon용 심벌 | `--small 310,165,945,857` |
+| | NEXUS | AB WORKSPACE | BCH |
+|---|---|---|---|
+| 승인본 목록 | `nexus/logo@5` | `ab-workspace/logo@3` | `bch/logo@1` |
+| 파일 | [`nexus-logo-5.png`](../design/approved/nexus-logo-5.png) | [`ab-workspace-logo-3.webp`](../design/approved/ab-workspace-logo-3.webp) | [`bch-logo-1.webp`](../design/approved/bch-logo-1.webp) |
+| 크기 | 512×512px | 1536×1439px | 1536×1024px |
+| SHA-256 앞자리 | `460ddbde` | `07d595b7` | `41bab826` |
+| 자른 방법 | `--box 78,70,436,416 --small 125,62,390,351` | `--round --box 92,56,1461,1421` | `--box 300,40,1240,990` |
 
-원본의 남색 바탕과 흰 타일의 둥근 모서리는 쓰지 않는다. 휴대폰이 아이콘을 직접 둥글게 자르므로 테두리가 두 겹이 된다. #123에서 쓴 이전 원본은 `NEXUS-AB-approved-original.png`이다.
+- NEXUS는 개별 파일을 받지 못해 받은 합본의 가운데 칸을 무손실로 잘라 등록했다. 512px 아이콘은 1.01배 확대이다. 바깥의 남색 바탕과 흰 타일의 둥근 모서리는 쓰지 않는다. 휴대폰이 아이콘을 직접 둥글게 자르므로 테두리가 두 겹이 된다.
+- AB는 원 바깥의 그림자가 원본에서 아래쪽이 잘려 있어 은색 테두리를 따라 원으로 잘랐다. 그림자만 빠지고 바탕색은 원본과 같다.
+- 받은 AB와 BCH 파일은 이름이 `.png`이지만 실제로는 WebP이다. 바이트를 바꾸지 않고 확장자만 바로잡아 보관했다.
+- 2026-12-27에 승인됐다고 적힌 ChatGPT Library의 원본과 바이트가 같은지는 확인하지 못했다.
 
-[아이콘 모음](screens/nexus-145-icons.png): 위는 512px, 아래는 홈 화면 크기(168, 144, 96px)를 원과 둥근 사각형으로 자른 모습, 오른쪽은 favicon. 휴대폰 화면을 찍은 것이 아니라 파일을 같은 모양으로 잘라 본 것이다.
+[아이콘 모음](screens/logos-244-icons.png): 줄마다 왼쪽부터 512px, 원으로 자른 maskable 512px, 192px 두 가지, 그 아래 96px과 favicon(오른쪽은 4배 확대). 휴대폰 화면을 찍은 것이 아니라 파일을 같은 모양으로 잘라 본 것이다.
 
-### AB WORKSPACE
-
-| 항목 | 값 |
-|---|---|
-| 파일 | [`design/approved/ab-workspace-logo-2.png`](../design/approved/ab-workspace-logo-2.png). 승인본 목록의 `ab-workspace/logo@2`. [받은 위치](https://github.com/hansom81-art/AB-Management-Test/issues/167#issuecomment-8089185492) |
-| 크기 | 1254×1254px, 754,284바이트 |
-| SHA-256 | `ea3e977c60baa6e0625dc644ed25893a9aea15a208f4d722b78e90e81766c20a` |
-| 심벌 | `--box 40,50,1200,1210 --name ab-2 --app docs/workspace`. 원이 1066×1072px이라 확대하지 않았다 |
-
-[아이콘 모음](screens/workspace-167-icons.png): 위는 일반과 maskable 512px, 아래는 홈 화면 크기로 자른 모습, 오른쪽은 favicon(아래는 2배 확대). 이전 `ab-1`은 `ab-workspace/logo@1`로 만든 임시 아이콘이었다.
-
-원본에는 `AB WORKSPACE` 글자 그림이 없다. 앱 상단의 이름은 화면 글꼴로 적는다.
+앱 상단의 `AB WORKSPACE` 이름은 화면 글꼴로 적는다.
 
 시안이 바뀌면 아래 순서로 다시 만든다.
 
@@ -46,10 +38,10 @@ AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 �
 3. Pillow가 있는 환경에서 실행한다. `--name`은 매번 새 이름을 쓴다. 이름이 같으면 설치된 앱이 아이콘 변경을 알아채지 못할 수 있다.
 
 ```
-python3 scripts/brand_assets.py 원본.png --box 왼쪽,위,오른쪽,아래 --small 왼쪽,위,오른쪽,아래 --name nexus-5
+python3 scripts/brand_assets.py 원본.png --box 왼쪽,위,오른쪽,아래 --small 왼쪽,위,오른쪽,아래 --name nexus-6
 ```
 
-NEXUS가 아닌 앱은 `--app 앱폴더`를 붙인다. `--app docs/archive`는 원본 화면(`prototypes/video-knowledge-archive/web`)까지 함께 바꾼다. 도구는 그 앱 브랜드의 현재 [승인본](approved-assets.md)이 아닌 파일을 거부한다. 새 시안은 먼저 등록한다.
+둥근 로고 바깥에 그림자가 있으면 `--round`를 붙이고 `--box`를 테두리에 꼭 맞춘다. NEXUS가 아닌 앱은 `--app 앱폴더`를 붙인다. `--app docs/archive`는 원본 화면(`prototypes/video-knowledge-archive/web`)까지 함께 바꾼다. 도구는 그 앱 브랜드의 현재 [승인본](approved-assets.md)이 아닌 파일을 거부한다. 새 시안은 먼저 등록한다.
 
 | 바뀌는 곳 | 내용 |
 |---|---|

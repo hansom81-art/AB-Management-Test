@@ -37,7 +37,7 @@
 | `work.js` | 달력, 안건, 협조 요청 화면 |
 | `app.js`, `ui.js`, `style.css` | 나머지 화면과 배치 |
 | `base.css` | [공통 디자인](app-design.md)의 복사본 |
-| `icons/` | 최종 승인본에서 자른 아이콘([설명](brand.md#ab-workspace), #167) |
+| `icons/` | 최종 승인본에서 자른 아이콘([설명](brand.md), #244) |
 
 파일을 고친 뒤 화면 버전을 다시 만든다.
 

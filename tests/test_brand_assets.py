@@ -120,6 +120,28 @@ class BrandAssets(unittest.TestCase):
         image, _ = self.painted("test-1-48.png")
         self.assertFalse([c for _, c in image.getcolors(9999) if max(c) < 40], "too small to read there")
 
+    def test_a_round_logo_leaves_its_shadow_behind(self):  # 244
+        image = Image.new("RGB", (400, 400), (244, 246, 250))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((60, 80, 370, 399), fill=(150, 150, 160))  # the shadow runs off the picture
+        draw.ellipse((50, 50, 349, 349), fill=BLUE)
+        image.save(self.source)
+        with self.assertRaises(ValueError):
+            brand_assets.apply(self.source, (40, 40, 380, 400), "test-1", self.app)
+        for wrong in ((50, 50, 350, 300), (50, 50, 450, 450)):
+            with self.assertRaises(ValueError):
+                brand_assets.apply(self.source, wrong, "test-1", self.app, cut=brand_assets.disc)
+        brand_assets.apply(self.source, (50, 50, 350, 350), "test-1", self.app, cut=brand_assets.disc)
+        for key, share in (("48", brand_assets.FULL), ("512", brand_assets.FULL), ("maskable-512", brand_assets.SAFE)):
+            image = Image.open(self.app / "icons" / f"test-1-{key}.png").convert("RGB")
+            size, data = image.width, image.load()
+            for y in range(size):
+                for x in range(size):
+                    far = ((x + .5 - size / 2) ** 2 + (y + .5 - size / 2) ** 2) ** .5 - size * share / 2
+                    if abs(far) > max(4, size * .02):  # scaling smooths this much of the edge
+                        want = BLUE if far < 0 else (244, 246, 250)
+                        self.assertLessEqual(max(abs(a - b) for a, b in zip(data[x, y], want)), 6, (key, x, y))
+
     def test_refuses_without_changing_anything(self):
         version = dashboard_version.digest(self.app)
         used = next((self.app / "icons").glob("*-512.png")).name.split("-512")[0].removesuffix("-maskable")

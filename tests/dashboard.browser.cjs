@@ -525,7 +525,7 @@ async function main() {
       page.on("console", m => { if (m.type() === "error" && !/Failed to load/.test(m.text())) problems.push(m.text()); });
       page.on("request", r => { if (/google/.test(r.url())) drive.push(r.url()); });
       await context.route("https://raw.githubusercontent.com/**", route => {
-        const file = new URL(route.request().url()).pathname.split("/main/")[1], picture = /\.png$/.test(file);
+        const file = new URL(route.request().url()).pathname.split("/main/")[1], picture = /\.(png|webp)$/.test(file);
         if (how === "offline") return route.abort("connectionfailed");
         if (picture && how === "gone") return route.fulfill({ status: 404, headers: headers() });
         // A real picture, but of the other brand: it looks approved and is still the wrong one.
@@ -545,7 +545,7 @@ async function main() {
         assert.equal(await page.locator("#vault img").count(), how === "good" ? files.length : 0, name);
         assert.equal(await page.locator("#vault a:has-text('원본 파일')").count(), how === "good" ? files.length : 0, name);
         if (how === "swapped") assert.match(await page.textContent("#vault-nexus-logo"), /승인된 원본과 다릅니다/);
-        for (const id of ["common-logo-set", "bch-logo", "bch-ui"]) assert.match(await page.textContent(`#vault-${id}`), /승인본 미확보/);
+        for (const id of ["common-logo-set", "bch-ui"]) assert.match(await page.textContent(`#vault-${id}`), /승인본 미확보/);
         assert.match(await page.textContent("#vault-nexus-logo"), new RegExp(`${late ? "이전 승인본 \\(앱에 적용 중\\)" : "현재 승인본"} 버전 ${logo.version} · ${logo.approved_on} 승인${late ? ".*최신 승인본 미확보" : ""}.*이전 승인본 · 버전 1.*합본`));
         assert.doesNotMatch(await page.innerText("#vault"), /null|undefined|NaN/); // an asset without a history said "null" once
         // The address of a private file is not on the public page. The search needs the user's own login.

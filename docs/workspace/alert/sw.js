@@ -22,7 +22,7 @@ function release(m) {
   return Promise.all([
     self.registration.showNotification(cut(m.t, 80) || "앱이 준비되었습니다", {
       body: cut(m.b, 200), lang: "ko", tag: `app-${m.p}`, renotify: true, requireInteraction: true, vibrate: [300, 150, 300],
-      icon: "../icons/ab-2-192.png", timestamp: m.s, data: { p: m.p, e: m.e },
+      icon: "../icons/ab-3-192.png", timestamp: m.s, data: { p: m.p, e: m.e },
     }),
     self.releaseLog.got(row).catch(() => {}),
   ]);
@@ -37,7 +37,7 @@ self.addEventListener("push", event => {
   if (APP.test(m.u)) event.waitUntil(self.requestDoor.set(m.u).catch(() => {}));
   event.waitUntil(self.registration.showNotification(title, {
     body: (count + (words || body)).trim(), lang: "ko", tag: m.r ?? m.k ?? "new", renotify: !quiet, silent: quiet, requireInteraction: !quiet,
-    ...(quiet ? {} : { vibrate: [400, 150, 400, 150, 700] }), icon: "../icons/ab-2-192.png", timestamp: m.s,
+    ...(quiet ? {} : { vibrate: [400, 150, 400, 150, 700] }), icon: "../icons/ab-3-192.png", timestamp: m.s,
     data: { r: m.r, s: m.s, g: Date.now(), u: APP.test(m.u) ? m.u : null },
   }));
 });
