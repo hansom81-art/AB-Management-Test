@@ -78,7 +78,7 @@ def check_criteria(gh, items, questions):
 
 
 def gate(ledger, run_id, state, criteria=None):
-    """Run before `finish`. Returns the criteria to record. A failure can always be recorded."""
+    """Run by `finish`. Returns the criteria to record. A failure can always be recorded."""
     if state == "failed":
         return None
     need_skill(ledger.mine(run_id))
@@ -97,7 +97,7 @@ def left(rec):
 
 def stage(issue, comments, owner, heirs=()):
     """(stage, needs attention) of one issue, from GitHub's own data. Registering is never "received"."""
-    from ask import OPEN, notes, orders, parse as question, update
+    from ask import OPEN, began, notes, orders, parse as question, update
     found = sorted(filter(None, (record(c, owner) for c in comments)),
                    key=lambda r: (bool(r.get("attempt") or r.get("retry")), r["comment_id"]))
     asked = [q for q in (question(c, owner) for c in comments) if q]
@@ -131,7 +131,7 @@ def stage(issue, comments, owner, heirs=()):
     open_ = [q["id"] for q in asked if q["state"] in OPEN]
     # Work that ended before this gate existed was not checked for free text. Its history stays as it is.
     old = not rec or rec["state"] == "succeeded" and not rec.get("criteria")
-    unread = sorted({**orders(comments, owner), **({} if old else notes(comments, owner, rec["created_at"]))})
+    unread = sorted({**orders(comments, owner), **({} if old else notes(comments, owner, began(found)))})
     if open_:
         text += f" · 답 없는 질문 {', '.join(open_)}"
     if unread:
@@ -147,7 +147,9 @@ def audit(gh):
     rows, heirs = [], {}
     issues = [i for i in gh.pages(f"issues?state=all&creator={gh.owner}") if "pull_request" not in i]
     for issue in issues:
-        heirs.setdefault(parent_of(issue["body"], issue["number"]), []).append(issue["number"])
+        # A follow-up that was closed without a result took nothing over.
+        if issue["state"] == "open" or issue.get("state_reason") == "completed":
+            heirs.setdefault(parent_of(issue["body"], issue["number"]), []).append(issue["number"])
     for issue in issues:
         if issue["state"] == "open" and issue["user"]["login"] == gh.owner and not for_muse(issue):
             text, attention, session = stage(issue, by.get(issue["number"], []), gh.owner, heirs.get(issue["number"], ()))

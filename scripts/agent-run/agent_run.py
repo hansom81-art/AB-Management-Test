@@ -434,6 +434,8 @@ def check_read(ledger, rec):
 
 def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=None,
            question=None, needs=None, action=None, purpose=None, link=None, tried=None, criteria=None):
+    from supervise import gate
+    criteria = gate(ledger, run_id, state, criteria)  # here, so no caller can leave it out
     with ledger.locked():
         rec = ledger.mine(run_id)
         extra = {k: v for k, v in (("reason", reason), ("pr", pr), ("criteria", criteria)) if v}
@@ -450,6 +452,7 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
         elif not reason:
             raise RunError(f"{state}에는 --reason이 필요합니다")
         if state == "blocked":
+            check_read(ledger, rec)  # #199 stopped for the user with three unread instructions
             extra.update(check_block(ledger, question, needs, action, purpose, link, tried))
         elif rec.get("waits") or rec.get("needs"):
             extra.update(waits=None, needs=None, action=None)
@@ -715,11 +718,10 @@ def main(argv=None):
                         given = json.load(file) if args.criteria else None
                 except (OSError, ValueError) as err:
                     raise RunError(f"--criteria를 JSON으로 읽지 못했습니다: {err}")
-                criteria = supervise.gate(ledger, run_id, args.state, given)
                 result = finish(ledger, run_id, args.state, args.reason, args.pr,
                                 args.evidence_run, args.result_comment,
                                 args.question, args.needs, args.action, args.purpose, args.link, args.tried,
-                                criteria)
+                                given)
                 if args.state == "succeeded":
                     try:
                         report(gh, args.issue, args.hold, result["evidence_url"])

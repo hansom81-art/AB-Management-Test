@@ -261,6 +261,11 @@ def notes(comments, owner, since):
             and not ORDER.match(c["body"] or "") and not REPLY.match(c["body"] or "")}
 
 
+def began(records):
+    """When this round of the work started. A session that takes over also takes over what was not read."""
+    return min((r["created_at"] for r in current(records) if r.get("attempt")), default=None)
+
+
 def orders(comments, owner):
     """GPT's instructions without a question number that no Claude comment has acknowledged, by ID."""
     seen = receipts(comments, owner)
@@ -280,7 +285,7 @@ def unread(ledger, rec):
     taken = {q["id"] for q in found if q.get("taken") not in (None, PENDING)}
     came = [i for i, at in answers(found).items() if i not in taken
             and (at >= rec["created_at"] or i in rec.get("late", []))]
-    return sorted([*orders(comments, ledger.gh.owner), *notes(comments, ledger.gh.owner, rec["created_at"]), *came])
+    return sorted([*orders(comments, ledger.gh.owner), *notes(comments, ledger.gh.owner, began(ledger.records())), *came])
 
 
 def moved(gh, issue):
@@ -406,14 +411,15 @@ def main(argv=None):
             result = [answer(gh, q) for q in box.questions()]
         else:
             run_id = public_id(os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID", ""))
-            mine = Ledger(gh, args.issue).mine(run_id)  # only the session that holds the issue
+            ledger = Ledger(gh, args.issue)
+            ledger.mine(run_id)  # only the session that holds the issue
             if args.action == "ask":
                 result = ask(gh, args.issue, args.question, args.tried, args.fallback, args.key,
                              args.minutes)
                 if result.get("answer_id"):
                     result = answer(gh, result)
             else:
-                result = wait(box, args.id, run_id, args.seconds, since=mine["created_at"])
+                result = wait(box, args.id, run_id, args.seconds, since=began(ledger.records()))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 5 if args.action == "wait" and result["state"] in OPEN else 0
     except RunError as err:

@@ -143,6 +143,41 @@ class SuperviseTest(unittest.TestCase):
         code, said = self.finish([{**PASS, "criterion": "Q-7-1은 다른 방법으로 확인"}])
         self.assertEqual((code, f"C-{order['id']}" in said), (3, True))
 
+    def test_no_caller_can_leave_the_gate_out(self):  # found by the Codex review of PR #203
+        self.cli("claim")
+        note = self.gh.call("issues/7/comments", "POST", {"body": "결과"})["id"]
+        with self.assertRaisesRegex(ar.RunError, "공통 스킬"):
+            ar.finish(self.led, "s1", "succeeded", comment=note)
+        self.assertEqual(self.cli("skill", "--code", CODE)[0], 0)
+        with self.assertRaisesRegex(ar.RunError, "criteria"):
+            ar.finish(self.led, "s1", "succeeded", comment=note)
+
+    def test_the_next_session_inherits_what_was_not_read(self):  # found by the same review
+        self.begin()
+        note = self.write("GPT 추가 지시: 순서 변경", ask.GPT)
+        note["created_at"] = first = ago(30)
+        rec = self.led.attempts()[0]
+        rec["created_at"] = ago(60)
+        self.led.save(rec)
+        self.cli("finish", "failed", "--reason", "오류")
+        self.cli("claim", run="s2")
+        self.cli("skill", "--code", CODE, run="s2")
+        self.assertLess(first, self.led.attempts()[1]["created_at"])
+        self.assertIn(f"C-{note['id']}", supervise.audit(self.gh)[0]["stage"])
+        self.assertEqual(ask.unread(self.led, self.led.attempts()[1]), [f"C-{note['id']}"])
+        ask.ask(self.gh, 7, "질문", "없음")
+        stop = ("finish", "blocked", "--reason", "x", "--question", "Q-7-1")
+        self.assertIn(f"C-{note['id']}", self.cli(*stop, run="s2")[1])  # nor may it stop unread (#199)
+        self.write(f"확인: C-{note['id']}", "claude")
+        self.assertEqual(self.cli(*stop, run="s2")[0], 0)
+
+    def test_a_cancelled_follow_up_does_not_hide_the_work(self):  # found by the same review
+        self.gh.issues[8] = {**self.gh.issue(8), "body": "후속: #7", "state": "closed", "state_reason": "not_planned"}
+        self.assertTrue(supervise.audit(self.gh)[0]["attention"])
+        self.gh.issues[8].update(state="open", state_reason=None)
+        rows = {r["issue"]: r for r in supervise.audit(self.gh)}
+        self.assertEqual((rows[7]["attention"], rows[8]["attention"]), (False, True))
+
     def test_taking_over_is_not_a_recovery(self):
         self.begin()
         self.cli("finish", "failed", "--reason", "오류")

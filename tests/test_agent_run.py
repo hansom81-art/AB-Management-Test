@@ -74,6 +74,9 @@ class AgentRunTest(unittest.TestCase):
     def setUp(self):
         self.gh = FakeGitHub()
         self.led = ar.Ledger(self.gh, 7)
+        gate = mock.patch("supervise.gate", side_effect=lambda ledger, run, state, criteria=None: criteria)
+        gate.start()  # test_supervise.py covers it
+        self.addCleanup(gate.stop)
 
     def claim(self, run="s1"):
         rec = ar.claim(self.led, run, "github:issues.opened")

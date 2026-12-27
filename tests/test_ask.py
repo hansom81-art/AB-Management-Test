@@ -18,6 +18,9 @@ class AskTest(unittest.TestCase):
     def setUp(self):
         self.gh = FakeGitHub()
         self.led, self.box = ar.Ledger(self.gh, 7), ask.Mailbox(self.gh, 7)
+        gate = mock.patch("supervise.gate", side_effect=lambda ledger, run, state, criteria=None: criteria)
+        gate.start()  # test_supervise.py covers it
+        self.addCleanup(gate.stop)
 
     def claim(self, run="s1"):
         return ar.claim(self.led, run, "github:issues.opened")
@@ -78,14 +81,18 @@ class AskTest(unittest.TestCase):
         self.claim()
         q = self.put()
         order = "[GPT → Claude] 추가 요구"
-        self.reply(order)["created_at"] = ago(60)  # the live session could read this one
+        early = self.reply(order)
+        early["created_at"] = ago(60)
+        with self.assertRaisesRegex(ar.RunError, "처리하지 않은"):  # #201: it would never be delivered again
+            self.block(q)
+        self.reply(f"확인: C-{early['id']}", app="claude")
         self.block(q)
         self.reply(order, app="claude")["created_at"] = ago(-5)
         self.reply(f"메모 {order}")["created_at"] = ago(-5)
         self.assertEqual(ask.settle(self.gh), [])
         for _ in range(2):
             self.reply(order)["created_at"] = ago(-5)
-        self.assertEqual(ask.settle(self.gh), ["#7: C-6, C-7 전달을 위해 작업 재개 요청"])
+        self.assertEqual(ask.settle(self.gh), ["#7: C-7, C-8 전달을 위해 작업 재개 요청"])
         self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked", "queued"]))
         self.assertEqual(self.box.get(q["id"])["state"], "open")  # an order is not an answer
 

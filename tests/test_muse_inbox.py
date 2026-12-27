@@ -85,7 +85,8 @@ class ClaudeStaysOutTest(unittest.TestCase):
     def test_a_comment_for_muse_does_not_reopen_finished_work(self):
         ar.claim(self.led, "s1", "github:issues.opened")
         note = self.gh.call("issues/7/comments", "POST", {"body": "결과"})
-        ar.finish(self.led, "s1", "succeeded", comment=note["id"])
+        with mock.patch("supervise.gate", return_value=None):  # see test_supervise.py
+            ar.finish(self.led, "s1", "succeeded", comment=note["id"])
         for body in ("[GPT → Muse] ping", "회신: M-4\n계속"):
             made = self.gh.call("issues/7/comments", "POST", {"body": body})
             made.update(created_at=ago(-5), performed_via_github_app={"slug": ask.GPT})
