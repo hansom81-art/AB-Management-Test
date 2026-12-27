@@ -120,7 +120,7 @@ function order(card, id, marked) {
  * (#212 → #223 → #230), so the button waits until the user says it is done.
  */
 export function deliveries(card, marked = false) {
-  const state = stamp([card.number, card.record, card.steps.length, card.pull?.number, card.pull?.state].join("|"));
+  const state = stamp(card.state);
   const mine = card.status.tab === "decide" && Boolean(card.ask?.kind) && !marked, again = Boolean(requestOf(card.request));
   const title = mask(card.title.replace(/^(?:\[[^\]]*\]\s*)+/, "").replace(/(?:\s*— 조치 요청)+$/, "")).slice(0, 80);
   return Object.entries(AI).map(([key, ai]) => {

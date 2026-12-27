@@ -1265,6 +1265,18 @@ test("a request counts as delivered only by its records, and a failed one can be
   assert.equal(live(d => press(d, "Claude", 990, { user: { login: "someone-else" } })).live, null);
 });
 
+test("sending a request does not change its own ID, so the same state is not sent twice (#228)", () => {
+  // #205: its open PR was in no run record. Once Claude had taken the request over, the card showed that PR and the ID changed.
+  const at = change => card(907, d => {
+    d.issues.push({ number: 989, title: "승인 필요: 합성 workflow (#907)", body: "", state: "open", user: { login: REPO.split("/")[0] },
+      created_at: "2020-01-01T00:00:00Z", updated_at: "2020-01-01T00:00:00Z", pull_request: { merged_at: null } });
+    change(d);
+  });
+  const before = at(() => {}), after = at(d => { press(d, "Claude", 990); runOf(d, 990, "running"); });
+  assert.equal(after.pull.number, 989); // the case is the one that happened
+  assert.deepEqual(deliveries(after).map(w => w.id), deliveries(before).map(w => w.id));
+});
+
 test("GPT has received a request only when its own app says so (#199)", () => {
   const gpt = deliveries(card(907))[0].id;
   const said = (word, app = "chatgpt-codex-connector") => deliveries(card(907, d => d.comments.push({ id: 99200, issue_url: `https://api.github.com/repos/${REPO}/issues/907`,
