@@ -118,7 +118,7 @@ function order(card, id) {
  * Claude: a new issue, which starts a session. GPT: a ChatGPT conversation, which reports back on the issue.
  */
 export function deliveries(card) {
-  const state = stamp([card.number, card.record, card.steps.length, card.pull?.number, card.pull?.state].join("|"));
+  const state = stamp(card.state);
   return Object.entries(AI).map(([key, ai]) => {
     const base = `N-${card.number}-${key}-${state}`, sent = card.sent.filter(s => s.ai === ai);
     const tries = sent.filter(s => (s.id === base || s.id.startsWith(`${base}-`)) && s.failed).length;

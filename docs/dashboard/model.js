@@ -457,6 +457,8 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       && !(j.rec?.state === "failed" && requestOf(j.issue.request)) // a request from a button that failed took nothing over
       && (j.heir || j.status.tab === "done" || (j.issue.open && j.rec?.attempt))).sort((a, b) => b.issue.number - a.issue.number)[0];
     const heir = taker && (taker.heir ?? { number: taker.issue.number, status: taker.status }), child = heir?.number;
+    // What a request ID is made of. Taken before the follow-ups change what the card shows: a request must not change its own ID (#228).
+    const state = [issue.number, rec?.url ?? null, rec?.history.length ?? 0, pull?.number, pull?.state].join("|");
     const asked = questions.get(issue.number)?.at(-1), mail = mailOf(asked, rec, now);
     const verdict = verdicts.get(issue.number)?.findLast(v => !rec || v.at >= rec.created);
     let status = judge(issue, rec, pull, heir, mail, now, verdict);
@@ -482,7 +484,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       questions: questions.get(issue.number) || [], notes: notes.get(issue.number) || [] };
     const requests = requestsOf(facts), stages = stagesOf(rec, pull, status);
     return {
-      requests, flow: flowOf(requests), timeline: timelineOf(facts, requests), stops: stopsOf(all),
+      state, requests, flow: flowOf(requests), timeline: timelineOf(facts, requests), stops: stopsOf(all),
       roles: rolesOf(facts, requests, lastStep),
       number: issue.number, url: `${WEB}/issues/${issue.number}`, work: `W-${root(issue.number)}`,
       parent: issue.parent, from: issue.from, status,
