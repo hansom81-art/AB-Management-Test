@@ -1,0 +1,17 @@
+{
+  "name": "LIFE SOLVER",
+  "short_name": "LIFE SOLVER",
+  "description": "생활 문제를 등록하고 조사, 해결, 완료까지 관리하는 개인용 앱 (시험판)",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#5a3fc0",
+  "theme_color": "#f5f5f7",
+  "icons": [
+    { "src": "icons/life-1-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/life-1-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/life-1-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/life-1-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

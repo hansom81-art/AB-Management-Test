@@ -1,0 +1,45 @@
+/* LIFE SOLVER. Shared look: base.css. Only this app's accent and layout are here. */
+:root { --go: #5a3fc0; }
+@media (prefers-color-scheme: dark) { :root { --go: #ab98ff; } }
+
+header, main, footer { max-width: 760px; margin: 0 auto; padding: 0 var(--s2); }
+header { padding-top: max(var(--s1), env(safe-area-inset-top)); }
+main { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); padding-block: var(--s3); outline: 0; }
+footer { padding-bottom: var(--s3); }
+section { display: grid; gap: 12px; min-width: 0; }
+form, .body, .head { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.body { padding: 0 18px 18px; }
+form details { background: var(--bg); box-shadow: none; }
+h4 { margin: 0; font-size: 1rem; font-weight: 600; }
+ul, ol { padding-left: 1.25rem; }
+.list, .checks, .sources, .turns { display: grid; gap: 12px; padding: 0; list-style: none; }
+.row { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: center; }
+.row input { flex: 1 1 10rem; width: auto; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 12px; }
+.button.main { background: var(--go); border-color: var(--go); color: var(--card); font-weight: 600; }
+.counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.counts button { display: grid; gap: 2px; padding: 14px 4px; border: 0; border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
+.counts b { font-size: var(--number); line-height: 1.1; }
+.counts span { color: var(--soft); font-size: var(--sub); }
+.tick { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--text); font-size: 1rem; }
+.tick input { flex: none; width: 24px; min-height: 24px; height: 24px; accent-color: var(--go); }
+.quote { white-space: pre-wrap; }
+.option { display: grid; gap: var(--s1); justify-items: start; padding-top: 12px; border-top: 1px solid var(--line); }
+dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; }
+dt { color: var(--soft); }
+.sources li { display: grid; gap: 4px; justify-items: start; }
+.sources a { display: inline-flex; align-items: center; min-height: 44px; }
+.turns li { padding-left: 14px; border-left: 2px solid var(--line); }
+.turns .ai { border-color: var(--go); }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 12px; }
+.photos img { width: 100%; border-radius: 12px; }
+p > a { display: inline-flex; align-items: center; min-height: 44px; }
+figure { margin: 0; }
+.request { font-size: .875rem; }
+main > .danger { justify-self: start; }
+main:focus-visible { outline: 0; } /* It takes the focus after a move and is not a control. */
+.tabs a { padding: 4px; font-size: var(--sub); text-align: center; }
+
+@media (min-width: 640px) { header, main, footer { padding-inline: var(--s3); } }
+@media (min-width: 900px) { .tabs { max-width: 760px; margin: 0 auto; padding-inline: var(--s3); } .tabs a { padding-inline: 18px; } }
+@media (max-width: 899.9px) { .tabbed { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); } } /* Two lines of tabs when text is enlarged. */
