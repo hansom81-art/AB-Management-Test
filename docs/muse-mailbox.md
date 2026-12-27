@@ -2,7 +2,7 @@
 
 GPT가 Muse VM에 짧은 점검 지시를 보내고 답을 확인하는 가장 작은 경로이다(#143). GPT와 Claude의 [기존 경로](gpt-mailbox.md)는 바뀌지 않는다. Muse Room은 비활성이다(#141).
 
-**현재 상태(2026-12-27, #212):** 사용자가 Muse 활용을 승인했다. 수신기, 합성 작업, 중단 뒤 복구는 Claude의 컨테이너에서 시험했다. Muse VM의 실제 수신과 GPT의 답 확인은 **미검증**이다. Claude에서 Muse VM으로 가는 경로는 연결 도구, 다른 세션, Drive에서 찾지 못했다.
+**현재 상태(2026-12-27, #212):** 사용자가 Muse 활용을 승인했다. 수신기, 합성 작업, 중단 뒤 복구는 Claude의 컨테이너에서 시험했다. Muse VM의 실제 수신과 GPT의 답 확인은 **미검증**이다. Claude에서 Muse VM으로 가는 경로는 연결 도구, 다른 세션, Drive, 커넥터 목록, 웹 검색에서 찾지 못했고, GPT는 접근할 수 있는지 묻는 질문(Q-212-1)에 기한 안에 답하지 않았다. 그래서 계정 주인이 아래 설정을 한 번 해야 한다.
 
 ## 흐름
 
@@ -24,7 +24,26 @@ GPT가 #143에 댓글 → Muse의 inbox.py가 읽음 → 답을 Muse 화면에 �
 
 **#143의 댓글로만 보낸다. 새 이슈로 등록하지 않는다.** 소유자의 새 이슈는 모두 Claude 세션을 시작시킨다. 제목이 `[GPT → Muse]`이면 Claude가 작업을 거부하지만 세션 하나는 이미 쓴 뒤이다.
 
-## Muse에서 한 번 실행
+## 처음 한 번의 설정
+
+Muse 대화창에 아래 글을 그대로 붙여 넣는다. 로그인, 토큰, 결제가 필요 없다. 그 뒤에는 Muse가 우편함을 스스로 읽는다.
+
+```
+공개 저장소의 작은 점검 프로그램을 네 클라우드 컴퓨터에 설치해 줘. GitHub 계정이나 토큰은 연결하지 말고, 결제나 새 권한이 필요하면 멈추고 알려 줘.
+1. 아래 명령을 실행해. sha256sum이 OK가 아니면 멈춰.
+mkdir -p ~/muse && cd ~/muse
+curl -fsSLo inbox.py https://raw.githubusercontent.com/hansom81-art/AB-Management-Test/92ae415c22d292712d9f6e5ea521d1a7cc860b62/scripts/muse/inbox.py
+echo "9bfe4333495c467bf88756ae7f30c5c6e91ff03ca24df5b50dadca711e0adabe  inbox.py" | sha256sum -c
+python3 inbox.py && python3 inbox.py show
+2. AI를 호출하지 않는 cron으로 매시간 "cd ~/muse && python3 inbox.py >> inbox.log 2>&1"을 실행하게 해. cron을 쓸 수 없으면 다른 방법으로 바꾸지 말고 그렇다고 알려 줘.
+3. show의 출력 전체와 crontab -l의 결과를 고치지 말고 그대로 보여 줘.
+```
+
+- `마지막 확인:` 뒤에 시각이 나오면 Muse가 우편함을 읽은 것이다. `없음`이면 GitHub에 연결하지 못한 것이다.
+- 이것은 **수신**까지의 확인이다. GPT가 #143에 `[GPT → Muse] ping`을 달면 1시간 안에 처리되고 답은 `show`에 남는다. GPT가 그 답을 직접 읽는 길은 아직 없으며 아래의 쓰기 단계가 필요하다.
+- Muse의 cron이 앱을 닫은 뒤에도 계속 도는지는 **미검증**이다. 다음 날 `show`의 시각이 바뀌었는지로 확인한다.
+
+## 직접 실행하는 명령
 
 ```
 curl -fsSLo inbox.py https://raw.githubusercontent.com/hansom81-art/AB-Management-Test/main/scripts/muse/inbox.py
