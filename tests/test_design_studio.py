@@ -121,11 +121,13 @@ class Take(unittest.TestCase):
             import PIL  # noqa: F401
         except ImportError:
             self.skipTest("Pillow가 없습니다")
-        item, made = studio.take(self.items, 999, self.root, written(self.body()))
+        # A colour alone leaves the symbol and the letters as close as they are in the original.
+        recipe = {"crystal": {"color": "blue"}}
+        sha = studio.make(self.items, self.now["id"], recipe, self.root / "y.png", self.root)[1]["sha256"]
+        item, made = studio.take(self.items, 999, self.root, written(self.body(recipe=recipe, sha256=sha)))
         approved.save(self.items, self.root, self.root / "design" / "approved.json")
         studio.register(made["entry"], item["id"], self.root / "design" / "regions.json")
-        done = subprocess.run(studio.icons(item, made, self.root)[0], capture_output=True, text=True, timeout=60)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        studio.replace_icons(studio.icons(item, made, self.root))
         app = self.root / "docs" / "dashboard"
         for page in ("index.html", "studio.html", "sw.js", "manifest.webmanifest"):
             for icon in re.findall(r"icons/[\w.-]+\.png", (app / page).read_text()):
