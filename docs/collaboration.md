@@ -72,7 +72,7 @@
 | AI | 규칙을 읽는 경로 | 상태 |
 |---|---|---|
 | Claude | `.claude/rules/`와 스킬. 세션마다 자동 | 적용 |
-| GPT | 아래 [GPT에게 적용하는 방법](#gpt에게-적용하는-방법). 저장소에서 실행하는 Codex는 `AGENTS.md` | 형식대로 답한 기록 있음(#92). `AGENTS.md`는 미검증 |
+| GPT | 아래 [GPT에게 적용하는 방법](#gpt에게-적용하는-방법). 저장소에서 실행하는 Codex는 `AGENTS.md` | 형식대로 답한 기록 있음(#92). `AGENTS.md`는 미검증. 읽었는지는 [적용 코드](supervision.md#gpt와-다른-ai)로 확인 |
 | Gemini | [Actions 중계](gemini-relay.md)는 질문에만 답하고 규칙을 읽지 않으므로, 부른 AI가 규칙을 지킨다. CLI는 `GEMINI.md` | CLI는 미검증 |
 | Muse | [전용 우편함](muse-mailbox.md)의 정해진 점검 지시만 읽는다. 규칙은 읽지 않는다 | 실제 수신 **미검증**. 업무를 맡기지 않음 |
 | 새 AI | `AGENTS.md`. 댓글을 직접 쓰면 `docs/dashboard/flow.js`의 `APPS`에 앱 이름을 추가 | - |
@@ -97,6 +97,7 @@
 | 무료 이미지·영상 제작 모듈, 모델과 라이선스 비교 | [media-studio.md](media-studio.md) |
 | 로고, 화면, 문구의 최종 승인본 목록과 등록 방법 | [approved-assets.md](approved-assets.md). Claude는 `.claude/skills/approved-assets/` |
 | 앱을 만들거나 화면을 바꿀 때의 기본 디자인과 점검표 | [app-design.md](app-design.md). Claude는 `.claude/skills/app-design/` |
+| 스킬 적용 확인, 완료 기준 대조, 전체 업무 점검 | [supervision.md](supervision.md) |
 | 화면의 상태 구분 | [dashboard.md](dashboard.md) |
 | 실패와 해결 기록 | [lessons.md](lessons.md) |
 

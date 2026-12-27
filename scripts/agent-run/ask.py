@@ -12,6 +12,7 @@ import re
 import sys
 import time
 
+from agent_run import parse as run_record
 from agent_run import (ACTIVE, FOOTER, MAX_ATTEMPTS, GitHub, Ledger, RunError, age, current,
                        default_repo, expired, now, parent_of, public_id, waiting)
 from work import squash
@@ -44,13 +45,16 @@ def render(q):
     rows = [("상태", f"**{names[q['state']]}**"), ("질문", q["question"]),
             ("시도한 것과 근거", q.get("tried")), ("답변이 없으면", q.get("fallback")),
             ("기한 (UTC)", q["due_at"]), ("답변", q.get("answer_url")),
-            ("답변한 쪽", q.get("answer_from")), ("이어받은 쪽", q.get("taken"))]
+            ("답변한 쪽", q.get("answer_from")),
+            ("답한 GPT의 공통 스킬", q.get("answer_from") == "GPT" and "skill" in q
+             and (f"적용 (버전 {q['skill']})" if q["skill"] else "적용 코드 없음 · 읽었는지 미확인")), ("이어받은 쪽", q.get("taken"))]
     lines = [f"### GPT에게 질문 {q['id']}", "", "| 항목 | 값 |", "|---|---|"]
     lines += [f"| {k} | {str(v).replace('|', '/')} |" for k, v in rows if v]
     if q["state"] in OPEN:
         lines += ["", f"GPT는 이 이슈에 새 댓글을 달고 첫 줄을 `답변: {q['id']}`로 시작합니다. "
                   "조사 중이면 `확인:`, 답할 수 없으면 `불가:`, 작업을 그만두려면 `종료:`를 씁니다. "
-                  "사용자가 할 일은 없습니다."]
+                  "둘째 줄에는 main의 .claude/skills/proactive-collaboration/SKILL.md를 읽고 그 안의 "
+                  "`적용 코드: 코드`를 적습니다. 사용자가 할 일은 없습니다."]
     return "\n".join(lines) + f"\n\n{MARK}{data} -->\n" + ("" if q.get("by") == "watch" else FOOTER)
 
 
@@ -76,6 +80,13 @@ def sender(comment, owner):
     return "GPT" if app == GPT else "사용자" if app is None else None
 
 
+def skill_shown(text):
+    """The version of the shared skill whose code the answer quotes, else None. See docs/supervision.md."""
+    from supervise import SKILL, skill_facts  # supervise.py builds on this module
+    code, version = skill_facts(SKILL.read_text(encoding="utf-8"))
+    return version if re.search(rf"적용 코드[\s*]*[:：][\s*`]*{code}\b", text or "") else None
+
+
 def later(minutes, start=None):
     base = (dt.datetime.strptime(start, "%Y-%m-%dT%H:%M:%SZ") if start
             else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None))
@@ -96,7 +107,7 @@ def update(q, comments, owner):
                              due_at=later(q["minutes"], c["created_at"]))
                 continue
             q.update(state=SETTLED[found.group(1)], answer_id=c["id"], answer_url=c["html_url"],
-                     answer_from=who, answered_at=c["created_at"])
+                     answer_from=who, answered_at=c["created_at"], skill=skill_shown(c["body"]))
             break
     if q["state"] in OPEN and age(q["due_at"]) > 0:
         q["state"] = "expired"
@@ -171,7 +182,14 @@ def open_elsewhere(gh, issue):
     found = [q for q in (parse(c, gh.owner) for c in recent) if q and q["issue"] != issue]
     for q in found:
         update(q, recent, gh.owner)
-    return [q["id"] for q in found if q["state"] in OPEN]
+    # After the deadline a late answer still helps an issue that is stopped.
+    last = {}
+    for c in sorted(recent, key=lambda c: c["id"]):
+        rec = run_record(c, gh.owner)
+        if rec:
+            last[rec["issue"]] = rec["state"]
+    return [q["id"] for q in found if q["state"] in OPEN
+            or q["state"] == "expired" and last.get(q["issue"]) == "blocked"]
 
 
 def ask(gh, issue, question, tried, fallback=None, key=None, minutes=DEADLINE):
@@ -189,14 +207,14 @@ def answer(gh, q):
     return {**q, "answer": text}
 
 
-def wait(box, name, run_id, seconds, every=30):
+def wait(box, name, run_id, seconds, every=30, since=None):
     """Polls until the question is settled or GPT writes an order without a question number (#141).
     Returns it still open when time is up."""
     ends = time.monotonic() + seconds
     while True:
         comments = box.comments()
         q = box.get(name, comments)
-        found = sorted(orders(comments, box.gh.owner))
+        found = sorted({**orders(comments, box.gh.owner), **(notes(comments, box.gh.owner, since) if since else {})})
         more = {"orders": found} if found else {}
         if q["state"] not in OPEN:
             return {**answer(box.gh, box.take(q, run_id)), **more}
@@ -210,7 +228,11 @@ def resume(box, q, records):
     if any(r["state"] in ACTIVE and not expired(r) or r["state"] == "succeeded"
            or waiting(r, records) for r in current(records)):
         return None  # a live session reads the answer itself
-    if q["state"] == "stopped" or q["state"] == "expired" and not q.get("fallback"):
+    if q["state"] == "stopped":
+        return None
+    # Without an alternative it restarts only the work that waits for this very question: silence must not end it (#201).
+    if q["state"] == "expired" and not q.get("fallback") and not (
+            records and records[-1]["state"] == "blocked" and records[-1].get("waits") == q["id"]):
         return None
     ledger = Ledger(box.gh, box.issue)
     tries = [r for r in records if r.get("attempt")]
@@ -224,11 +246,24 @@ def resume(box, q, records):
     return q["id"]
 
 
-def orders(comments, owner):
-    """GPT's instructions without a question number that no Claude comment has acknowledged, by ID."""
-    seen = {i for c in comments if c["user"]["login"] == owner
+def receipts(comments, owner):
+    """The IDs of comments that a Claude comment has acknowledged."""
+    return {i for c in comments if c["user"]["login"] == owner
             and (c.get("performed_via_github_app") or {}).get("slug") == "claude"
             for ids in RECEIPT.findall(c["body"] or "") for i in re.findall(r"C-\d+", ids)}
+
+
+def notes(comments, owner, since):
+    """What GPT wrote during the work without the agreed first line. It was never shown to the session (#199)."""
+    seen = receipts(comments, owner)
+    return {f"C-{c['id']}": c["created_at"] for c in comments
+            if sender(c, owner) == "GPT" and c["created_at"] >= since and f"C-{c['id']}" not in seen
+            and not ORDER.match(c["body"] or "") and not REPLY.match(c["body"] or "")}
+
+
+def orders(comments, owner):
+    """GPT's instructions without a question number that no Claude comment has acknowledged, by ID."""
+    seen = receipts(comments, owner)
     return {f"C-{c['id']}": c["created_at"] for c in comments
             if sender(c, owner) == "GPT" and ORDER.match(c["body"] or "") and f"C-{c['id']}" not in seen}
 
@@ -245,7 +280,7 @@ def unread(ledger, rec):
     taken = {q["id"] for q in found if q.get("taken") not in (None, PENDING)}
     came = [i for i, at in answers(found).items() if i not in taken
             and (at >= rec["created_at"] or i in rec.get("late", []))]
-    return sorted([*orders(comments, ledger.gh.owner), *came])
+    return sorted([*orders(comments, ledger.gh.owner), *notes(comments, ledger.gh.owner, rec["created_at"]), *came])
 
 
 def moved(gh, issue):
@@ -371,14 +406,14 @@ def main(argv=None):
             result = [answer(gh, q) for q in box.questions()]
         else:
             run_id = public_id(os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID", ""))
-            Ledger(gh, args.issue).mine(run_id)  # only the session that holds the issue
+            mine = Ledger(gh, args.issue).mine(run_id)  # only the session that holds the issue
             if args.action == "ask":
                 result = ask(gh, args.issue, args.question, args.tried, args.fallback, args.key,
                              args.minutes)
                 if result.get("answer_id"):
                     result = answer(gh, result)
             else:
-                result = wait(box, args.id, run_id, args.seconds)
+                result = wait(box, args.id, run_id, args.seconds, since=mine["created_at"])
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 5 if args.action == "wait" and result["state"] in OPEN else 0
     except RunError as err:

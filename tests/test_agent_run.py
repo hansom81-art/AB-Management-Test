@@ -12,6 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-run"))
 import agent_run as ar  # noqa: E402
+import supervise  # noqa: E402
 
 
 def ago(seconds):
@@ -73,7 +74,9 @@ class AgentRunTest(unittest.TestCase):
         self.led = ar.Ledger(self.gh, 7)
 
     def claim(self, run="s1"):
-        return ar.claim(self.led, run, "github:issues.opened")
+        rec = ar.claim(self.led, run, "github:issues.opened")
+        supervise.accept_skill(self.led, run, supervise.skill_facts(supervise.SKILL.read_text(encoding="utf-8"))[0])
+        return rec
 
     def note(self, issue=7):
         return self.gh.call(f"issues/{issue}/comments", "POST", {"body": "결과"})["id"]
@@ -105,7 +108,7 @@ class AgentRunTest(unittest.TestCase):
         self.gh.runs[9]["path"] = ar.VERIFY
         ar.finish(self.led, "s1", "succeeded", pr=3, evidence=9)
         rec = self.led.attempts()[0]
-        self.assertEqual([h["event"] for h in rec["history"]][:2], ["accepted", "running"])
+        self.assertEqual([h["event"] for h in rec["history"]][0:3:2], ["accepted", "running"])
         self.assertEqual((rec["state"], rec["pr"], rec["evidence_url"]), ("succeeded", 3, "u"))
         with self.assertRaises(ar.RunError):
             self.claim("s2")

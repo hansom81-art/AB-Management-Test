@@ -68,6 +68,7 @@ export function readComment(raw) {
     resumed: time(rec.resumed_at), attempt: count(rec.attempt), retry: rec.retry === true,
     needs: NEEDS.includes(rec.needs) ? rec.needs : null, action: text(rec.action), waits: text(rec.waits, 30),
     runId: text(rec.run_id, 100), reason: text(rec.reason, 500), pr: count(rec.pr),
+    left: (Array.isArray(rec.criteria) ? rec.criteria : []).filter(c => c?.result === "left").map(c => text(c.next) || "남은 기준 확인"),
     verified: rec.evidence_kind === "GitHub Actions", evidence: evidenceLink(rec.evidence_url),
     history: rec.history.filter(h => time(h?.at) && typeof h.event === "string")
       .map(h => ({ at: time(h.at), event: text(h.event) })),
@@ -226,15 +227,19 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
     if (pull?.state === "open") return as("verify", "go", "PR 제출 · 검증 중");
     return as("active", "go", rec.state === "running" ? "실행 중" : "수신함");
   }
+  // A finished session is not finished work while it names criteria that are still open (#201).
+  // A record that a phone kept from an earlier version has no `left`.
+  const rest = rec.state === "succeeded" && rec.left?.length ? as("verify", "wait", `세션 완료 · 남은 기준 ${rec.left.length}개`) : null;
   // A record is never rewritten after a merge, so the PR decides from here on.
   if (rec.pr && rec.state !== "failed" && !(pull?.state === "merged" && unfinished(rec, mail))) {
     if (held) return held;
     if (!pull) return as("trouble", "wait", "PR 상태 확인 불가");
     if (pull.state === "open") return as("decide", "ask", `내 조치 필요 · PR #${pull.number} 병합 결정`);
-    if (pull.state === "merged") return rec.state !== "succeeded" ? merged()
-      : as("done", "ok", rec.verified ? "검증 완료 · 병합됨" : "완료 · 병합됨");
+    if (pull.state === "merged") return rest ?? (rec.state !== "succeeded" ? merged()
+      : as("done", "ok", rec.verified ? "검증 완료 · 병합됨" : "완료 · 병합됨"));
     if (rec.state === "succeeded") return as("past", "off", "PR이 병합 없이 닫힘");
   }
+  if (rest) return heir ? passed() : rest;
   if (rec.state === "succeeded") return as("done", "ok", "완료 · 결과 댓글");
   if (rec.state === "failed" && /^중복/.test(rec.reason || "")) return as("past", "off", "중복 지시");
   if (heir?.status.tab === "done") return passed();
@@ -277,6 +282,7 @@ function nextOf(status, rec, pull, child, mail, warned, evidence) {
         : "GitHub가 충돌 여부를 아직 계산 중입니다. 자동으로 다시 확인합니다. 할 일은 없습니다.", "pull");
       return as("AI가 PR을 먼저 고쳐야 합니다. 아직 병합을 정할 단계가 아닙니다.", "pull", "GPT");
     }
+    if (status.tab === "verify" && rec?.left?.length) return as(`남은 일: ${rec.left[0]}`, evidence ? "evidence" : "issue");
     return rec?.pr && !pull && rec.state !== "failed" ? as("PR을 열어 상태를 확인하세요.", "pull", "사용자")
       : as(HAND_OVER, mail ? "question" : "issue", "GPT");
   }

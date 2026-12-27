@@ -181,7 +181,7 @@ class WorkTest(unittest.TestCase):
         self.run_as(31, "succeeded", evidence_url=self.URL)
         self.run_as(32, "succeeded", evidence_url=self.URL)
         told = lambda n: sum("work-result:v1" in c["body"] for c in self.gh.comments.get(n, []))
-        with mock.patch.object(ar, "age", return_value=ar.TELL_LIMIT + 1), \
+        with mock.patch.object(ar, "age", return_value=ar.TELL_LIMIT + 1), mock.patch.object(ar, "MISSED_LIMIT", 0), \
                 mock.patch.object(ar, "expired", return_value=None):
             self.assertEqual(ar.sweep(self.gh), [])
         self.assertEqual((told(30), told(31)), (1, 0))  # old news goes only to unfinished work
@@ -215,6 +215,7 @@ class WorkTest(unittest.TestCase):
         with (mock.patch.object(ar, "GitHub", return_value=self.gh), mock.patch("builtins.print"),
               mock.patch.object(work, "RunError", ar.RunError),
               mock.patch.object(ar, "comment_evidence", return_value=proof),
+              mock.patch("supervise.gate", return_value=None),  # see test_supervise.py
               mock.patch.dict("os.environ", {"CLAUDE_CODE_REMOTE_SESSION_ID": "session_x"})):
             self.assertEqual(ar.main([*args, "failed", "--reason", "오류", "--hold"]), 3)
             self.assertNotIn(30, self.gh.comments)

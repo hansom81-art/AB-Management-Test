@@ -42,6 +42,7 @@ FIRE_HOST = "https://api.anthropic.com/v1/claude_code/routines/"
 STALE_LIMIT = 60 * 60       # no heartbeat
 TOTAL_LIMIT = 3 * 60 * 60   # one attempt
 HEARTBEAT = 2 * 60
+MISSED_LIMIT = 24 * 60 * 60  # an older issue without any record predates this system or was left on purpose
 TELL_LIMIT = 6 * 60 * 60  # the sweep passes on results this recent; older ones only to unfinished work
 NEEDS = ("로그인", "권한", "비용", "결정")  # the only reasons to ask the user
 
@@ -117,7 +118,7 @@ def render(rec):
     data = json.dumps(rec, ensure_ascii=False).replace(">", "\\u003e")
     rows = [("상태", f"**{rec['state']}**"), ("시도", rec.get("attempt")),
             ("이전 작업", f"#{rec['parent']}" if rec.get("parent") else None),
-            ("실행 ID", rec.get("run_id")), ("트리거", rec.get("trigger")),
+            ("실행 ID", rec.get("run_id")), ("공통 스킬", rec.get("skill") and f"적용 (버전 {rec['skill']['version']})"), ("트리거", rec.get("trigger")),
             ("마지막 heartbeat", rec.get("heartbeat_at")), ("사유", rec.get("reason")),
             ("기다리는 질문", rec.get("waits")),
             ("GPT가 먼저 답할 질문", ", ".join(f"{q} (#{q.split('-')[1]})" for q in rec.get("asks", [])) or None),
@@ -128,6 +129,11 @@ def render(rec):
     lines += [f"| {k} | {str(v).replace('|', '/')} |" for k, v in rows if v is not None]
     lines += ["", "| 시각 (UTC) | 기록 |", "|---|---|"]
     lines += [f"| {h['at']} | {h['event']} |" for h in rec["history"]]
+    if rec.get("criteria"):
+        lines += ["", "| 완료 기준 | 결과 | 증거 또는 남은 일 |", "|---|---|---|"]
+        lines += ["| " + " | ".join(str(v).replace("|", "/") for v in (
+            c["criterion"], "확인" if c["result"] == "pass" else "**남음**",
+            c.get("next") or c.get("evidence"))) + " |" for c in rec["criteria"]]
     return "\n".join(lines) + f"\n\n{MARK}{data} -->\n" + (
         FOOTER if rec.get("run_id") else "")  # "queued" is written by Actions, not Claude
 
@@ -294,8 +300,11 @@ def start(ledger, rec):
 
 def run_command(ledger, run_id, name, cmd, timeout, retries, log_path, on_start=None):
     """Runs one step with a timeout and a bounded number of retries."""
+    from supervise import need_skill
     with ledger.locked():
-        start(ledger, ledger.mine(run_id))
+        rec = ledger.mine(run_id)
+        need_skill(rec)
+        start(ledger, rec)
     if on_start:
         on_start()
     code = 1
@@ -403,10 +412,10 @@ def check_read(ledger, rec):
 
 
 def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=None,
-           question=None, needs=None, action=None):
+           question=None, needs=None, action=None, criteria=None):
     with ledger.locked():
         rec = ledger.mine(run_id)
-        extra = {k: v for k, v in (("reason", reason), ("pr", pr)) if v}
+        extra = {k: v for k, v in (("reason", reason), ("pr", pr), ("criteria", criteria)) if v}
         if state == "succeeded":
             if pr and evidence and not comment:
                 extra.update(pr_evidence(ledger, pr, evidence))
@@ -551,6 +560,9 @@ def sweep(gh, only=None, limit=START_LIMIT, start=None):
             continue
         ledger = Ledger(gh, issue["number"])
         records = ledger.records()
+        if not only and not records and limit < age(issue.get("created_at") or now()) < MISSED_LIMIT:
+            # The issue event never reached the watcher: nothing else would ever find this work (#201).
+            records = [ledger.create("queued", retry=True)]
         if records and records[-1]["state"] == "succeeded":
             done.append((issue["number"], records[-1]["history"][-1]["at"]))
         for rec in records:
@@ -590,7 +602,7 @@ def main(argv=None):
     top = argparse.ArgumentParser(description=__doc__)
     top.add_argument("--repo", default=default_repo(os.environ))
     sub = top.add_subparsers(dest="action", required=True)
-    for name in ("queue", "claim", "run", "finish", "show", "beat", "retry", "watch"):
+    for name in ("queue", "claim", "run", "finish", "show", "beat", "retry", "watch", "skill"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--issue", type=int, required=True)
         if name == "run":
@@ -599,7 +611,11 @@ def main(argv=None):
             cmd.add_argument("--retries", type=int, choices=range(3), default=1)
             cmd.add_argument("--log", default="/dev/null")
             cmd.add_argument("command", nargs="+", help="-- 뒤에 실행할 명령")
+        if name == "skill":
+            cmd.add_argument("--code", required=True, help="proactive-collaboration 스킬에 적힌 적용 코드")
         if name == "finish":
+            cmd.add_argument("--criteria", metavar="파일",
+                             help="succeeded: 완료 기준을 대조한 JSON 파일. docs/supervision.md")
             cmd.add_argument("state", choices=("succeeded", "failed", "blocked"))
             cmd.add_argument("--reason")
             cmd.add_argument("--pr", type=int)
@@ -611,6 +627,7 @@ def main(argv=None):
                              help="succeeded: 검증은 끝났지만 도입을 보류하기로 한 작업")
             cmd.add_argument("--result-comment", type=int, help="PR이 없는 작업의 결과 댓글 ID")
     sub.add_parser("sweep")
+    sub.add_parser("audit", help="열린 업무 전체의 실제 단계")
     args = top.parse_args(argv)
     if not args.repo:
         top.error("--repo owner/name 이 필요합니다")
@@ -618,11 +635,20 @@ def main(argv=None):
     try:
         url, token = os.environ.get("ROUTINE_FIRE_URL"), os.environ.get("ROUTINE_FIRE_TOKEN")
         start = (lambda repo, number: fire(url, token, repo, number)) if url and token else None
+        import supervise
+        if args.action == "audit":
+            print(supervise.publish(supervise.audit(gh)))
+            return 0
         if args.action in ("sweep", "watch"):
             problems = (watch(gh, args.issue, start) if args.action == "watch"
                         else sweep(gh, limit=TIMER_LIMIT, start=start))
             for number, why in problems:
                 print(f"#{number}: {why}")
+            if args.action == "sweep":
+                try:
+                    print(supervise.publish(supervise.audit(gh)))
+                except (RunError, subprocess.SubprocessError, OSError) as err:  # must not hide the problems above
+                    print(f"업무 감독 표를 만들지 못함: {err}", file=sys.stderr)
             return 1 if problems else 0
         ledger = Ledger(gh, args.issue)
         if args.action == "queue":
@@ -645,6 +671,11 @@ def main(argv=None):
                     check_target(args.issue, args.repo, os.environ)
                 result = claim(ledger, run_id, trigger)
                 start_beater(args.repo, args.issue)
+                if not result.get("skill"):
+                    print("다음: proactive-collaboration 스킬을 호출하고 그 안의 코드로 agent_run.py skill을 "
+                          "실행합니다. 그 전에는 run과 finish가 거부됩니다", file=sys.stderr)
+            elif args.action == "skill":
+                result = supervise.accept_skill(ledger, run_id, args.code)
             elif args.action == "beat":
                 beat_loop(ledger, run_id)
                 return 0
@@ -655,9 +686,15 @@ def main(argv=None):
             else:
                 if args.hold and args.state != "succeeded":
                     raise RunError("--hold는 검증을 끝낸 succeeded에만 씁니다")
+                try:
+                    with open(args.criteria or os.devnull, encoding="utf-8") as file:
+                        given = json.load(file) if args.criteria else None
+                except (OSError, ValueError) as err:
+                    raise RunError(f"--criteria를 JSON으로 읽지 못했습니다: {err}")
+                criteria = supervise.gate(ledger, run_id, args.state, given)
                 result = finish(ledger, run_id, args.state, args.reason, args.pr,
                                 args.evidence_run, args.result_comment,
-                                args.question, args.needs, args.action)
+                                args.question, args.needs, args.action, criteria)
                 if args.state == "succeeded":
                     try:
                         report(gh, args.issue, args.hold, result["evidence_url"])
