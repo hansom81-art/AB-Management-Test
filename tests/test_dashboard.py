@@ -66,6 +66,8 @@ class Dashboard(unittest.TestCase):
         # The state colours (#199): exact marks on both screens, and readable words beside them.
         marks = dict(re.findall(r"--(m-\w+): (#\w{6})", css))
         self.assertEqual(marks, {"m-done": "#34c759", "m-run": "#0a84ff", "m-act": "#ff3b30", "m-check": "#ffd60a", "m-wait": "#8e8e93"})
+        for mark in marks.values():  # the number of a piece of work on its whole colour (#210)
+            self.assertGreaterEqual(contrast("#000000", mark), 4.5, mark)
         for color, words in zip(themes, re.findall(r"--act: (#\w{6}); --check: (#\w{6})", css), strict=True):
             for word in words:
                 self.assertGreaterEqual(min(contrast(word, color["bg"]), contrast(word, color["card"])), 4.5, word)

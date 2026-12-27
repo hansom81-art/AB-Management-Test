@@ -110,7 +110,10 @@ async function main() {
       assert.ok(claude[from] === gemini[from] && Math.abs(claude[to] - gemini[to]) < 1 && claude[side] < gemini[side], `${name}: next to each other`);
       for (const p of [user, check, done, { [mid]: (claude[mid] + gemini[mid]) / 2 }]) assert.ok(Math.abs(p[mid] - gpt[mid]) < 1, name);
       assert.ok(Object.values(parts).every(p => p.small >= 13));
-      assert.deepEqual([gpt, claude, gemini, check].map(p => p.color), ["rgb(0, 130, 48)", "rgb(188, 79, 0)", "rgb(0, 102, 204)", "rgb(0, 130, 48)"]);
+      assert.ok(Object.values(parts).every(p => p.color === "rgb(134, 134, 139)"), `${name}: no box has a colour of its own (#210)`);
+      const tinted = await page.$$eval("#overview-way > li", all => all.flatMap(li => [getComputedStyle(li).borderTopColor, ...["::before", "::after"].map(w => getComputedStyle(li, w).borderTopColor),
+        ...[...li.querySelectorAll(":scope > button > *")].map(w => getComputedStyle(w).color)]).filter(c => { const v = c.match(/\d+/g).map(Number); return Math.max(...v.slice(0, 3)) - Math.min(...v.slice(0, 3)) > 8; }));
+      assert.deepEqual(tinted, [], `${name}: boxes, titles and lines are grey (#210)`);
       // Every line really touches the boxes: a border drawn outside a box starts at one and ends at the next.
       const lines = await page.$$eval("#overview-way > li", all => all.flatMap(li => ["::before", "::after"].map(which => {
         const s = getComputedStyle(li, which), b = li.getBoundingClientRect();
@@ -136,7 +139,14 @@ async function main() {
         ["진행 중", "rgb(10, 132, 255)"], ["조치 필요", "rgb(255, 59, 48)"], ["점검 중", "rgb(255, 214, 10)"], ["대기", "rgb(142, 142, 147)"]]);
       const under = await page.evaluate(() => ["overview-note", "legend", "overview-way"].map(id => document.getElementById(id).getBoundingClientRect().y));
       assert.ok(under[0] < under[1] && under[1] < under[2], `${name}: the legend is right under the note`);
-      assert.deepEqual(await page.$$eval("#chip-907 .tile, #chip-921 .tile, #chip-904 .tile", all => all.map(t => getComputedStyle(t).backgroundColor)).then(c => c.slice(0, 2)), ["rgb(255, 59, 48)", "rgb(255, 214, 10)"]);
+      // The whole button of a piece of work is its state, with its own sign (#210).
+      const PAINT = { act: ["rgb(255, 59, 48)", "alert"], check: ["rgb(255, 214, 10)", "shield"], run: ["rgb(10, 132, 255)", "play"], wait: ["rgb(142, 142, 147)", "clock"] };
+      const chips = await page.$$eval(".chip[id^=chip-]", all => all.map(c => [c.id, c.className.match(/k-(\w+)/)[1], getComputedStyle(c).backgroundColor, c.querySelector("use").getAttribute("href").slice(3), getComputedStyle(c).color]));
+      for (const [id, kind, back, sign, ink] of chips) assert.deepEqual([back, sign, ink], [...PAINT[kind], "rgb(0, 0, 0)"], `${name} ${id}`);
+      assert.deepEqual(Object.fromEntries(chips.map(c => [c[0].slice(5), c[1]])), { 907: "act", 908: "act", 921: "check", 916: "check", 917: "check", 906: "check", 901: "wait", 905: "wait", 924: "check" });
+      // The rest is behind "+2", so the rule for running and finished work is read from a button that gets their class.
+      assert.deepEqual(await page.$eval("#chip-901", c => { const old = c.className, seen = ["run", "done"].map(k => { c.className = `chip k-${k}`; return getComputedStyle(c).backgroundColor; });
+        c.className = old; return seen; }), ["rgb(10, 132, 255)", "rgb(52, 199, 89)"]);
       assert.deepEqual(await page.$$eval("nav button", all => all.map(b => { b.setAttribute("aria-pressed", "true"); return getComputedStyle(b.querySelector(".tile")).color; })),
         ["rgb(255, 255, 255)", "rgb(29, 29, 31)", "rgb(255, 255, 255)", "rgb(29, 29, 31)"], `${name}: a chosen card keeps its sign`);
       await page.click("#tab-past"); // draws the cards again
@@ -739,6 +749,20 @@ async function main() {
       return app;
     };
     const gone = app => app.waitForSelector(".card:has(#more-908)", { state: "detached" });
+    // Work that was read before the connection broke is not painted as if it held now (#210).
+    {
+      const app = await phone(), paint = () => app.$$eval(".chip[id^=chip-]", all => all.map(c => [getComputedStyle(c).backgroundColor, c.getAttribute("aria-label")]));
+      assert.ok(new Set((await paint()).map(c => c[0])).size >= 3, "each state has its colour");
+      state.fail = true;
+      await app.click("#refresh");
+      await app.waitForSelector("#problem:not([hidden])");
+      const old = await paint();
+      assert.ok(old.length > 3 && old.every(([back, words]) => back === "rgb(142, 142, 147)" && /대기, 이전 정보 · /.test(words)), JSON.stringify(old));
+      await app.click(".chip[id^=chip-]");
+      assert.match(await app.innerText("#where"), /이전 정보 · /);
+      if (shots) await app.locator("#overview").screenshot({ path: `${shots}/old-overview.png` });
+      await app.close();
+    }
     for (const press of ["#copy-908", ".card:has(#more-908) .actions a.main"]) {
       const app = await phone();
       await app.evaluate(() => navigator.clipboard.writeText("before"));
