@@ -123,6 +123,9 @@ def render(rec):
             ("기다리는 질문", rec.get("waits")),
             ("GPT가 먼저 답할 질문", ", ".join(f"{q} (#{q.split('-')[1]})" for q in rec.get("asks", [])) or None),
             ("사용자 조치", rec.get("needs") and f"{rec['needs']}: {rec.get('action')}"),
+            ("조치 목적", rec.get("needs") and rec.get("purpose")),
+            ("조치할 곳", rec.get("needs") and rec.get("link")),
+            ("AI가 할 수 없는 근거", rec.get("needs") and rec.get("tried")),
             ("결과 PR", f"#{rec['pr']}" if rec.get("pr") else None),
             ("검증 방식", rec.get("evidence_kind")), ("증거", rec.get("evidence_url"))]
     lines = [f"### 작업 {rec['task_id']}", "", "| 항목 | 값 |", "|---|---|"]
@@ -381,7 +384,23 @@ def comment_evidence(ledger, rec, comment_id):
     return {"evidence_kind": "결과 댓글 (자동 테스트 없음)", "evidence_url": note["html_url"]}
 
 
-def check_block(ledger, question, needs, action):
+PLACES = re.compile(r"https://(github\.com/hansom81-art/AB-Management-Test/|hansom81-art\.github\.io/AB-Management-Test/|"
+                    r"(claude\.ai|chatgpt\.com|script\.google\.com|drive\.google\.com|aistudio\.google\.com)/)\S*")
+SHORT = 40  # characters of a line on the NEXUS card
+
+
+def user_task(action, purpose, link):
+    """What NEXUS shows in red: one action, what it is for, and where to do it (#199)."""
+    out = {"action": " ".join((action or "").split()), "purpose": " ".join((purpose or "").split()), "link": link}
+    for name in ("action", "purpose"):
+        if not out[name] or len(out[name]) > SHORT or out[name].endswith("?"):
+            raise RunError(f"--{name}은 {SHORT}자 이내의 명사형 한 줄이어야 합니다. 예: 'GPT 맞춤 지침 등록', '승인본 자동 조회'")
+    if not PLACES.fullmatch(link or ""):
+        raise RunError("--link에는 사용자가 바로 조치할 화면의 주소가 필요합니다 (이 저장소, Claude, ChatGPT, Google)")
+    return out
+
+
+def check_block(ledger, question, needs, action, purpose=None, link=None, tried=None):
     """A blocked task waits either for GPT or for one named action of the user."""
     from ask import OPEN, Mailbox  # ask.py builds on this module
     if bool(question) == bool(needs):
@@ -393,13 +412,15 @@ def check_block(ledger, question, needs, action):
         if box.get(question)["state"] not in OPEN:
             raise RunError(f"{question}의 답변 대기가 이미 끝났습니다. ask.py wait로 읽고 진행하세요")
         return {"waits": question, "needs": None, "action": None}
-    if not (action or "").strip():
-        raise RunError("--needs에는 사용자가 할 일 한 가지를 적은 --action이 필요합니다")
+    task = user_task(action, purpose, link)
+    if len((tried or "").strip()) < 10:
+        raise RunError("--tried에 기존 승인·권한을 확인한 결과와 AI가 직접 할 수 없다는 증거를 적습니다. "
+                       "없으면 사용자 조치가 아닙니다")
     # #87 asked the user for a fact that GPT could already confirm.
     if needs in ("비용", "결정") and all(q["state"] in OPEN for q in box.questions()):
         raise RunError("비용과 결정은 사용자에게 묻기 전에 GPT가 근거를 가졌는지 먼저 확인합니다. "
                        "ask.py ask를 실행하고 답변이나 기한을 기다리세요")
-    return {"needs": needs, "action": " ".join(action.split()), "waits": None}
+    return {"needs": needs, **task, "tried": tried.strip(), "waits": None}
 
 
 def check_read(ledger, rec):
@@ -412,7 +433,7 @@ def check_read(ledger, rec):
 
 
 def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=None,
-           question=None, needs=None, action=None, criteria=None):
+           question=None, needs=None, action=None, purpose=None, link=None, tried=None, criteria=None):
     with ledger.locked():
         rec = ledger.mine(run_id)
         extra = {k: v for k, v in (("reason", reason), ("pr", pr), ("criteria", criteria)) if v}
@@ -429,7 +450,7 @@ def finish(ledger, run_id, state, reason=None, pr=None, evidence=None, comment=N
         elif not reason:
             raise RunError(f"{state}에는 --reason이 필요합니다")
         if state == "blocked":
-            extra.update(check_block(ledger, question, needs, action))
+            extra.update(check_block(ledger, question, needs, action, purpose, link, tried))
         elif rec.get("waits") or rec.get("needs"):
             extra.update(waits=None, needs=None, action=None)
         return ledger.move(rec, state, **extra)
@@ -622,7 +643,10 @@ def main(argv=None):
             cmd.add_argument("--evidence-run", type=int)
             cmd.add_argument("--question", help="blocked: 답변을 기다리는 질문 Q-번호")
             cmd.add_argument("--needs", choices=NEEDS, help="blocked: 사용자만 할 수 있는 일의 종류")
-            cmd.add_argument("--action", help="blocked: 사용자가 할 일 한 가지")
+            cmd.add_argument("--action", help="blocked: 사용자가 할 일 한 가지 (명사형 40자)")
+            cmd.add_argument("--purpose", help="blocked: 그 조치의 목적 (명사형 40자)")
+            cmd.add_argument("--link", help="blocked: 바로 조치할 화면의 주소")
+            cmd.add_argument("--tried", help="blocked: AI가 직접 할 수 없다는 증거")
             cmd.add_argument("--hold", action="store_true",
                              help="succeeded: 검증은 끝났지만 도입을 보류하기로 한 작업")
             cmd.add_argument("--result-comment", type=int, help="PR이 없는 작업의 결과 댓글 ID")
@@ -694,7 +718,8 @@ def main(argv=None):
                 criteria = supervise.gate(ledger, run_id, args.state, given)
                 result = finish(ledger, run_id, args.state, args.reason, args.pr,
                                 args.evidence_run, args.result_comment,
-                                args.question, args.needs, args.action, criteria)
+                                args.question, args.needs, args.action, args.purpose, args.link, args.tried,
+                                criteria)
                 if args.state == "succeeded":
                     try:
                         report(gh, args.issue, args.hold, result["evidence_url"])

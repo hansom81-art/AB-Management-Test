@@ -63,6 +63,12 @@ class Dashboard(unittest.TestCase):
                     self.assertGreaterEqual(contrast(color[name], color[back]), 4.5, (name, color[back]))
                 for name in ("edge", "warm"):  # outlines and the icon of "조치 필요"
                     self.assertGreaterEqual(contrast(color[name], color[back]), 3, (name, color[back]))
+        # The state colours (#199): exact marks on both screens, and readable words beside them.
+        marks = dict(re.findall(r"--(m-\w+): (#\w{6})", css))
+        self.assertEqual(marks, {"m-done": "#34c759", "m-run": "#0a84ff", "m-act": "#ff3b30", "m-check": "#ffd60a", "m-wait": "#8e8e93"})
+        for color, words in zip(themes, re.findall(r"--act: (#\w{6}); --check: (#\w{6})", css), strict=True):
+            for word in words:
+                self.assertGreaterEqual(min(contrast(word, color["bg"]), contrast(word, color["card"])), 4.5, word)
         self.assertNotIn("prefers-color-scheme", css)
         self.assertNotIn("opacity", css)  # fading old data would undo the contrast above
 
@@ -80,6 +86,15 @@ class Dashboard(unittest.TestCase):
                     "console.log(JSON.stringify(JSON.parse(process.argv.at(-1)).map(readComment)))", out)
         self.assertEqual([r["state"] for r in read], list(ar.NEXT))
         self.assertEqual({r["reason"] for r in read}, {"a --> b"})
+
+    def test_the_same_places_as_agent_run(self):
+        links = ["https://github.com/hansom81-art/AB-Management-Test/pull/1", "https://claude.ai/code/routines", "https://chatgpt.com/",
+                 "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/#update", "https://script.google.com/home",
+                 "https://github.com/other/repo", "http://claude.ai/", "https://claude.ai.evil.example/", "https://chatgpt.com/a b", ""]
+        read = node("import {placeLink} from './docs/dashboard/model.js';"
+                    "console.log(JSON.stringify(JSON.parse(process.argv.at(-1)).map(l => Boolean(placeLink(l)))))", links)
+        self.assertEqual(read, [bool(ar.PLACES.fullmatch(link)) for link in links])
+        self.assertEqual(read, [True] * 5 + [False] * 5)
 
     def test_links_issues_like_work_py(self):
         bodies = ["후속: #3\n요청: 가\n구분: 시험", "업무: W-2", "#4의 후속 지시", "후속: 없음",

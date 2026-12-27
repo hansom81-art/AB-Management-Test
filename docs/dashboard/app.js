@@ -1,9 +1,9 @@
-import { ago, build } from "./model.js";
+import { ago, brief, build, kindOf } from "./model.js";
 import { Feed, SPENT, UNREACHED } from "./feed.js";
 import { ofDevice, readOnce, Share } from "./share.js";
 import { demo } from "./demo.js";
-import { entries, message } from "./help.js";
-import { clock, el, heading, link, svg } from "./dom.js";
+import { deliveries, entries, message } from "./help.js";
+import { clock, el, heading, link, tile } from "./dom.js";
 import { chart } from "./map.js";
 import { MAP } from "./map-data.js";
 import { MapView } from "./map-view.js";
@@ -11,12 +11,11 @@ import { HomeMap } from "./home-map.js";
 import { Vault } from "./vault.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
-const TABS = [["active", "진행 중", "play"], ["done", "완료", "check"], ["decide", "조치 필요", "alert"], ["verify", "검증 중", "shield"]];
+const TABS = [["active", "진행 중", "run"], ["done", "완료", "done"], ["decide", "조치 필요", "act"], ["verify", "검증 중", "check"]];
 const TITLE = {
   active: "진행 중인 프로젝트", done: "완료된 프로젝트", decide: "조치가 필요한 프로젝트",
   verify: "검증 중인 프로젝트", trouble: "해결 중인 프로젝트", past: "정리된 기록",
 };
-const TONE = { go: "play", ok: "check", ask: "alert", wait: "clock", bad: "stop", off: "archive" };
 const EMPTY = {
   active: "지금 진행 중인 작업이 없습니다.", decide: "사용자가 할 일이 없습니다.",
   trouble: "장애가 있는 작업이 없습니다.", verify: "검증 중인 작업이 없습니다.", done: "완료된 작업이 없습니다.",
@@ -50,10 +49,11 @@ const share = isDemo ? new Share() : ofDevice();
 const saved = history.state || {}; // survives the reload after an update
 let tab = saved.tab in EMPTY ? saved.tab : null, shown = PAGE, timer = null, busy = null, nextAt = null;
 const opened = new Set(saved.opened), marked = new Set(saved.marked);
+const sent = new Map(saved.sent); // request ID → when its form was opened here. It proves no delivery.
 const drafts = new Map(); // messages the user is editing, by issue number
 const update = { at: null, text: "확인 전", okAt: null };
 const keep = extra => history.replaceState({ ...history.state, tab, opened: [...opened],
-  marked: [...marked], ...extra }, "");
+  marked: [...marked], sent: [...sent], ...extra }, "");
 
 async function demoFetch(url) {
   const data = demo(Date.now()), pull = /\/pulls\/(\d+)$/.exec(url);
@@ -61,9 +61,6 @@ async function demoFetch(url) {
   if (pull) return new Response(JSON.stringify(data.pulls.find(p => p.number === +pull[1])));
   return new Response(JSON.stringify(url.includes("/comments") ? data.comments : data.issues));
 }
-
-/** A line icon from the sprite in index.html. The words next to it carry the meaning. */
-const icon = name => svg("svg", { "aria-hidden": "true" }, svg("use", { href: `#i-${name}` }));
 
 const row = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, ...value));
 
@@ -76,26 +73,18 @@ function actions(c) {
     evidence: c.evidence && [c.evidence.url, c.evidence.tested ? "검증 결과" : "결과 댓글"],
     child: c.child && [c.child.url, `후속 #${c.child.number}`],
   };
-  const first = links[c.next.to] ? c.next.to : "issue";
+  const first = c.status.tab === "decide" ? null : links[c.next.to] ? c.next.to : "issue"; // their one filled button is above
   const strong = { question: "질문과 답변 보기", evidence: `${links.evidence?.[1]} 보기`,
     pull: c.pull?.state === "open" ? `PR #${c.pull.number} 검토하기` : `PR #${c.pull?.number} 보기`,
     child: `후속 #${c.child?.number} 열기`,
-    issue: c.status.tab === "decide" ? "이슈에서 조치하기" : "이슈 열기" };
+    issue: "이슈 열기" };
   const make = (name, className) => {
     const a = link(links[name][0], className ? strong[name] : links[name][1]);
     a.className = className;
-    if (c.ask && name === "pull") {
-      a.addEventListener("click", async event => {
-        if (!feed.error && Date.now() - feed.readAt <= FRESH) return; // just checked: a normal link
-        event.preventDefault();
-        if (!await verified(c)) return;
-        const page = window.open(a.href, "_blank");
-        if (page) page.opener = null; else say("최신 상태를 확인했습니다. 한 번 더 눌러 여세요.");
-      });
-    }
+    if (name === "pull") guarded(a, c);
     return a;
   };
-  return el("p", { className: "actions" }, make(first, "main"),
+  return el("p", { className: "actions" }, first ? make(first, "main") : null,
     ...Object.keys(links).filter(n => n !== first && links[n]).map(n => make(n, "")));
 }
 
@@ -138,6 +127,73 @@ function say(words) {
   quiet = setTimeout(() => { $("said").textContent = ""; }, 6000);
 }
 
+/** Opens a link only after the original state was read again. The browser allows a new page only right after the press. */
+function guarded(a, c, after = () => {}) {
+  a.addEventListener("click", async event => {
+    if (!c.ask || (!feed.error && Date.now() - feed.readAt <= FRESH)) return after(); // just checked: a normal link
+    event.preventDefault();
+    if (!await verified(c)) return;
+    const page = window.open(a.href, "_blank");
+    if (page) { page.opener = null; after(); } else say("최신 상태 확인 완료. 한 번 더 누르면 열립니다.");
+  });
+  return a;
+}
+
+const AT = { Claude: "GitHub", GPT: "ChatGPT" };
+
+/** The two buttons (#199) and what is proven about each request. Used by the map panel and by the card. */
+function senders(c, now) {
+  const ways = deliveries(c), notes = [];
+  const buttons = ways.map(({ ai, id, url, live }) => {
+    if (live) {
+      const a = link(live.url, `${ai} · ${live.label}`);
+      a.className = "sent";
+      return a;
+    }
+    const a = link(url, sent.has(id) ? `${ai} 요청 화면 다시 열기` : `${ai}에게 조치 요청`);
+    a.className = "send";
+    return guarded(a, c, () => { sent.set(id, Date.now()); keep(); setTimeout(render); });
+  });
+  for (const { ai, id, live } of ways) {
+    const failed = c.sent.filter(s => s.ai === ai && s.failed).at(-1);
+    if (live) {
+      notes.push(el("p", { className: `k-${live.kind} delivery` }, el("span", { className: "dot-mark" }), el("span", {},
+        el("strong", { className: "badge" }, `${ai} · ${live.label}`), live.beat ? ` · 신호 ${ago(live.beat, now)}` : "", " · ",
+        link(live.url, live.number === c.number ? "근거 댓글" : `이슈 #${live.number}`), live.session ? " · " : null, live.session ? link(live.session, "실행 세션") : null)));
+    } else if (sent.has(id)) {
+      notes.push(el("p", { className: "k-wait delivery" }, el("span", { className: "dot-mark" }), el("span", {},
+        el("strong", { className: "badge" }, `${ai} · 전달 미확인`), ` · ${AT[ai]}에서 ${ai === "Claude" ? "이슈 등록" : "전송"}을 눌러야 전달됩니다.`)));
+    } else if (failed) {
+      notes.push(el("p", { className: "k-check delivery" }, el("span", { className: "dot-mark" }), el("span", {},
+        el("strong", { className: "badge" }, `${ai} · ${failed.label}`), " · ", link(failed.url, "근거"))));
+    }
+  }
+  return el("div", { className: "senders" }, el("p", { className: "actions" }, ...buttons), ...notes);
+}
+
+/** Title, state and the three facts. Everything else stays folded. */
+function summary(c, now) {
+  const facts = brief(c);
+  return [facts.length ? el("dl", { className: "brief" }, ...facts.map(([name, value]) => row(name, value))) : null,
+    ...(["done", "past"].includes(c.status.tab) ? [] : [doNow(c), senders(c, now)])].filter(Boolean);
+}
+
+/** The one place where the user can act, if it is their turn. */
+function doNow(c) {
+  if (c.status.tab !== "decide" || !c.ask) return null;
+  const a = link(c.ask.place ?? c.ask.link, c.ask.place ? "바로 조치하기" : "이슈에서 조치하기");
+  a.className = "main";
+  return el("p", { className: "actions" }, guarded(a, c));
+}
+
+const folds = new Set();
+function fold(id, name, ...children) {
+  const box = el("details", { className: "fold", open: folds.has(id) }, el("summary", { id: `fold-${id}` }, name), ...children);
+  // On the press, not on "toggle": that comes later, and a redraw in between would fold it again.
+  box.firstChild.addEventListener("click", () => { if (box.open) folds.delete(id); else folds.add(id); });
+  return box;
+}
+
 /** The message and both AIs, on every card. These open a page; nothing is sent from here. */
 function helpers(c) {
   const words = message(c, feed.readAt, marked.has(c.ask?.key)), edited = drafts.has(c.number);
@@ -148,7 +204,7 @@ function helpers(c) {
   const button = el("button", { type: "button", id: `copy-${c.number}`, className: "copy" }, "메시지 복사");
   button.addEventListener("click", () => copy(c));
   const to = entries(c), unknown = to.filter(e => !e.known).map(e => e.ai);
-  const parts = [el("label", { htmlFor: box.id }, "고친 뒤 복사할 수 있습니다."), box,
+  const parts = [el("label", { htmlFor: box.id }, "직접 고쳐 보낼 때 쓰는 예비 수단"), box,
     el("p", { className: "actions" }, button, ...to.map(e => link(e.url,
       e.known ? `${e.ai} ${e.ai === "GPT" ? "대화" : "세션"} 열기` : `${e.ai} 열기`)), reset)];
   if (unknown.length) {
@@ -194,24 +250,22 @@ function role(r, now) {
 }
 
 function details(c, now) {
-  const done = c.stages.filter(s => s.state === "done").length;
+  const done = c.stages.filter(s => s.state === "done").length, id = c.number;
   return [
-    ...c.flow.filter(f => !f.bad).map(flow),
-    c.ask ? section("필요한 조치", asked(c, now)) : null,
-    el("p", {}, `다음 담당: ${c.next.who || "없음"}${c.next.text ? ` · ${c.next.text}` : ""}`),
+    ...summary(c, now),
     ...c.warnings.map(w => el("p", { className: "warn" }, w)),
     ["active", "verify"].includes(c.status.tab) && c.beat ? el("p", { className: "small" }, `작동 신호 ${ago(c.beat, now)}`) : null,
     actions(c),
-    ...c.roles.map(r => role(r, now)),
-    section("오간 요청", el("ul", { className: "requests" }, ...c.requests.map(r => el("li", {},
-      link(r.url, r.id), ` ${r.from} → ${r.to} · `, el("strong", { className: r.state === "stalled" ? "failed" : "" }, r.label),
-      r.parent ? ` · 상위 ${r.parent}` : "", r.text ? el("p", { className: "small" }, r.text) : null)))),
-    section("시간순 기록", el("ol", { className: "steps" }, ...c.timeline.slice(-30).map(e => el("li", {},
-      when(e.at), ` ${e.from} → ${e.to} · `, link(e.url, `${e.kind} ${e.id}`))))),
-    c.stops.length ? section("멈춘 시간", el("ul", { className: "steps" }, ...c.stops.map(s => el("li", {},
-      when(s.at), s.until ? ` 멈춤 → ${span(s.until - s.at)} 뒤 재개` : " 멈춤 → 재개 기록 없음")))) : null,
-    section("보낼 메시지", ...helpers(c)),
-    section(`단계와 근거 · 기록 ${done}/${c.stages.length}`,
+    fold(`${id}-why`, "원인과 조치 기록", c.ask ? asked(c, now) : null, ...c.roles.map(r => role(r, now)),
+      c.stops.length ? section("멈춘 시간", el("ul", { className: "steps" }, ...c.stops.map(s => el("li", {},
+        when(s.at), s.until ? ` 멈춤 → ${span(s.until - s.at)} 뒤 재개` : " 멈춤 → 재개 기록 없음")))) : null),
+    fold(`${id}-flow`, "협업 기록", ...c.flow.filter(f => !f.bad).map(flow),
+      section("오간 요청", el("ul", { className: "requests" }, ...c.requests.map(r => el("li", {},
+        link(r.url, r.id), ` ${r.from} → ${r.to} · `, el("strong", { className: r.state === "stalled" ? "failed" : "" }, r.label),
+        r.parent ? ` · 상위 ${r.parent}` : "", r.text ? el("p", { className: "small" }, r.text) : null)))),
+      section("시간순 기록", el("ol", { className: "steps" }, ...c.timeline.slice(-30).map(e => el("li", {},
+        when(e.at), ` ${e.from} → ${e.to} · `, link(e.url, `${e.kind} ${e.id}`)))))),
+    fold(`${id}-steps`, `전체 단계 ${done}/${c.stages.length}`,
       el("ul", { className: "stages" }, ...c.stages.map(s =>
         el("li", { className: s.state }, `${s.name}: ${STAGE[s.state]}`))),
       c.steps.length ? el("ol", { className: "steps" }, ...c.steps.slice(-20).map(s =>
@@ -221,6 +275,7 @@ function details(c, now) {
         c.pull ? row("PR", `#${c.pull.number} ${PULL[c.pull.state]}`) : null,
         c.question?.answer ? row("GPT 답변", link(c.question.answer, c.question.name)) : null,
         c.parent ? row("이전 이슈", `#${c.parent}`) : null)),
+    fold(`${id}-words`, "메시지 직접 수정", ...helpers(c)),
   ].filter(Boolean);
 }
 
@@ -229,10 +284,10 @@ const flow = f => el("p", { className: f.bad ? "flow failed" : "flow" }, `${f.fr
 function card(c, now) {
   const open = opened.has(c.number);
   const box = el("details", { open }, el("summary", { id: `more-${c.number}` },
-    el("span", { className: "tile" }, icon(TONE[c.status.tone])), el("div", {},
+    tile(kindOf(c.status)), el("div", {},
       el("h2", {}, heading(c)),
       el("p", { className: "about" }, el("strong", { className: "badge" }, c.status.label),
-        ` · ${c.next.who ? `담당 ${c.next.who} · ` : ""}#${c.number}`),
+        ` · #${c.number}`),
       ...c.flow.filter(f => f.bad).map(flow), // a lost request must be seen without opening the row
       c.progress ? el("p", { className: "progress" }, el("progress", { max: c.progress.of, value: c.progress.done,
         "aria-label": "기록된 단계" }), `단계 ${c.progress.done}/${c.progress.of}`) : null)),
@@ -244,7 +299,7 @@ function card(c, now) {
     render();
     if (box.open && c.ask) verified(c);
   });
-  return el("article", { className: `card ${c.status.tone}` }, box);
+  return el("article", { className: `card k-${kindOf(c.status)}` }, box);
 }
 
 const code = () => feed.error?.kind === "saving" ? "초기화 대기" : feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
@@ -311,10 +366,10 @@ function need(list, old) {
 
 /** The four cards. A number that is not known is a dash, never 0. */
 function counts(all, old) {
-  $("tabs").replaceChildren(...TABS.map(([name, label, sign]) => {
+  $("tabs").replaceChildren(...TABS.map(([name, label, kind]) => {
     const unknown = !all || (old && name === "decide");
     const button = el("button", { type: "button", id: `tab-${name}`, "aria-pressed": String(name === tab), className: name },
-      icon(sign), el("b", {}, unknown ? "–" : String(all.filter(c => c.status.tab === name).length)),
+      tile(kind), el("b", {}, unknown ? "–" : String(all.filter(c => c.status.tab === name).length)),
       el("span", {}, unknown ? `${label} · 미확인` : label));
     button.addEventListener("click", () => go(name));
     return button;
@@ -414,7 +469,7 @@ function load(options) {
 const map = new MapView({ saved: saved.map, keep: state => keep({ map: state }), opened: () => {
   if (feed.runsDue() && !(feed.error?.until > Date.now())) load({ gap: FRESH, runs: true });
 } });
-const home = new HomeMap({ saved: saved.spot, keep: spot => keep({ spot }), open: reach,
+const home = new HomeMap({ saved: saved.spot, summary, keep: spot => keep({ spot }), open: reach,
   flow: number => map.show("flow", String(number)), all: name => { go(name); $("list-title").scrollIntoView(); } });
 new Vault();
 for (const name of ["trouble", "past"]) $(`tab-${name}`).addEventListener("click", () => go(name));
@@ -432,7 +487,7 @@ document.addEventListener("visibilitychange", () => {
   // Someone who comes back from GitHub may just have done what a card still asks for.
   feed.adopt(share.load()); // another window may have read meanwhile
   const now = feed.error ? UNREACHED.includes(feed.error.kind) : feed.readAt
-    && Date.now() - feed.readAt > (cards().cards.some(c => c.status.tab === "decide") ? 3e3 : 60e3);
+    && Date.now() - feed.readAt > (sent.size || cards().cards.some(c => c.status.tab === "decide") ? 3e3 : 60e3);
   if (now) load({ gap: 3e3 }); else { plan(); render(); resume(); }
 });
 /** Another network has its own limit. Asking for it costs nothing. */

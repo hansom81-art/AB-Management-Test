@@ -290,5 +290,39 @@ class WorkTest(unittest.TestCase):
             self.works().follow(30, "다음", "점검", "점검하라")
 
 
+class Review(unittest.TestCase):
+    LINK = "https://claude.ai/code/routines"
+
+    def setUp(self):
+        self.gh = FakeGitHub()
+        self.gh.add(30, "합성 업무")
+
+    def block(self, **extra):
+        led = ar.Ledger(self.gh, 30)
+        rec = led.create("accepted", run_id="s", trigger="t", attempt=1)
+        led.move(rec, "blocked", reason="합성", **extra)
+
+    def test_only_a_recorded_user_action_can_be_judged_again(self):
+        self.block(waits="Q-30-1")
+        with self.assertRaises(ar.RunError):
+            work.Works(self.gh).review(30, False, "설정 없이도 결과를 확인함")
+        self.block(needs="권한", action="설정을 켠다")
+        for bad in ({"user": False, "why": "짧음"}, {"user": True, "why": "사용자 계정에서만 바꿀 수 있음", "action": "켤까요?", "purpose": "목적", "link": self.LINK},
+                    {"user": True, "why": "사용자 계정에서만 바꿀 수 있음", "action": "설정 변경"}):
+            with self.assertRaises(ar.RunError, msg=bad):
+                work.Works(self.gh).review(30, **bad)
+        first = work.Works(self.gh).review(30, True, "사용자 계정에서만 바꿀 수 있음", "설정 변경", "자동 실행", self.LINK)
+        self.assertEqual(work.Works(self.gh).review(30, False, "다른 방법으로 같은 결과를 확인함"), first)  # one comment, the newest judgement
+        self.assertEqual(work.Works(self.gh).state(30), "blocked")  # the run record is not touched
+
+    def test_the_second_press_of_a_button_is_a_duplicate(self):
+        for n in (31, 32):
+            self.gh.add(n, f"후속: #30\n요청: N-30-claude-0abc123\n구분: 시험\n\n합성 {n}")
+        self.gh.add(33, "후속: #30\n요청: N-30-claude-0abc123-2\n구분: 시험\n\n합성")
+        works = work.Works(self.gh)
+        self.assertEqual([works.check(n)["decision"] for n in (31, 32, 33)], ["proceed", "duplicate", "proceed"])
+        self.assertEqual(works.check(32)["of"], 31)
+
+
 if __name__ == "__main__":
     unittest.main()
