@@ -1,7 +1,9 @@
 import copy
 import pathlib
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-run"))
 import agent_run as ar  # noqa: E402
@@ -32,6 +34,12 @@ class FakeGitHub:
 class MergeTest(unittest.TestCase):
     def setUp(self):
         self.gh = FakeGitHub()
+        rules = mock.patch.object(merge, "compare", return_value=([], []))
+        self.compare = rules.start()
+        self.addCleanup(rules.stop)
+        run = mock.patch.object(merge, "git", return_value="base")
+        self.git = run.start()
+        self.addCleanup(run.stop)
 
     def go(self):
         return merge.merge(self.gh, 1, "claude/x", "abc", tries=2, wait=0)
@@ -64,12 +72,21 @@ class MergeTest(unittest.TestCase):
 
     def test_sensitive_files_wait_for_the_user(self):
         for name in (".github/workflows/a.yml", ".claude/settings.json", ".claude/hooks/a.sh",
-                     "scripts/agent-run/merge.py"):
+                     "scripts/agent-run/merge.py", "scripts/agent-run/approval.py"):
             self.gh.files = [{"filename": name}]
             self.refused()
             self.gh.files = [{"filename": "docs/moved", "previous_filename": name}]
             self.refused()
         self.gh.files = []
+        self.refused()
+
+    def test_a_pr_that_changes_the_approval_rules_waits_for_the_user(self):  # PR #99 (#126)
+        self.compare.return_value = ([".claude/rules/problem-solving.md"], [])
+        self.refused()
+        self.compare.assert_called_with({"docs/a.md"}, "base", head="abc")
+
+    def test_rules_that_cannot_be_compared_are_not_merged(self):
+        self.git.side_effect = subprocess.CalledProcessError(1, "git", stderr="offline")
         self.refused()
 
 
