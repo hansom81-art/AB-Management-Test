@@ -4,7 +4,7 @@ GPT와 Claude가 승인 원본을 정확히 열고, 말한 부분만 바꾸고, 
 
 ![왼쪽 당시 승인본(버전 2), 오른쪽 시안 3](screens/design-243-compare.png)
 
-시안 3과 4는 이 도구의 시험 결과이다. 사용자가 #244에서 승인한 `NEXUS_최종로고_2026-12-27_RED.png`와 **다른 파일**이므로 그 대신 쓰지 않는다. 2026-12-28에 새 승인본(`nexus/logo@5`, `ab-workspace/logo@3`, `bch/logo@1`)이 등록되어 두 시안은 오래된 시안이 됐다. **새 승인본 세 개는 아직 부분이 등록되지 않아 DESIGN STUDIO에서 고칠 수 없다.** NEXUS는 심벌과 글씨가 거의 붙어 있어 자동으로 나뉘지 않고, AB와 BCH는 WebP라 편집 화면이 열지 못한다.
+시안 3과 4는 이 도구의 시험 결과이다. 사용자가 #244에서 승인한 `NEXUS_최종로고_2026-12-27_RED.png`와 **다른 파일**이므로 그 대신 쓰지 않는다. 2026-12-28에 새 승인본(`nexus/logo@5`, `ab-workspace/logo@3`, `bch/logo@1`)이 등록되어 두 시안은 오래된 시안이 됐다. 새 NEXUS 승인본(`nexus/logo@5`)은 수정, 띠, 심벌, 글자를 고칠 수 있다(#243). AB와 BCH의 새 승인본은 WebP라 편집 화면과 `design_edit.py`가 아직 열지 못한다.
 
 ## 화면: 말로 고치고 바로 승인하기 (#250)
 
@@ -43,7 +43,7 @@ GPT와 Claude가 승인 원본을 정확히 열고, 말한 부분만 바꾸고, 
 4. AB WORKSPACE이면 [brand.md](brand.md)의 4번(알림 설치 코드)도 한다. 같은 문서의 "적용한 원본" 표를 고친다.
 5. 시험, PR, 병합 뒤 배포된 매니페스트와 아이콘을 저장소의 파일과 대조한다.
 
-화면 없이 시안만 만들 때는 `python3 scripts/design_studio.py make nexus/logo@2 '{"wordmark":{"dy":10}}' 시안.png`이다. 값의 이름은 `color`, `light`, `sat`, `thick`, `scale`, `dx`, `dy`, `space`이다.
+화면 없이 시안만 만들 때는 `python3 scripts/design_studio.py make nexus/logo@5 '{"wordmark":{"dy":10}}' 시안.png`이다. 값의 이름은 `color`, `light`, `sat`, `thick`, `scale`, `dx`, `dy`, `space`이다.
 
 ### 새 원본을 고칠 수 있게 등록하기
 
@@ -79,7 +79,7 @@ GPT와 Claude가 승인 원본을 정확히 열고, 말한 부분만 바꾸고, 
 
 ```
 python3 scripts/approved.py add --draft --project nexus --asset logo --describe "무엇을 바꿨는지" --source "만든 방법" \
-  --sha256 해시 --evidence 지시한_이슈 --parent nexus/logo@2 --edit '{"regions":["crystal"],"color":"red"}'
+  --sha256 해시 --evidence 지시한_이슈 --parent nexus/logo@5 --edit '{"regions":["crystal"],"color":"red"}'
 python3 scripts/approved.py got nexus/logo@4 시안.png     # 공개해도 되는 것만. design/drafts/에 보관
 ```
 

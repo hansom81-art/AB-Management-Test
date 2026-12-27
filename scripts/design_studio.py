@@ -78,9 +78,19 @@ def icons(item, made, root=ROOT):
 
     def around(box, by):
         return ",".join(str(v) for v in (max(0, box[0] - by), max(0, box[1] - by), box[2] + by, box[3] + by))
-    command = [sys.executable, str(root / "scripts" / "brand_assets.py"), str(root / item["file"]), "--app", str(root / app), "--name", f"{prefix}-{max(names) + 1}", "--box", around(made["union"], 9)]
-    # The small icon shows the symbol alone. Close to other artwork only a narrow margin is free of it.
-    return [command + ["--small", around(made["boxes"][made["icon"]], by)] for by in (4, 2, 1)] if made["icon"] else [command]
+    command = [sys.executable, str(root / "scripts" / "brand_assets.py"), str(root / item["file"]), "--app", str(root / app), "--name", f"{prefix}-{max(names) + 1}"]
+    # A narrow margin where a wide one would leave the plain ground (a rounded card), or, for the small icon of the symbol alone, meet other artwork.
+    smalls = [["--small", around(made["boxes"][made["icon"]], by)] for by in (4, 2, 1)] if made["icon"] else [[]]
+    return [command + ["--box", around(made["union"], by)] + small for by in (9, 2) for small in smalls]
+
+
+def replace_icons(commands):
+    """The first command that fits. One that does not is refused before it writes anything."""
+    for command in commands:
+        done = subprocess.run(command, capture_output=True, text=True)
+        if not done.returncode:
+            return
+    raise Refused(f"아이콘을 바꾸지 못했습니다: {done.stderr.strip()[-400:]}")
 
 
 def register(entry, name, path=None):
@@ -110,13 +120,11 @@ def main(argv=None):
         approved.save(items)
         register(made["entry"], item["id"])
         commands = icons(item, made)
-        for command in commands or []:
-            done = subprocess.run(command, capture_output=True, text=True)
-            if not done.returncode:
-                break
-        else:
-            if commands:
-                raise Refused(f"{item['id']}로 등록했지만 아이콘을 바꾸지 못했습니다: {done.stderr.strip()[-400:]}")
+        if commands:
+            try:
+                replace_icons(commands)
+            except Refused as error:
+                raise Refused(f"{item['id']}로 등록했지만 {error}") from None
     except (Refused, ValueError, OSError) as error:
         sys.exit(f"거부: {error}")
     print(json.dumps({"id": item["id"], "file": item["file"], "sha256": item["sha256"], "icons": bool(commands),
