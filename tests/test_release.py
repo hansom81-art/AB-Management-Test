@@ -45,12 +45,18 @@ class Release(unittest.TestCase):
         self.assertEqual(apps, {p["path"] for p in DATA["projects"] if p["kind"] == "pwa"}, "새 앱은 docs/install/projects.json에 등록해야 합니다")
 
     def test_bad_lists_are_found(self):
-        for change in ({"id": "A B"}, {"left": []}, {"kind": "file"}, {"path": "../x/"}, {"path": "https://example.com/"}, {"os": ["Galaxy"]}, {"os": []}, {"state": "done"}):
+        for change in ({"id": "A B"}, {"left": []}, {"kind": "file"}, {"path": "../x/"}, {"path": "https://example.com/"}, {"os": ["Galaxy"]}, {"os": []}, {"state": "done"}, {"state": "building"}, {"kind": "soon"}, {"kind": "soon", "state": "building"}):
             with self.subTest(change):
                 self.assertTrue(release.problems({"projects": [{**PWA, **change}], "events": []}))
         self.assertEqual(release.problems({"projects": [TOOL], "events": []}), [])
         for change in ({"url": "https://example.com/tool.exe"}, {"url": TOOL["url"] + "/../../x"}, {"sha256": "1"}, {"version": ""}):
             self.assertTrue(release.problems({"projects": [{**TOOL, **change}], "events": []}), change)
+
+    def test_an_app_that_is_not_deployed_has_no_address_and_no_alert(self):
+        soon = next(p for p in DATA["projects"] if p["kind"] == "soon")
+        self.assertEqual((soon["state"], "path" in soon, "url" in soon), ("building", False, False))
+        with self.assertRaises(release.Refused):
+            release.check(soon, site())
 
     def test_only_what_is_really_deployed_passes(self):
         self.assertRegex(release.check(PWA, site()), release.VERSION)

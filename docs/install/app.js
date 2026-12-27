@@ -1,4 +1,5 @@
 // One page for every project: install, open or download. An alert opens it with ?p=project&e=alert.
+import { inspect, installedAt, noteAbsent, noteInstalled } from "./check.js";
 import { STAGE, byHand, find, latest, system, target } from "./model.js";
 const view = document.getElementById("view"), asked = new URLSearchParams(location.search), log = self.releaseLog;
 const when = at => new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" }).format(new Date(at));
@@ -12,8 +13,13 @@ const soft = text => el("p", { class: "soft" }, text);
 const badge = stage => el("span", { class: `badge ${STAGE[stage][1]}` }, STAGE[stage][0]);
 
 /** The browser offers the installation once it has read the app's own manifest, so that is what this page links to. */
-function installer(p, box) {
-  let offer = null;
+function installer(p, box, ready) {
+  let offer = null, fit = false;
+  const show = () => {
+    if (!fit || !offer) return;
+    button.hidden = false;
+    note.textContent = "누르면 휴대폰이나 PC가 설치를 한 번 확인합니다.";
+  };
   const button = el("button", { class: "main", type: "button", hidden: true, click: async () => {
     button.disabled = true;
     offer.prompt();
@@ -24,13 +30,31 @@ function installer(p, box) {
   addEventListener("beforeinstallprompt", event => {
     event.preventDefault();
     offer = event;
-    button.hidden = false;
-    note.textContent = "누르면 휴대폰이나 PC가 설치를 한 번 확인합니다.";
+    noteAbsent(p.id);
+    show();
   });
-  addEventListener("appinstalled", () => { button.hidden = true; note.textContent = "설치했습니다. ‘앱 열기’를 누르거나 홈 화면의 아이콘을 누르세요."; });
-  setTimeout(() => { if (!offer) note.textContent = `이미 설치했으면 ‘앱 열기’를 누르세요. 새 버전은 앱을 열면 받습니다. 처음이면: ${byHand(navigator.userAgent)}`; }, 3000);
+  addEventListener("appinstalled", () => { noteInstalled(p.id); button.hidden = true; note.textContent = "설치했습니다. ‘앱 열기’를 누르거나 홈 화면의 아이콘을 누르세요."; });
+  ready.then(found => {
+    if (!found.ok) {
+      note.textContent = `지금은 설치할 수 없습니다. 배포된 앱을 확인하지 못했습니다: ${found.why}`;
+      return;
+    }
+    fit = true;
+    show();
+    setTimeout(byHandNow, 3000);
+  });
+  const seen = () => { const at = installedAt(p.id); return at ? `이 브라우저에서 ${when(at)}에 설치한 기록이 있습니다. ` : ""; };
+  const byHandNow = () => { if (!offer) note.textContent = `${seen()}이미 설치했으면 ‘앱 열기’를 누르세요. 새 버전은 앱을 열면 받습니다. 처음이면: ${byHand(navigator.userAgent)}`; };
   document.head.append(el("link", { rel: "manifest", href: `../${p.path}manifest.webmanifest` }));
   box.append(button, note);
+}
+/** The exact address, for a browser that can install when this one cannot. */
+function address(to) {
+  const text = new URL(to, location.href).href, said = el("span", { role: "status" });
+  return el("div", { class: "address" }, soft("설치 메뉴가 보이지 않으면 이 주소를 복사해 Chrome이나 삼성 인터넷에서 직접 여세요."), el("p", { id: "address" }, text),
+    el("button", { type: "button", click: async () => {
+      try { await navigator.clipboard.writeText(text); said.textContent = "복사했습니다."; } catch { said.textContent = "복사하지 못했습니다. 주소를 길게 눌러 복사하세요."; }
+    } }, "앱 주소 복사"), said);
 }
 /** The version that is live now, read from the app itself. */
 async function live(p, place) {
@@ -46,11 +70,15 @@ function project(data, p) {
   const event = latest(data, p.id), to = target(p), acts = el("div", { class: "acts" }), version = soft(""), os = system(navigator.userAgent);
   const app = p.kind === "pwa" || p.kind === "web";
   const left = event?.left ?? p.left, stage = event?.stage ?? p.state;
-  if (!to) acts.append(el("p", { class: "notice" }, "설치 주소를 확인하지 못해 열지 않습니다."));
+  if (p.kind === "soon") acts.append(el("button", { type: "button", disabled: true }, "설치 준비 중"), soft("아직 배포하지 않아 설치하거나 열 수 없습니다."));
+  else if (!to) acts.append(el("p", { class: "notice" }, "설치 주소를 확인하지 못해 열지 않습니다."));
   else if (app) {
-    if (p.kind === "pwa") installer(p, acts);
-    acts.append(el("a", { class: "button", id: "open", href: to }, "앱 열기"));
-    live(p, version);
+    if (p.kind === "pwa") {
+      const ready = inspect(p);
+      installer(p, acts, ready);
+      ready.then(found => { version.textContent = found.ok ? `지금 배포된 버전 ${found.version} · 설치 파일 확인함` : "지금 배포된 버전을 확인하지 못했습니다."; });
+    } else live(p, version);
+    acts.append(el("a", { class: "button", id: "open", href: to }, "앱 열기"), address(to));
   } else {
     if (!p.os.includes(os)) acts.append(el("p", { class: "notice" }, `${p.os.join(", ")}용입니다. 지금 기기(${os})에는 설치할 수 없습니다.`));
     acts.append(el("a", { class: "button main", href: to, rel: "noreferrer" }, p.kind === "file" ? "공식 파일 받기" : "스토어에서 열기"));

@@ -8,3 +8,5 @@ main { display: grid; gap: var(--s2); margin-top: var(--s2); }
 .panel ul:not(.list) { padding-left: 1.2em; }
 a.main { background: var(--go); border-color: var(--go); color: var(--card); font-weight: 600; }
 .hash { font-family: ui-monospace, monospace; font-size: var(--tiny); overflow-wrap: anywhere; }
+.address { display: grid; gap: var(--s1); justify-items: start; margin-top: var(--s1); }
+#address { font-size: var(--sub); overflow-wrap: anywhere; user-select: all; }

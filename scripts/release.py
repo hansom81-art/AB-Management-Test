@@ -40,14 +40,19 @@ def problems(data):
             out.append(f"{name}: {text}")
         if not re.fullmatch(r"[a-z0-9-]{1,40}", p.get("id") or ""):
             bad("id 형식")
-        if not (p.get("name") and p.get("about")) or p.get("state") not in ("trial", "final"):
+        if not (p.get("name") and p.get("about")) or p.get("state") not in ("trial", "final", "building"):
             bad("name, about, state가 필요함")
         if not p.get("os") or set(p["os"]) - SYSTEMS:
             bad("os가 올바르지 않음")
-        if p.get("state") == "trial" and not p.get("left"):
-            bad("시험판은 아직 안 된 것(left)을 적어야 함")
+        if p.get("state") != "final" and not p.get("left"):
+            bad("시험판과 준비 중인 앱은 아직 안 된 것(left)을 적어야 함")
         kind = p.get("kind")
-        if kind in ("pwa", "web"):
+        if (kind == "soon") != (p.get("state") == "building"):
+            bad("배포 전인 앱만 kind를 soon, state를 building으로 적음")
+        if kind == "soon":
+            if p.get("path") or p.get("url"):
+                bad("배포 전인 앱에는 주소를 적지 않음")
+        elif kind in ("pwa", "web"):
             if not re.fullmatch(r"[a-z][a-z-]*/", p.get("path") or ""):
                 bad("path가 올바르지 않음")
         elif kind == "file":
@@ -77,6 +82,8 @@ def fetch(url):
 
 def check(p, get=fetch, root=ROOT):
     """The version that is really deployed. Refused when the phone could not install it."""
+    if p["kind"] == "soon":
+        raise Refused("아직 배포하지 않은 앱임")
     try:
         if p["kind"] == "file":
             body, _ = get(p["url"])
@@ -186,6 +193,9 @@ def main(argv=None):
             print(f"{key}\nmain에 병합되어 배포되면 발송됩니다. 설치 화면: {SITE}install/?p={args.project}&e={key}")
         elif not failed:
             for p in chosen:
+                if p["kind"] == "soon" and not args.project:
+                    print(f"준비 중 {p['id']}")
+                    continue
                 try:
                     print(f"정상 {p['id']} {check(p)}")
                 except Refused as err:

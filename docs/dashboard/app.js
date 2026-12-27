@@ -9,7 +9,7 @@ import { MAP } from "./map-data.js";
 import { MapView } from "./map-view.js";
 import { HomeMap } from "./home-map.js";
 import { Vault } from "./vault.js";
-import { showReleases } from "./releases.js";
+import { Installs } from "./installs.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
 const TABS = [["active", "진행 중", "run"], ["done", "완료", "done"], ["decide", "조치 필요", "act"], ["verify", "검증 중", "check"]];
@@ -366,25 +366,6 @@ function showMap(all, now, problem) {
     : feed.readAt ? `${clock(feed.readAt)} 기준` : "불러오는 중입니다.");
 }
 
-/** The bell: what the user has to do, taken from the same list as the card. */
-function need(list, old) {
-  const bell = $("open-alerts"), number = $("alerts-count");
-  number.hidden = !list.length;
-  number.textContent = String(list.length);
-  $("need-title").textContent = old ? "최신 상태 미확인" : list.length ? `할 일 ${list.length}건` : "할 일이 없습니다";
-  $("need-text").textContent = old ? "다시 연결되면 할 일이 있는지 확인합니다."
-    : list.length ? "누르면 이유와 할 일이 나옵니다." : "필요한 조치가 생기면 여기에 표시됩니다.";
-  bell.setAttribute("aria-label", `알림 · ${$("need-title").textContent}`);
-  $("need-list").replaceChildren(...list.map(c => {
-    const button = el("button", { type: "button", id: `need-${c.number}` }, heading(c));
-    button.addEventListener("click", () => {
-      $("alerts").close();
-      reach(c.number);
-    });
-    return el("li", {}, button);
-  }));
-}
-
 /** The four cards. A number that is not known is a dash, never 0. */
 function counts(all, old) {
   $("tabs").replaceChildren(...TABS.map(([name, label, kind]) => {
@@ -419,7 +400,6 @@ function render() {
   const focused = document.activeElement?.id;
   if (!feed.readAt) {
     counts(null);
-    need([], true);
     showMap([], now, problem);
     return;
   }
@@ -428,7 +408,6 @@ function render() {
   show("missing", [broken ? `읽지 못한 실행 기록이 ${broken}건 있습니다.` : "",
     feed.truncated ? "기록이 많아 오래된 일부는 표시하지 않았습니다." : ""].join(" ").trim());
   const of = name => all.filter(c => c.status.tab === name);
-  need(of("decide"), Boolean(problem));
   counts(all, Boolean(problem));
   showMap(all, now, problem);
   // Not among the four: work that stopped or waits for an answer, and work that was replaced, repeated or closed.
@@ -495,13 +474,10 @@ const map = new MapView({ saved: saved.map, keep: state => keep({ map: state }),
 const home = new HomeMap({ saved: saved.spot, summary, keep: spot => keep({ spot }), open: reach,
   flow: number => map.show("flow", String(number)), all: name => { go(name); $("list-title").scrollIntoView(); } });
 new Vault();
+const installs = new Installs({ own: () => { const offer = prompt; prompt = null; $("install").hidden = true; return offer; } });
 for (const name of ["trouble", "past"]) $(`tab-${name}`).addEventListener("click", () => go(name));
-for (const name of ["alerts", "settings"]) {
-  const box = $(name);
-  $(`open-${name}`).addEventListener("click", () => box.showModal());
-  box.addEventListener("click", event => { if (event.target === box) box.close(); }); // outside the panel
-}
-$("open-alerts").addEventListener("click", () => showReleases($("release-list"), $("release-text")));
+$("open-settings").addEventListener("click", () => $("settings").showModal());
+$("settings").addEventListener("click", event => { if (event.target === $("settings")) $("settings").close(); }); // outside the panel
 $("refresh").addEventListener("click", () => { checkUpdate(); load({ gap: feed.works() ? PRESS : TWICE, manual: true }); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(timer); nextAt = null; return; }
@@ -531,11 +507,12 @@ setInterval(() => { if (!document.hidden && !busy) render(); }, 30e3);
 let prompt = null;
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault();
+  if (installs.take(event)) return; // it is about the app that was just pressed
   prompt = event;
   $("install").hidden = false;
 });
-$("install").addEventListener("click", () => { prompt?.prompt(); $("install").hidden = true; });
-window.addEventListener("appinstalled", () => { $("install").hidden = true; });
+$("install").addEventListener("click", () => { prompt?.prompt(); prompt = null; $("install").hidden = true; });
+window.addEventListener("appinstalled", () => { if (installs.installed()) $("install").hidden = true; });
 
 // An installed app can stay open for days, so it asks for a new version by itself.
 const workers = navigator.serviceWorker;
