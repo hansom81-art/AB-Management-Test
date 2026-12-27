@@ -8,7 +8,7 @@
 // gate: what else has to happen before work may start.
 export const MAP = {
   schema: 1,
-  updated: "2026-12-26",
+  updated: "2026-12-27",
   width: 420,
   height: 760,
   zones: [
@@ -56,10 +56,10 @@ export const MAP = {
       note: "지금은 호출하는 경로가 없습니다. Muse Room 방식은 도입을 보류했습니다.",
       gate: "검수 효과를 비교하는 시험과 도입 결정",
       source: "issues/141#issuecomment-8080177235" },
-    { id: "media", name: "영상 제작", x: 380, y: 128, state: "building", word: "시험 통과", issues: [151],
-      role: "추가 요금 없이 컴퓨터 안에서 이미지와 짧은 영상을 만듭니다.",
-      note: "개발 환경에서 이미지 1장과 4초 영상을 실제로 만들었습니다. 항상 켜 둘 컴퓨터는 아직 정해지지 않아 가동 중이 아닙니다.",
-      next: "설치할 PC를 정하면 설치하고 휴대폰 접속을 확인합니다.",
+    { id: "media", name: "영상 제작", x: 380, y: 128, state: "building", word: "시험 통과", issues: [151, 255],
+      role: "추가 요금 없이 클라우드에서 이미지와 짧은 영상을 만듭니다. 노트북을 켜 두지 않아도 됩니다.",
+      note: "비공개 Drive의 시험 요청을 클라우드 세션이 처리해 다시 Drive에 저장했습니다. 한 번에 수십 분이 걸립니다.",
+      next: "휴대폰의 ChatGPT에서 보낸 첫 실제 요청이 끝까지 처리되는지 확인합니다.",
       seen: { at: "2026-12-26T02:41:37Z", text: "실제 제작 시험 통과", url: "issues/151#issuecomment-8082692965" },
       source: "blob/main/docs/media-studio.md" },
     { id: "logos", name: "LOGOS", x: 380, y: 312, state: "building", word: "시연판만", issues: [81, 108, 148],

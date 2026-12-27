@@ -47,6 +47,13 @@ async function main() {
   const site = { root: APP, change: (_, body) => body };
   const { server, url } = await serve(site);
   const browser = await chromium.launch();
+  // The real shared status must never decide a check (#255). A check that is about it adds its own answer, which wins.
+  const plain = browser.newContext.bind(browser);
+  browser.newContext = async options => {
+    const context = await plain(options);
+    await context.route("https://raw.githubusercontent.com/**", route => route.fulfill({ status: 404, headers: headers(), body: "" }));
+    return context;
+  };
   try {
     // Every tab at each size. A phone in dark mode still starts light.
     for (const [name, width, height, extra] of [["folded", 344, 882], ["unfolded", 690, 829], ["pc", 1280, 800],
