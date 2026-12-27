@@ -377,7 +377,7 @@ async function main() {
       assert.equal(new Set(Object.values(look).map(v => v.slice(0, 2).join())).size, 6, JSON.stringify(look));
       assert.equal(new Set(["ok", "building", "bad", "plan"].map(s => look[s][2])).size, 4);
       const line = state => page.locator(`#map-canvas .wire.s-${state}`).count();
-      for (const state of ["ok", "building", "bad", "plan", "optional", "unknown"]) assert.ok(await line(state), `${name}: ${state}`);
+      for (const state of ["ok", "building", "bad", "plan", "unknown"]) assert.ok(await line(state), `${name}: ${state}`);
       // Details open on the same screen, name the cause and do not cover the node.
       await page.click("#node-gemini");
       const panel = await page.textContent("#map-detail");

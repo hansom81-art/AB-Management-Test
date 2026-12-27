@@ -1,6 +1,10 @@
 """Messages to Muse: the listener accepts only GPT's own, and Claude's automation ignores them."""
+import fcntl
+import http.client
 import json
 import pathlib
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -23,37 +27,93 @@ def comment(body="[GPT → Muse] ping", app=inbox.GPT, login=OWNER, at=60, edite
 
 
 class InboxTest(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.state, self.comments, self.said = f"{home.name}/seen.json", [comment()], []
+        for name, value in (("STATE", self.state), ("fetch", lambda: self.comments)):
+            patch = mock.patch.object(inbox, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch("builtins.print", lambda *a, **k: self.said.append(a[0]))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_it_answers_with_the_id_of_the_order(self):
-        self.assertRegex(inbox.reply(comment(), [], time.time()), r"^답변: M-9\npong at=\S+Z$")
-        self.assertIn("listener=ok", inbox.reply(comment("[GPT -> Muse] status\n설명"), [], time.time()))
+        self.comments = [comment(), comment("[GPT -> Muse] status\n설명", number=10),
+                         comment("[GPT → Muse] test", number=11)]
+        self.assertEqual(inbox.once(), 3)
+        self.assertRegex(self.said[0], r"^답변: M-9\npong tries=1 at=\S+Z$")
+        self.assertRegex(self.said[1], r"^답변: M-10\nlistener=ok handled=1 failed=0 ")
+        self.assertRegex(self.said[2], r"^답변: M-11\ntest=ok sha256=\w{12} ")
 
     def test_it_ignores_everything_else(self):
-        own = inbox.reply(comment(), [], time.time())
-        for name, item, seen in (
-                ("repeated", comment(), [9]), ("Claude", comment(app="claude"), []),
-                ("a token or a person", comment(app=None), []), ("a stranger", comment(login="x"), []),
-                ("edited", comment(edited=True), []), ("old", comment(at=90000), []),
-                ("its own answer", comment(own), []), ("a quote", comment("> [GPT → Muse] ping"), []),
-                ("shell", comment("[GPT → Muse] ping; ls"), []), ("other work", comment("[GPT → Muse] run ls"), []),
-                ("for Claude", comment("[GPT → Claude] ping"), [])):
+        own = "답변: M-9\npong tries=1 at=2026-12-27T00:00:00Z"
+        for name, item in (
+                ("Claude", comment(app="claude")), ("a token or a person", comment(app=None)),
+                ("a stranger", comment(login="x")), ("edited", comment(edited=True)), ("old", comment(at=90000)),
+                ("its own answer", comment(own)), ("a quote", comment("> [GPT → Muse] ping")),
+                ("shell", comment("[GPT → Muse] ping; ls")), ("an argument", comment("[GPT → Muse] test ls")),
+                ("other work", comment("[GPT → Muse] run ls")), ("for Claude", comment("[GPT → Claude] ping"))):
             with self.subTest(name):
-                self.assertIsNone(inbox.reply(item, seen, time.time()))
+                self.assertIsNone(inbox.wanted(item, time.time()))
 
     def test_one_order_is_answered_once_across_restarts(self):
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(inbox, "fetch", lambda: [comment()]), \
-                mock.patch.object(inbox, "STATE", f"{home}/seen.json"), mock.patch("builtins.print"):
-            self.assertEqual((inbox.once(), inbox.once()), (1, 0))
-            self.assertEqual(json.loads(pathlib.Path(home, "seen.json").read_text()), [9])
+        self.assertEqual((inbox.once(), inbox.once()), (1, 0))
+        inbox.main(["show"])  # an answer that was lost on the screen can be read again
+        self.assertEqual(self.said[0], self.said[2])
+        self.assertRegex(self.said[1], r"^마지막 확인: \d{4}-")
+
+    def test_the_file_of_the_first_version_still_counts(self):
+        pathlib.Path(self.state).write_text("[9]")
+        self.assertEqual(inbox.once(), 0)
+
+    def crash(self):
+        """A real process that is killed in the middle of the work."""
+        code = ("import json, os, signal, sys; sys.path.insert(0, sys.argv[1]); import inbox; "
+                "inbox.STATE = sys.argv[2]; inbox.fetch = lambda: json.loads(sys.argv[3]); "
+                "inbox.work = lambda *a: os.kill(os.getpid(), signal.SIGKILL); inbox.main([])")
+        ran = subprocess.run([sys.executable, "-c", code, str(ROOT / "scripts" / "muse"), self.state,
+                              json.dumps(self.comments)], timeout=30)
+        self.assertEqual(ran.returncode, -signal.SIGKILL)
+
+    def test_a_killed_order_is_finished_by_the_next_run(self):
+        self.crash()
+        self.comments = []  # it is remembered even if the comment can no longer be read
+        inbox.main([])
+        self.assertRegex(self.said[0], r"^답변: M-9\npong tries=2 ")
+
+    def test_an_order_that_always_kills_the_listener_stops_after_two_attempts(self):
+        self.crash()
+        self.crash()
+        inbox.main([])
+        self.assertRegex(self.said[0], r"^불가: M-9\n중단됨 tries=2 ")
+        self.assertEqual(inbox.once(), 0)
+
+    def test_an_error_is_retried_once_and_then_reported(self):
+        with mock.patch.object(inbox, "work", side_effect=[RuntimeError("x"), "pong"]):
+            inbox.once()
+        self.comments = [comment(number=10)]
+        with mock.patch.object(inbox, "work", side_effect=RuntimeError("x")) as work:
+            inbox.once()
+        self.assertEqual(work.call_count, 2)
+        self.assertRegex("\n".join(self.said), r"답변: M-9\npong tries=2 [^\n]*\n불가: M-10\nRuntimeError: x tries=2")
+
+    def test_a_second_listener_does_nothing(self):
+        with open(self.state + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            inbox.main([])
+        self.assertEqual(self.said, ["이미 실행 중"])
 
     def run_for(self, minutes, once):
         clock = [0]
         with mock.patch.object(inbox, "once", once), mock.patch("builtins.print"), \
                 mock.patch.object(inbox.time, "time", lambda: clock[0]), \
                 mock.patch.object(inbox.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
-            inbox.main([str(minutes)])
+            inbox.listen(60 * minutes)
 
     def test_an_idle_day_stays_far_below_the_anonymous_limit(self):
-        for error in (None, OSError("HTTP 403")):
+        for error in (None, OSError("HTTP 403"), http.client.IncompleteRead(b"")):
             once = mock.Mock(return_value=0, side_effect=error)
             self.run_for(24 * 60, once)
             self.assertLess(once.call_count, 24 * 8)  # GitHub allows 60 an hour
