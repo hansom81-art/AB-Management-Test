@@ -379,7 +379,8 @@ function counts(all, old) {
     const button = el("button", { type: "button", id: `tab-${name}`, "aria-pressed": String(name === tab), className: name },
       tile(kind), el("b", {}, unknown ? "–" : String(all.filter(c => c.status.tab === name).length)),
       el("span", {}, unknown ? `${label} · 미확인` : label));
-    button.addEventListener("click", () => go(name));
+    // The map is between the numbers and the list, so a choice has to show its result.
+    button.addEventListener("click", () => { go(name); $("list-title").scrollIntoView(); });
     return button;
   }));
 }

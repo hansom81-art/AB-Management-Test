@@ -78,7 +78,7 @@ h1 { flex: 1; font-size: 1.375rem; font-weight: 800; letter-spacing: .02em; }
 #hello { margin: var(--s1) 0 var(--s2); color: var(--soft); }
 #hello h2 { margin: 4px 0; color: var(--text); font-size: var(--title); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
 #eyebrow { font-size: var(--tiny); font-weight: 600; letter-spacing: .08em; }
-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+nav { margin-bottom: var(--s2); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 nav button {
   flex-direction: column; align-items: flex-start; justify-content: flex-start; min-width: 0; padding: 18px;
   border-color: transparent; border-radius: var(--round); color: var(--soft); font-size: var(--sub); text-align: left;
