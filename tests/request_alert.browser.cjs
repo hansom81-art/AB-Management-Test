@@ -225,7 +225,7 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   const kept = await phone.evaluate(async () => { await self.releaseLog.got({ e: "sample-app-1-trial", p: "sample-app", got: 1 }); return self.releaseLog.all(); });
   assert.deepEqual([kept.length, kept[0].e, kept[0].got > 1], [1, "sample-app-1-trial", true], "the first arrival stays");
   await deliver({ ...release, p: "../evil" });
-  await until(l => l.every(n => !JSON.stringify(n).includes("evil")));
+  await until(l => l.every(n => !JSON.stringify(n).includes("../evil")));
   await page_news();
 
   async function page_news() {

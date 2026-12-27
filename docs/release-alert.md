@@ -4,6 +4,8 @@
 
 **지금 상태:** 코드, 설치 화면, NEXUS 알림함은 배포했다. **실제 갤럭시의 수신은 아직 확인하지 못했다.** 휴대폰의 Apps Script가 이전 코드여서, 본인 계정에서 [코드를 한 번 바꿔야](https://hansom81-art.github.io/AB-Management-Test/workspace/alert/#update) 알림이 온다.
 
+![설치 화면. 가상 알림으로 찍음](screens/install-211.png)
+
 ## 흐름
 
 ```

@@ -42,12 +42,13 @@ class LifeSolver(unittest.TestCase):
         self.assertLessEqual({p.name for p in APP.glob("*.js")} - {"sw.js"} | {"base.css", "style.css"}, set(listed))
 
     def test_other_apps_only_link_to_it(self):
-        """NEXUS is public, so it may hold the way in and nothing else."""
+        """NEXUS and the public list of apps (#211) may hold the way in and nothing else."""
         found = [(p.relative_to(ROOT / "docs").as_posix(), line.strip()) for p in (ROOT / "docs").glob("*/**/*")
                  if p.suffix in (".html", ".js", ".json") and APP not in p.parents and "status" not in p.parts
                  for line in p.read_text().splitlines() if "life-solver" in line]
-        self.assertEqual([f for f, _ in found], ["dashboard/index.html"], found)
-        self.assertIn('href="../life-solver/"', found[0][1])
+        links = [line for f, line in found if f != "install/projects.json"]
+        self.assertEqual(len(links), 1, found)
+        self.assertIn('href="../life-solver/"', links[0])
 
     def test_browser(self):
         if subprocess.run(["node", "-e", "require('playwright')"], cwd=ROOT, capture_output=True).returncode:
