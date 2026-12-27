@@ -57,7 +57,7 @@ async function main() {
       await page.waitForSelector(".card");
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgba(0, 0, 0, 0)");
       assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), LIGHT);
-      // The approved first screen (#134, #188): greeting, the flow map, four equal cards, then the projects.
+      // The approved first screen (#134, #188): greeting, four equal cards (above the map since #199), the flow map, then the projects.
       assert.deepEqual(await page.locator("header h1, #hello > *, #list-title").allTextContents(),
         ["NEXUS", "YOUR AI WORKSPACE", "모든 업무를 한곳에서.", "AI 협업 현황을 확인하세요.", "진행 중인 프로젝트"]);
       const boxes = await page.$$eval("nav button", all => all.map(b => b.getBoundingClientRect()).map(b => [b.x, b.y, b.width, b.height].map(Math.round)));
@@ -66,11 +66,13 @@ async function main() {
       assert.equal(await page.locator("#alerts-count").textContent(), await page.textContent("#tab-decide b"));
       const banner = await page.locator("#demo").boundingBox(); // the real page does not have it
       const [centre, tabs, list] = await Promise.all(["#overview", "#tabs", "#cards"].map(s => page.locator(s).boundingBox()));
-      assert.ok(centre.y - banner.height - 8 < height * .3, `${name}: the map starts at ${centre.y}`);
-      assert.ok(centre.y + centre.height <= tabs.y && tabs.y + tabs.height < list.y, `${name}: the map is above the numbers and the list`);
-      if (width >= 900) assert.ok(centre.y + centre.height < height, `${name}: the whole map is on the first screen (${centre.y + centre.height})`);
+      assert.ok(tabs.y + tabs.height - banner.height - 8 < height * .65, `${name}: all four numbers are on the first screen (${tabs.y + tabs.height})`);
+      assert.ok(tabs.y + tabs.height < centre.y && centre.y + centre.height < list.y, `${name}: the numbers are above the map, the list below it`);
+      assert.ok(centre.y - banner.height - 8 < height * .75, `${name}: the map begins on the first screen (${centre.y})`);
       for (const tab of TABS) {
         await page.click(`#tab-${tab}`);
+        const title = await page.locator("#list-title").boundingBox();
+        assert.ok(title.y >= -1 && title.y < height, `${name} ${tab}: the chosen list is on the screen (${title.y})`);
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.ok(wide <= 0, `${name} ${tab}: ${wide}px too wide`);
         const small = await page.$$eval("button, a, summary", all => all.filter(b => b.offsetParent
