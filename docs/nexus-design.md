@@ -68,6 +68,8 @@ Apple의 [디자인 안내](https://developer.apple.com/design/human-interface-g
 
 업무 상태는 사용자가 정한 다섯 색을 아이콘 바탕과 범례에 그대로 쓴다(`--m-done`, `--m-run`, `--m-act`, `--m-check`, `--m-wait`). 밝은 화면에서 이 색의 글자는 읽기 어려워(노랑은 흰 바탕에서 1.4:1) 상태 글자는 같은 계열의 진한 색(`--act`, `--check`, `--ok`, `--go`, `--off`)을 쓴다. 뜻은 [dashboard.md](dashboard.md#상태-색-199)에 있다. NEXUS에서 `--ask`는 Claude의 색으로만 쓰고, `--bad`와 `--warm`은 다른 앱과 값을 맞추려고 남겨 두었다.
 
+배포된 화면(실제 기록): [344px](screens/nexus-199-344.png) · [1280px](screens/nexus-199-1280.png)
+
 ### 색의 근거 (#156)
 
 Apple HIG [Color](https://developer.apple.com/design/human-interface-guidelines/color)의 견본 값(2025-06-09 갱신)과 developer.apple.com의 CSS를 2026-12-26에 직접 읽었다. `www.apple.com`은 개발 환경에서 차단되어 보지 못했다.
