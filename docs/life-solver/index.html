@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no" data-version="20261227-a0f984d4">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- connect-src 'none': this page cannot send what the user wrote anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>LIFE SOLVER</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/life-1-48.png">
+<link rel="apple-touch-icon" href="icons/life-1-192.png">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body class="tabbed">
+<header>
+  <div class="brand">
+    <img src="icons/life-1-192.png" alt="" width="44" height="44">
+    <h1><a href="#home">LIFE SOLVER</a></h1>
+  </div>
+</header>
+<nav id="tabs" class="tabs" aria-label="메뉴" hidden></nav>
+<main id="view" tabindex="-1"></main>
+<footer>
+  <p class="soft"><strong>시험판</strong> · 화면은 공개 주소에 있고, 적은 내용은 이 기기에만 암호화해 저장합니다. 저장 방식을 확정할 때까지 건강, 주거, 재정의 민감한 내용과 다른 사람의 정보는 넣지 마세요.</p>
+</footer>
+<p id="said" class="toast" role="status" hidden></p>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>
