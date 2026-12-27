@@ -59,7 +59,7 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   await fits(page, "연결");
   await page.getByRole("button", { name: "이 시트로 시작" }).click();
   await page.getByText("이미 있던 요청 2건은 알리지 않습니다").waitFor();
-  assert.equal(w.triggers.length, 1);
+  assert.deepEqual(w.triggers.map(t => t.name), ["news", "tick"]);
   await page.close();
 
   // Registration on the phone. Headless Chromium has no push server, so only the subscription is replaced.
@@ -206,10 +206,39 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
 
   // What a tap opens, checked in the worker: opening a window needs a real tap that a test cannot make.
   const code = fs.readFileSync(path.join(ROOT, "docs/workspace/alert/sw.js"), "utf8"), on = {}, opened = [];
-  new Function("self", code)({ location: base + "sw.js", addEventListener: (k, f) => { on[k] = f; }, clients: { openWindow: u => opened.push(u) } });
+  new Function("self", "importScripts", code)({ releaseLog: { opened: async () => {} }, location: base + "sw.js", addEventListener: (k, f) => { on[k] = f; }, clients: { openWindow: u => opened.push(u) } }, () => {});
   const data = both.find(n => n.title.startsWith("긴급")).data;
   for (const d of [data, { u: null }]) on.notificationclick({ notification: { data: d, close() {} }, waitUntil() {} });
   assert.deepEqual([opened[0], opened[1]], [`${APP}?r=${data.r}&s=${data.s}&g=${data.g}`, base]);
+
+  // A finished project: sent by the real script, kept by the real worker, and the address is made here whatever the message says (#211).
+  w.news = { projects: [{ id: "sample-app", name: "가상 앱" }], events: [{ id: "sample-app-1-trial", project: "sample-app", version: "1", stage: "trial", line: "첫 시험판", at: "2026-03-02T00:00:00Z", until: "2026-03-09T00:00:00Z" }] };
+  w.run("news");
+  const release = w.pushes.at(-1);
+  assert.equal(release.k, "app");
+  await deliver({ ...release, url: "https://example.com/" });
+  const app = (await until(l => l.some(n => n.tag === "app-sample-app"))).find(n => n.tag === "app-sample-app");
+  assert.deepEqual([app.title, app.body, app.stay], ["가상 앱 시험판", "첫 시험판 (1) 눌러서 설치하거나 여세요.", true]);
+  on.notificationclick({ notification: { data: app.data, close() {} }, waitUntil() {} });
+  assert.equal(opened[2], new URL("../../install/?p=sample-app&e=sample-app-1-trial", base).href);
+  await phone.addScriptTag({ url: new URL("../../install/log.js", base).href });
+  const kept = await phone.evaluate(async () => { await self.releaseLog.got({ e: "sample-app-1-trial", p: "sample-app", got: 1 }); return self.releaseLog.all(); });
+  assert.deepEqual([kept.length, kept[0].e, kept[0].got > 1], [1, "sample-app-1-trial", true], "the first arrival stays");
+  await deliver({ ...release, p: "../evil" });
+  await until(l => l.every(n => !JSON.stringify(n).includes("../evil")));
+  await page_news();
+
+  async function page_news() {
+    const settings = await open();
+    await settings.getByRole("button", { name: "설정" }).click();
+    await settings.locator("#news", { hasText: "마지막 발송: 가상 앱 시험판" }).getByText("켜져 있습니다").waitFor();
+    await settings.getByRole("button", { name: "프로젝트 알림 끄기" }).click();
+    await settings.locator("#news").getByText("꺼져 있습니다").waitFor();
+    assert.deepEqual(w.triggers.map(t => t.name), ["tick"]);
+    await shot(settings, "news");
+    await settings.close();
+    w.pushes.length = 0;
+  }
 
   // The tap leads to that request, which counts as read, and reading is not finishing.
   page = await open({ r: data.r, s: String(data.s), g: String(data.s + 1800) });

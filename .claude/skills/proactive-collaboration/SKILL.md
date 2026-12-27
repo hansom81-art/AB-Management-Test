@@ -7,7 +7,7 @@ description: GPT와 함께 하는 업무에서 정보가 부족하거나, 같은
 
 사용자는 목표를 정하고, 중요한 결정을 하고, 결과를 본다. 그 사이의 일은 GPT와 Claude가 끝낸다.
 
-적용 코드: `2aa54d74`
+적용 코드: `c1615782`
 
 이슈를 맡은 세션은 이 문서를 읽은 뒤 `python3 scripts/agent-run/agent_run.py skill --issue N --code 위의코드`를 실행한다. 이 기록이 없으면 `run`과 `finish`가 거부된다. 코드는 이 문서에서만 가져온다. GPT와 다른 AI는 [감독 규약](../../../docs/supervision.md)의 방법으로 같은 코드를 답한다.
 
@@ -76,6 +76,10 @@ GPT가 형식 없이 쓴 글도 작업 중에 온 것이면 읽고 같은 방법
 - 사용자 할 일: 없으면 "없음"
 - 이 대조를 JSON으로도 적어 `finish succeeded --criteria 파일`에 넣는다(형식은 `docs/supervision.md`). 남은 기준은 `left`로 적는다. 세션의 `succeeded`는 업무 전체의 완료가 아니다.
 - 결론: 검증 완료, 도입 보류(`finish succeeded`에 `--hold`), 실패 중 하나
+
+### 앱이나 프로그램을 배포했으면
+
+설치 정보와 완료 알림도 산출물이다(#211). `docs/release-alert.md`의 순서대로 `docs/install/projects.json`에 등록하고, 배포된 주소를 `python3 scripts/release.py check`로 확인한 뒤 `release.py announce`로 알림을 등록한다. PR 생성이나 세션의 `succeeded`만으로 알리지 않는다. 사용자에게는 GitHub 대신 그 앱의 설치 화면 주소를 준다. 새 기능이나 중요한 수정이 아닌 배포는 알리지 않는다.
 
 ### 미검증을 적기 전에
 

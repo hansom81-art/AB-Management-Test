@@ -139,6 +139,21 @@ function notices(list) {
   return list.map(x => ({ k: x.u ? "urgent" : x.n ? "again" : "new", r: x.i, n: 1, c: (x.n ?? 0) + 1 }));
 }
 
+/**
+ * Project alerts that are still to be sent (#211). `done` holds the ids already sent. Quiet from 22:00 to 07:00: they wait for the morning.
+ * Of several versions of one project only the newest is news.
+ */
+function freshNews(events, done, now) {
+  const hour = new Date(now + KST).getUTCHours();
+  if (hour >= 22 || hour < 7) return [];
+  const id = /^[a-z0-9-]{1,80}$/, last = new Map();
+  for (const e of events.filter(e => id.test(e.id) && id.test(e.project) && Date.parse(e.at) <= now && Date.parse(e.until) > now)) {
+    const other = last.get(e.project);
+    if (!other || Date.parse(other.at) < Date.parse(e.at)) last.set(e.project, e);
+  }
+  return [...last.values()].filter(e => !done.includes(e.id)).slice(0, 5);
+}
+
 /** Every minute at work and every five minutes otherwise. Slows down before Google's daily limit (90 minutes) stops it. */
 const turn = (now, policy, usedToday) => (working(now, policy) === now && usedToday < 60 * MIN) || Math.floor(now / MIN) % 5 === 0;
 

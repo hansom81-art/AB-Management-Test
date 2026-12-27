@@ -9,6 +9,7 @@ import { MAP } from "./map-data.js";
 import { MapView } from "./map-view.js";
 import { HomeMap } from "./home-map.js";
 import { Vault } from "./vault.js";
+import { showReleases } from "./releases.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
 const TABS = [["active", "진행 중", "run"], ["done", "완료", "done"], ["decide", "조치 필요", "act"], ["verify", "검증 중", "check"]];
@@ -488,6 +489,7 @@ for (const name of ["alerts", "settings"]) {
   $(`open-${name}`).addEventListener("click", () => box.showModal());
   box.addEventListener("click", event => { if (event.target === box) box.close(); }); // outside the panel
 }
+$("open-alerts").addEventListener("click", () => showReleases($("release-list"), $("release-text")));
 $("refresh").addEventListener("click", () => { checkUpdate(); load({ gap: feed.works() ? PRESS : TWICE, manual: true }); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(timer); nextAt = null; return; }

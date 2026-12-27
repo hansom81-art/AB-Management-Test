@@ -101,7 +101,10 @@ dialog > * + * { margin-top: var(--s2); }
 dialog form { text-align: right; }
 #need-text { color: var(--soft); font-size: .9375rem; }
 #need-list { display: grid; gap: var(--s1); padding: 0; list-style: none; }
-#need-list:empty { display: none; }
+#need-list:empty, #release-list:empty { display: none; }
+#release-list { display: grid; gap: var(--s1); padding: 0; list-style: none; }
+#release-list a { display: grid; gap: 2px; min-height: 44px; padding: 12px var(--s2); border-radius: 14px; background: var(--bg); color: var(--text); text-decoration: none; }
+#release-list :is(span, small) { color: var(--soft); font-size: var(--sub); }
 #need-list button { width: 100%; justify-content: flex-start; padding: 12px var(--s2); border-color: transparent; border-radius: 14px; background: var(--bg); text-align: left; }
 
 /* Project row. The words of the state stay next to its colour, so colour is never the only sign. */
@@ -181,29 +184,29 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #facts { padding-bottom: 12px; }
 #facts dt { flex-basis: 7em; }
 
-/* The way of the work (#181, #188), the centre of the first screen. Here a colour of a box names an AI; a state has its own
-   sign and words. The lines are borders between the boxes, so they follow the boxes when these grow. */
+/* The way of the work (#181, #188), the centre of the first screen. The boxes and lines have no colour (#210): only
+   the number of a piece of work has one, and it is its state. The lines are borders between the boxes, so they follow the boxes when these grow. */
 #overview { margin-bottom: var(--s2); padding: 18px 12px; border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
 #overview h2 { font-size: 1.25rem; font-weight: 700; }
 #overview h2, #overview > p { padding: 0 6px; }
 #overview-note, #overview-key { color: var(--soft); font-size: var(--tiny); }
 #overview-key { margin-top: 12px; }
 #overview-way { --gap: 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap) 12px; margin: 14px 0 0; padding: 0; list-style: none; }
-#overview-way li { --who: var(--edge); --way: solid; --wide: 2px; --ink: var(--edge); position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; border: 2px solid var(--who); border-radius: 16px; line-height: 1.35; }
+#overview-way li { --way: solid; --wide: 2px; --ink: var(--edge); position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; border: 2px solid var(--edge); border-radius: 16px; line-height: 1.35; }
 #overview-way li:not(.who-claude, .who-gemini) { grid-column: 1 / -1; justify-self: center; width: min(100%, 300px); }
-#overview .who-gpt, #overview .who-check { --who: var(--ok); } #overview .who-claude { --who: var(--ask); } /* the colours of the AIs, not of states */ #overview .who-gemini { --who: var(--go); }
-#overview-way li.here { background: var(--bg); box-shadow: 0 0 0 2px var(--who); }
+#overview-way li.here { background: var(--bg); box-shadow: 0 0 0 2px var(--edge); }
 #overview-way li > button { flex-direction: row; flex-wrap: wrap; gap: 0 6px; align-items: baseline; align-content: center; width: 100%; min-width: 0; padding: 8px 6px; border: 0; border-radius: 14px; font-weight: 400; line-height: 1.35; }
-#overview-way li b { color: var(--who); font-size: 1.0625rem; font-weight: 700; }
-#overview .who-user b, #overview .who-done b { color: var(--text); }
+#overview-way li b { font-size: 1.0625rem; font-weight: 700; }
 #overview-way li strong { font-size: var(--sub); font-weight: 600; }
 #overview-way li > button > span { flex: 0 0 100%; min-width: 0; color: var(--soft); font-size: var(--tiny); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; padding: 0 4px 6px; }
 .chips:empty { display: none; }
-.chip { --mark: var(--edge); --ink: var(--off); gap: 3px; min-width: 44px; padding: 0 7px; border-color: var(--mark); border-radius: 14px; background: var(--card); font-size: var(--sub); font-weight: 600; font-variant-numeric: tabular-nums; }
-.chip .tile { flex: none; width: 18px; height: 18px; border-radius: 6px; }
+.chip { gap: 3px; min-width: 44px; padding: 0 7px; border-radius: 14px; background: var(--card); font-size: var(--sub); font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The whole button is the state. Black is the only text that is 4.5:1 on all five colours. */
+.chip[class*="k-"] { border-color: var(--mark); background: var(--mark); color: #000000; }
+.chip .tile { width: 16px; height: 18px; background: none; color: inherit; }
 .chip svg { width: 14px; height: 14px; stroke-width: 2.4; }
-.chip[aria-expanded="true"] { background: var(--text); border-color: var(--text); color: var(--card); }
+.chip[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--text); } /* chosen: a ring, the state stays */
 #where { margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--bg); font-size: .9375rem; }
 #where > * + * { margin-top: var(--s1); }
 #where .top { display: flex; gap: var(--s1); align-items: flex-start; }
@@ -220,7 +223,7 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #overview [data-in="unknown"] .who-claude::before, #overview [data-in="unknown"] .who-gpt::after,
 #overview [data-out="unknown"] .who-claude::after, #overview [data-out="unknown"] .who-check::before { --way: dashed; }
 #overview [data-in="bad"] .who-claude::before, #overview [data-in="bad"] .who-gpt::after,
-#overview [data-out="bad"] .who-claude::after, #overview [data-out="bad"] .who-check::before { --wide: 4px; --ink: var(--check); }
+#overview [data-out="bad"] .who-claude::after, #overview [data-out="bad"] .who-check::before { --wide: 4px; --ink: var(--text); }
 #overview [data-in="ok"] .who-gpt::after, #overview [data-in="bad"] .who-gpt::after { --way: solid; }
 #overview-way li::before, #overview-way li::after { position: absolute; box-sizing: border-box; border: 0 var(--way) var(--ink); }
 #overview .who-gpt::before, #overview .who-done::before { content: ""; bottom: calc(100% + 2px); left: calc(50% - 1px); height: var(--gap); border-left-width: 2px; }
