@@ -47,6 +47,13 @@ async function main() {
   const site = { root: APP, change: (_, body) => body };
   const { server, url } = await serve(site);
   const browser = await chromium.launch();
+  // The published status file is real and changes by itself. No test may read it; a test that needs one adds its own route, which wins.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async options => {
+    const context = await newContext(options);
+    await context.route("https://raw.githubusercontent.com/**", route => route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" }, body: "" }));
+    return context;
+  };
   try {
     // Every tab at each size. A phone in dark mode still starts light.
     for (const [name, width, height, extra] of [["folded", 344, 882], ["unfolded", 690, 829], ["pc", 1280, 800],

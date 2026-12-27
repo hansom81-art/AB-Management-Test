@@ -499,3 +499,159 @@ test("project alerts and the sheet are switched separately", () => {
   w.run("setNews", true);
   assert.deepEqual(w.pass(30), [], "switched on again: nothing is repeated");
 });
+
+// ---- Month tabs, the words of an alert, and alerts at any hour (#256). The columns are those of the real form; every row is made up. ----
+const FORM = ["no", "신청날짜", "신청부서", "신청자", "내선번호", "신청카테고리", "신청내용", "처리여부", "비고"];
+const ask = (n, date, title, more = {}) => [String(n), date, more.dept ?? "부서 가", more.who ?? "직원 가", more.ext ?? "0000", more.kind ?? "시설", title, more.done ?? "", more.note ?? ""];
+const sheetOf = (...rows) => [["업무 협조 신청"], [], ["안내"], [], [], [], [...FORM], ...rows];
+const tab = (sheetId, title, values) => ({ sheetId, title, gridProperties: {}, values });
+const LINK = "https://docs.google.com/spreadsheets/d/1234567890abcdefghijklmn/edit";
+/** Wednesday 30 December 2026, 10:00 in Korea. */
+function monthly(policy = {}, at = "2026-12-30T01:00:00Z") {
+  const w = world(at);
+  w.tabs = [tab(7, "26년 12월"), tab(5, "26년 11월", sheetOf(ask(1, "2026-11-02", "지난달 요청"))), tab(6, "작성 방법", sheetOf(ask(1, "2026-12-01", "예시 줄")))];
+  w.values = sheetOf(ask(1, "2026-12-01", "전구 교체", { done: "완료" }), ask(2, "2026-12-28", "의자 수리"));
+  w.run("doGet", {});
+  w.run("register", w.device());
+  w.found = w.run("inspect", LINK);
+  w.count = w.run("start", w.found);
+  w.run("setPolicy", { ...w.run("view").policy, daily: false, ...policy });
+  return w;
+}
+
+test("the real form is recognised: header on row 7, and the running number is never the key", () => {
+  const w = monthly();
+  assert.equal(w.found.gid, 7, "an address without a tab opens this month");
+  assert.equal(w.found.row, 6);
+  assert.deepEqual(w.found.cols, { title: "신청내용", dept: "신청부서", person: "신청자", date: "신청날짜", detail: "비고", status: "처리여부", category: "신청카테고리", ext: "내선번호" });
+  assert.equal(w.count, 2);
+  w.run("start", { ...w.found, cols: { ...w.found.cols, key: "no" } });
+  assert.equal(JSON.parse(w.props.config).cols.key, undefined);
+  w.values.splice(7, 0, ask(1, "2026-12-30", "창문 수리"));
+  w.values.slice(8).forEach((r, i) => { r[0] = String(i + 2); });
+  assert.deepEqual(kinds(w.pass(5)), ["new"]);
+  assert.equal(w.pushes.at(-1).b, undefined, "no words unless the owner asked for them");
+});
+
+test("a new month's tab is followed: its first requests alert, copied rows and other tabs do not", () => {
+  const w = monthly();
+  // Made as a copy of December, then emptied and filled.
+  w.tabs.push(tab(8, "27년 1월", w.values.map(r => [...r])));
+  assert.deepEqual(w.pass(3), [], "the copy");
+  w.tabs.at(-1).values = sheetOf(ask(1, "2026-12-28", "의자 수리"), ask(2, "2027-01-02", "누수"), ask(3, "2027-01-02", "프린터 고장"));
+  assert.deepEqual(kinds(w.pass(1)), ["new", "new"], "a carried-over row is not new");
+  w.tabs.push(tab(9, "2027년2월", sheetOf(ask(1, "2027-02-01", "토너"))));
+  assert.deepEqual(kinds(w.pass(1)), ["new"], "spaces and four digits");
+  for (const [i, name] of ["비품 목록", "27년 1월의 사본", "27년 13월", "26년 10월", "통계 27년 3월"].entries()) w.tabs.push(tab(20 + i, name, sheetOf(ask(1, "2027-01-05", `딴 탭 ${i}`))));
+  w.pushes.length = 0;
+  w.pass(9);
+  assert.ok(w.pushes.every(p => p.k !== "tab" && p.k !== "month"));
+  assert.doesNotMatch(JSON.stringify(w.run("view").list), /딴 탭|예시 줄|지난달/);
+  assert.deepEqual(w.run("view").months.good, ["2027년2월", "27년 1월", "26년 12월"]);
+  w.values.push(ask(3, "2026-12-31", "늦게 적은 요청"));
+  assert.ok(kinds(w.pass(1)).includes("new"), "the old month is still read");
+});
+
+test("a request moved to the next month keeps its state, and the same words on another day are new", () => {
+  const w = monthly();
+  w.values.push(ask(3, "2026-12-30", "누수"));
+  const [first] = w.pass(1);
+  w.tabs.push(tab(8, "27년 1월", sheetOf(w.values.pop())));
+  assert.deepEqual(w.pass(3), []);
+  assert.equal(unread(w)[0].id, first.r);
+  w.tabs.at(-1).values.push(ask(2, "2027-01-04", "의자 수리"));
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+  const plain = world("2026-12-30T01:00:00Z"); // days without a month cannot tell a copy from a new request
+  assert.equal(plain.code_("merge")([[{ marks: ["", "a"], dated: false }], [{ marks: ["", "a"], dated: false }]]).length, 2);
+});
+
+test("a month's tab with other columns is said once and does not stop the rest; one that broke stops nothing silently", () => {
+  const w = monthly();
+  w.tabs.push(tab(8, "27년 1월", [["아직 만드는 중"]]));
+  assert.deepEqual(w.pass(8), []);
+  assert.deepEqual(kinds(w.pass(120)), ["month"]);
+  assert.deepEqual(w.run("view").months.odd, ["27년 1월"]);
+  w.tabs.at(-1).values = sheetOf(ask(1, "2027-01-02", "누수")).slice(1); // the header one row higher
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+  w.run("see", unread(w)[0].id);
+  w.tabs.at(-1).values = [["제목 줄이 지워짐"]];
+  w.pass(5);
+  assert.match(w.run("view").health.error, /양식이 바뀌었습니다/);
+  w.now += 3 * 86400000;
+  w.tabs.at(-1).values = sheetOf(ask(1, "2027-01-02", "누수"));
+  w.pushes.length = 0;
+  w.pass(5);
+  assert.deepEqual(w.pushes, [], "known requests stay known after the repair");
+});
+
+test("a month without a tab is said from the fourth on, and old months are let go without alerts", () => {
+  const w = monthly();
+  w.now = Date.parse("2027-01-04T01:00:00Z");
+  assert.deepEqual(kinds(w.pass(60)), ["month"]);
+  assert.equal(w.run("view").months.missing, true);
+  w.tabs.push(...[1, 2, 3, 4].map(m => tab(30 + m, `27년 ${m}월`, sheetOf(ask(1, `2027-0${m}-01`, `요청 ${m}`)))));
+  w.pass(1);
+  w.run("view").list.forEach(x => w.run("see", x.id));
+  w.now = Date.parse("2027-04-05T01:00:00Z");
+  w.pushes.length = 0;
+  w.pass(60);
+  assert.deepEqual(w.pushes, []);
+  assert.deepEqual(w.run("view").months.good, ["27년 4월", "27년 3월", "27년 2월", "26년 12월"]);
+});
+
+test("a sheet connected before this version keeps its settings and state", () => {
+  const w = monthly(), config = JSON.parse(w.props.config), policy = JSON.parse(w.props.policy);
+  delete config.month; delete policy.preview; delete policy.previewWords; delete policy.newAnytime; delete w.props.tabs;
+  Object.assign(w.props, { config: JSON.stringify(config), policy: JSON.stringify(policy) });
+  const devices = w.props.devices, items = w.props["items.a.0"] ?? w.props["items.b.0"];
+  assert.deepEqual(w.pass(30), []);
+  assert.deepEqual([w.props.devices, w.props["items.a.0"] ?? w.props["items.b.0"]], [devices, items]);
+  w.tabs.push(tab(8, "27년 1월", sheetOf(ask(1, "2026-12-30", "누수"))));
+  assert.deepEqual(kinds(w.pass(5)), ["tab"], "as before, until the owner connects again");
+  w.run("start", w.found);
+  assert.deepEqual(w.pass(5), [], "what is there when it starts is not news");
+  w.tabs.at(-1).values.push(ask(2, "2026-12-30", "정전"));
+  assert.deepEqual(kinds(w.pass(1)), ["new"]);
+});
+
+test("the words in an alert come from the list only", () => {
+  const w = monthly({ preview: true, previewWords: ["제세동기"] });
+  const said = (title, more) => w.code_("gist")(w.code_("FIELDS").map(f => ({ title, category: "시설", person: "홍길동", detail: "", ...more })[f.id] ?? ""), w.run("view").policy);
+  for (const [title, words, more] of [["3층 전구교체 부탁드립니다", "시설 · 3층 전구 교체"], ["홍길동 자리 프린터 토너 교체", "시설 · 프린터 토너 교체"], ["제세동기 점검", "시설 · 제세동기 점검"],
+    ["김철수 환자 침대 수리", "시설"], ["302호 박영희님 침대 수리", "시설 · 침대 수리"], ["전화기 010-1234-5678 고장", "시설"], ["모니터 a@example.com", "시설"], ["침대 수리", "시설", { detail: "환자 이름" }],
+    ["확인 요청", "시설"], ["알 수 없는 말", "", { category: "이순신" }], ["전구 교체", "전구 교체", { category: "환자 이송" }], ["비밀번호 변경", "", { category: "" }]]) assert.equal(said(title, more), words, title);
+});
+
+test("a new request shows its words when the owner turned them on, and never the raw text", () => {
+  const w = monthly({ preview: true });
+  w.values.push(ask(3, "2026-12-30", "홍길동 방 3층 화장실 누수 급해요", { who: "홍길동" }));
+  const [p] = w.pass(1);
+  assert.deepEqual([p.k, p.b], ["new", "시설 · 3층 누수"]);
+  assert.doesNotMatch(JSON.stringify(w.pushes) + JSON.stringify(w.props), /홍길동|급해요/);
+  w.values[w.values.length - 1][6] = "홍길동 방 3층 화장실 누수 급해요 (수정)";
+  w.pass(1);
+  for (let i = 0; i < 5; i++) w.values.push(ask(4 + i, "2026-12-30", `창문 수리 ${i}`));
+  assert.equal(w.pass(1).at(-1).b, undefined, "several at once: only the count");
+  w.code = "down";
+  w.values.push(ask(20, "2026-12-30", "유리 파손"));
+  w.pass(1);
+  assert.doesNotMatch(JSON.stringify(w.mails), /유리|파손/);
+});
+
+test("new requests at any hour is a choice of its own, and reminders still wait for the morning", () => {
+  for (const [newAnytime, first] of [[false, 0], [true, 1]]) {
+    const w = monthly({ newAnytime }, "2026-12-30T12:00:00Z"); // 21:00
+    w.values.push(ask(3, "2026-12-30", "누수"));
+    assert.equal(w.pass(120).length, first);
+    w.now = Date.parse("2026-12-30T23:29:00Z");
+    assert.deepEqual(kinds(w.pass(2)), [newAnytime ? "again" : "new"]);
+  }
+});
+
+test("all months are read with one call", () => {
+  const w = monthly();
+  w.tabs.push(tab(8, "27년 1월", sheetOf()), tab(9, "27년 2월", sheetOf()));
+  w.batches = 0;
+  w.pass(1);
+  assert.equal(w.batches, 1);
+});

@@ -59,6 +59,8 @@ function warnings() {
     !data.devices.length && !data.trouble && el("p", { class: "notice" }, "알림을 받을 휴대폰이 없습니다. 설정에서 등록해 주세요."),
     data.trouble && el("p", { class: "notice" }, `${data.trouble.text} (${when(data.trouble.at)})`),
     data.extra > 0 && el("p", { class: "notice" }, `시트에 새 탭이 ${data.extra}개 생겼습니다. 새 탭의 요청은 확인하지 않습니다. 탭을 바꾸려면 설정에서 시트를 다시 연결하세요.`),
+    data.months && data.months.odd.length > 0 && el("p", { class: "notice" }, `열 이름이 달라 확인하지 못하는 월별 탭: ${data.months.odd.join(", ")}`),
+    data.months && data.months.missing && el("p", { class: "notice" }, "이번 달 탭이 아직 없습니다. 이름을 ‘26년 12월’처럼 지으면 자동으로 확인합니다."),
   ];
 }
 function list() {
@@ -101,6 +103,7 @@ function connect(found) {
   return el("div", { class: "panel" }, el("h2", {}, "열 확인"), soft(`제목 줄 아래에 ${found.count}줄이 있습니다. 지금 있는 요청은 알리지 않고, 이후에 생기는 요청만 알립니다.`),
     el("div", { class: "pair" }, el("label", {}, "탭", tab), el("label", {}, "제목 줄 번호", row)), picks.map(([f, s]) => el("label", {}, f.name, s)),
     soft("줄을 넣을 때마다 바뀌는 순번은 요청 번호로 고르지 마세요."),
+    soft(found.month ? "월별 탭입니다. ‘27년 1월’처럼 이름 지은 다음 달 탭이 생기면 자동으로 확인합니다. 다른 탭은 읽지 않습니다." : "이 탭만 확인합니다. 이름이 ‘26년 12월’ 같은 탭을 고르면 다음 달 탭도 자동으로 확인합니다."),
     el("div", { class: "row" }, button("이 시트로 시작", async () => {
       const cols = Object.fromEntries(picks.map(([f, s]) => [f.id, s.value]).filter(([, v]) => v));
       if (!cols.title) throw new Error("요청 내용이 있는 열을 골라 주세요");
@@ -137,6 +140,8 @@ function settings(found) {
   const check = (id, name, on) => el("label", { class: "check" }, field[id] = el("input", { type: "checkbox", checked: on }), name);
   const days = ["일", "월", "화", "수", "목", "금", "토"].map((d, i) => check(`day${i}`, d, p.days.includes(i)));
   const minutes = id => { const [h, m] = field[id].value.split(":").map(Number); return h * 60 + m; }, number = id => Number(field[id].value), words = id => field[id].value.split(",");
+  const keep = () => call("setPolicy", { start: minutes("start"), end: minutes("end"), every: number("every"), max: number("max"), urgentEvery: number("urgentEvery"), urgentMax: number("urgentMax"),
+        newAnytime: field.newAnytime.checked, preview: field.preview.checked, previewWords: words("previewWords"), urgentAnytime: field.urgentAnytime.checked, daily: field.daily.checked, days: [0, 1, 2, 3, 4, 5, 6].filter(i => field[`day${i}`].checked), off: words("off"), urgentWords: words("urgentWords"), doneWords: words("doneWords") }).then(reload);
   show(data.set && el("div", { class: "row" }, button("목록", refresh)), warnings(), !found && health(),
     el("div", { class: "panel" }, el("h2", {}, "휴대폰"),
       data.devices.map(d => el("div", { class: "row" }, el("span", {}, `등록됨 · ${when(d.at)}${d.sent ? ` · ${d.sent}` : ""}`), button("지우기", async () => { await call("forget", d.id); await reload(); settings(); }, "지웠습니다", "danger"))),
@@ -151,16 +156,20 @@ function settings(found) {
         el("li", {}, "온 알림을 길게 누르고 설정을 여세요."), el("li", {}, "‘팝업으로 표시’를 켜고 소리와 진동을 고르세요. 브라우저가 만드는 알림은 처음에 팝업이 꺼져 있을 수 있습니다."),
         el("li", {}, "휴대폰 설정 → 배터리 → 백그라운드 사용 제한 → 절전 예외 앱에 알림을 켠 브라우저(Chrome 또는 삼성 인터넷)와 AB WORKSPACE를 넣으세요."), el("li", {}, "방해 금지 모드에서는 소리가 나지 않습니다.")))),
     !found && projects(),
-    found || !data.set ? connect(found) : el("div", { class: "panel" }, el("h2", {}, "시트"), data.health.ok && soft(`마지막으로 확인한 시각: ${when(data.health.ok)}`),
+    found || !data.set ? connect(found) : el("div", { class: "panel" }, el("h2", {}, "시트"), data.months && el("p", {}, `확인하는 탭: ${data.months.good.join(", ")}`), data.health.ok && soft(`마지막으로 확인한 시각: ${when(data.health.ok)}`),
       el("div", { class: "row" }, button("시트 다시 연결", () => { data.set = false; settings(); }), data.on && button("확인 멈추기", async () => { await call("stop"); await reload(); settings(); }, "멈췄습니다", "danger"))),
+    el("div", { class: "panel", id: "preview" }, el("h2", {}, "알림 내용"),
+      check("preview", "알림에 신청 내용의 요지 보이기", p.preview),
+      el("p", { class: "notice" }, "켜면 잠금 화면에서 다른 사람도 요지를 볼 수 있습니다. 휴대폰 설정 → 알림 → 잠금화면 알림에서 내용을 숨길 수 있습니다."),
+      soft("‘시설 · 3층 전구 교체’처럼 미리 정한 시설·비품·전산 낱말만 보입니다. 이름과 번호는 넣지 않고, 환자나 인사 관련 낱말이 있으면 분류만 보이거나 ‘새 업무 요청’으로 알립니다. 전체 내용은 이 화면에서만 봅니다."),
+      input("previewWords", "더 보여도 되는 낱말 (쉼표로 구분, 이름은 넣지 마세요)", "text", p.previewWords.join(", ")), button("알림 내용 저장", keep, "저장했습니다. 다음 알림부터 적용됩니다.")),
     el("div", { class: "panel" }, el("h2", {}, "알림 시간"),
       el("div", { class: "pair" }, input("start", "근무 시작", "time", clock(p.start)), input("end", "근무 끝", "time", clock(p.end))), el("div", { class: "row" }, days),
       input("off", "쉬는 날 (쉼표로 구분, 예: 2027-01-01)", "text", p.off.join(", ")),
       el("div", { class: "pair" }, input("every", "미확인 재알림 간격(분)", "number", p.every), input("max", "알림 최대 횟수", "number", p.max), input("urgentEvery", "긴급 재알림 간격(분)", "number", p.urgentEvery), input("urgentMax", "긴급 최대 횟수", "number", p.urgentMax)),
-      check("urgentAnytime", "긴급 요청은 근무시간 밖에도 알림", p.urgentAnytime), check("daily", "근무 시작 때 정상 작동 알림", p.daily),
+      check("newAnytime", "모든 새 요청을 근무시간 밖에도 바로 알림 (재알림은 근무시간에만)", p.newAnytime), check("urgentAnytime", "긴급 요청은 근무시간 밖에도 알림", p.urgentAnytime), check("daily", "근무 시작 때 정상 작동 알림", p.daily),
       input("urgentWords", "긴급으로 보는 값", "text", p.urgentWords.join(", ")), input("doneWords", "완료로 보는 값", "text", p.doneWords.join(", ")),
-      button("저장", () => call("setPolicy", { start: minutes("start"), end: minutes("end"), every: number("every"), max: number("max"), urgentEvery: number("urgentEvery"), urgentMax: number("urgentMax"),
-        urgentAnytime: field.urgentAnytime.checked, daily: field.daily.checked, days: [0, 1, 2, 3, 4, 5, 6].filter(i => field[`day${i}`].checked), off: words("off"), urgentWords: words("urgentWords"), doneWords: words("doneWords") }).then(reload), "저장했습니다. 다음 알림부터 적용됩니다.")), !found && running());
+      button("저장", keep, "저장했습니다. 다음 알림부터 적용됩니다.")), !found && running());
 }
 /** Alerts about finished projects. They need no sheet. */
 function projects() {

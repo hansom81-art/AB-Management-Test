@@ -1,5 +1,5 @@
 import * as parts from "./code.js";
-// Turns on alerts on this phone and hands the registration to the user's own script. Keeps nothing.
+// Turns on alerts on this phone and hands the registration to the user's own script. Keeps only the address of that script (door.js).
 const $ = id => document.getElementById(id);
 const say = (text, ready = false) => { $("text").textContent = text; $("on").hidden = !ready; };
 const given = new URLSearchParams(location.hash.slice(1)), app = given.get("app") ?? "", key = given.get("key") ?? "", gone = given.get("gone");
@@ -68,11 +68,17 @@ async function turnOn() {
 if (location.hash === "#update") showUpdate("이미 설치한 코드를 새 코드로 바꾸는 순서입니다.");
 else if (!APP.test(app) || !/^[\w-]{87}$/.test(key)) {
   say("이미 설치했으면 업무 요청 화면의 설정에서 ‘이 휴대폰에서 알림 받기’를 눌러 주세요. 처음이면 아래 순서로 설치하세요.");
-  $("setup").hidden = $("update").hidden = false;
+  const kept = await self.requestDoor.get().catch(() => null);
+  if (APP.test(kept)) {
+    say("업무 요청 화면은 Google 로그인 뒤에 열립니다.");
+    $("open").href = kept;
+    $("open").hidden = false;
+  } else $("setup").hidden = $("update").hidden = false;
 } else if (obstacle()) say(obstacle(), obstacle() === DENIED);
 else if (await outdated().catch(() => false)) showUpdate(OUTDATED);
 else say("이 휴대폰에서 새 업무 요청의 알림을 받습니다.", true);
 $("on").addEventListener("click", turnOn);
+if (APP.test(app)) self.requestDoor.set(app).catch(() => {});
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(parts[button.dataset.copy]); say("복사했습니다."); } catch { say("복사하지 못했습니다. PC의 Chrome에서 다시 눌러 주세요."); }
