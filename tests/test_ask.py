@@ -8,6 +8,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-ru
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import agent_run as ar  # noqa: E402
 import ask  # noqa: E402
+import supervise  # noqa: E402
 from test_agent_run import TASK, FakeGitHub, ago  # noqa: E402
 
 FACT = "이 키의 프로젝트가 무료 등급입니까?"  # the question of #87
@@ -17,6 +18,9 @@ class AskTest(unittest.TestCase):
     def setUp(self):
         self.gh = FakeGitHub()
         self.led, self.box = ar.Ledger(self.gh, 7), ask.Mailbox(self.gh, 7)
+        gate = mock.patch("supervise.gate", side_effect=lambda ledger, run, state, criteria=None: criteria)
+        gate.start()  # test_supervise.py covers it
+        self.addCleanup(gate.stop)
 
     def claim(self, run="s1"):
         return ar.claim(self.led, run, "github:issues.opened")
@@ -77,14 +81,18 @@ class AskTest(unittest.TestCase):
         self.claim()
         q = self.put()
         order = "[GPT → Claude] 추가 요구"
-        self.reply(order)["created_at"] = ago(60)  # the live session could read this one
+        early = self.reply(order)
+        early["created_at"] = ago(60)
+        with self.assertRaisesRegex(ar.RunError, "처리하지 않은"):  # #201: it would never be delivered again
+            self.block(q)
+        self.reply(f"확인: C-{early['id']}", app="claude")
         self.block(q)
         self.reply(order, app="claude")["created_at"] = ago(-5)
         self.reply(f"메모 {order}")["created_at"] = ago(-5)
         self.assertEqual(ask.settle(self.gh), [])
         for _ in range(2):
             self.reply(order)["created_at"] = ago(-5)
-        self.assertEqual(ask.settle(self.gh), ["#7: C-6, C-7 전달을 위해 작업 재개 요청"])
+        self.assertEqual(ask.settle(self.gh), ["#7: C-7, C-8 전달을 위해 작업 재개 요청"])
         self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked", "queued"]))
         self.assertEqual(self.box.get(q["id"])["state"], "open")  # an order is not an answer
 
@@ -127,13 +135,14 @@ class AskTest(unittest.TestCase):
         self.claim()
         self.done()
         self.late("[GPT → Claude] 추가 요구", app="claude")
-        self.late("## GPT 독립 검증\n확인함")  # neither an order nor an answer
+        note = self.late("## GPT 독립 검증\n확인함")  # neither an order nor an answer
         self.assertEqual(ask.settle(self.gh), [])
         with self.assertRaisesRegex(ar.RunError, "이미 완료"):
             self.claim("s2")
         order = self.late("[GPT → Claude] 추가 요구")
         self.assertEqual(ask.settle(self.gh), [f"#7: C-{order['id']} 전달을 위해 작업 재개 요청"])
         self.assertEqual(ask.settle(self.gh), [])
+        note["created_at"] = ago(60)
         got = self.claim("s2")
         self.assertEqual((got["attempt"], got["late"]), (2, [f"C-{order['id']}"]))
         with self.assertRaisesRegex(ar.RunError, "다른 세션"):
@@ -186,6 +195,7 @@ class AskTest(unittest.TestCase):
         ask.settle(self.gh)
         self.claim("s2")
         q = self.put()
+        self.reply(f"확인: C-{order['id']}", app="claude")
         self.block(q, "s2")
         self.reply(f"답변: {q['id']}\n예")
         self.assertEqual(ask.settle(self.gh), [f"{q['id']}: 작업 재개 요청"])
@@ -275,6 +285,7 @@ class AskTest(unittest.TestCase):
         self.reply(f"불가: {q['id']}\n근거가 없습니다.")
         ar.finish(self.led, "s1", "blocked", reason="x", **bad[-1])
         self.assertEqual(self.led.attempts()[0]["needs"], "비용")
+        supervise.accept_skill(self.led, "s1", supervise.skill_facts(supervise.SKILL.read_text(encoding="utf-8"))[0])
         ar.run_command(self.led, "s1", "재개", ["true"], 5, 0, "/dev/null")
         ar.finish(self.led, "s1", "failed", reason="y")
         self.assertIsNone(self.led.attempts()[0]["needs"])
@@ -284,10 +295,20 @@ class AskTest(unittest.TestCase):
         q = self.put()
         self.block(q)
         self.shift(q, "due_at", 5)
-        self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked"]))  # shown as unsolved
+        self.assertEqual((len(ask.settle(self.gh)), self.states()), (1, ["blocked", "queued"]))  # #201: silence restarts once
+        self.assertEqual(ask.settle(self.gh), [])
         self.assertEqual(self.box.get(q["id"])["state"], "expired")
+
+    def test_no_answer_does_not_restart_work_that_waits_for_something_else(self):
+        self.claim()
+        q = self.put()
+        ar.finish(self.led, "s1", "blocked", reason="x", needs="로그인", action="로그인한다", **TASK)
+        self.shift(q, "due_at", 5)
+        self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked"]))
+        self.assertEqual(ask.open_elsewhere(self.gh, 8), [q["id"]])  # GPT is still shown the question
         self.reply(f"답변: {q['id']}\n늦었습니다")
         self.assertEqual(len(ask.settle(self.gh)), 1)
+        self.assertEqual(ask.open_elsewhere(self.gh, 8), [])
 
     def test_no_answer_with_a_fallback_restarts(self):
         self.claim()

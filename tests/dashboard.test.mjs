@@ -122,6 +122,21 @@ const verdict = (number, outcome = "hold", min = 0, login = REPO.split("/")[0]) 
 const both = (...changes) => d => changes.forEach(f => f(d));
 const status = (number, ...changes) => { const { tab, label } = card(number, both(...changes)).status; return `${tab}: ${label}`; };
 
+test("a finished session with open criteria is not finished work", () => { // #201: #197 ended with Q-197-1 open
+  const left = (number, criteria) => d => { const c = d.comments.find(x => x.body.includes(`"AB-${number}"`));
+    c.body = c.body.replace('"task_id"', `"criteria":${JSON.stringify(criteria)},"task_id"`); };
+  const open = [{ criterion: "a", result: "pass" }, { criterion: "b", result: "left", next: "GPT가 Q-912-1에 답변" }];
+  for (const number of [912, 914]) {
+    assert.equal(status(number, left(number, open)), "verify: 세션 완료 · 남은 기준 1개");
+    assert.match(status(number, left(number, open.slice(0, 1))), /^done: /);
+    const c = card(number, left(number, open));
+    assert.equal(c.next.text, "남은 일: GPT가 Q-912-1에 답변");
+    assert.equal(c.ask, null);
+  }
+  assert.match(status(908, left(908, open)), /^decide: .*병합 결정/);
+  assert.match(status(914, left(914, "x")), /^done: /);
+});
+
 test("verified, held back and failed are three different endings", () => {
   assert.equal(status(914, verdict(914)), "done: 검증 완료 · 도입 보류");
   assert.equal(status(906, bare(906), verdict(906, "verified")), "done: 검증 완료");
