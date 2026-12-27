@@ -7,5 +7,7 @@
     {"id": "logos", "name": "LOGOS 시연", "about": "가상 기록으로 보는 개인 기록 화면", "kind": "pwa", "os": ["Android", "Windows", "macOS"], "path": "logos/", "state": "trial", "left": ["실제 기록의 저장. 지금은 시연 화면"]},
     {"id": "video-archive", "name": "영상 지식 보관함 시연", "about": "합성 예시로 보는 영상 보관 화면", "kind": "pwa", "os": ["Android", "Windows", "macOS"], "path": "archive/", "state": "trial", "left": ["실제 저장. 지금은 시연 화면"]}
   ],
-  "events": []
+  "events": [
+    {"id": "life-solver-20261227-a0f984d4-trial", "project": "life-solver", "version": "20261227-a0f984d4", "stage": "trial", "update": false, "line": "생활 문제의 등록부터 해결 기록까지 쓸 수 있는 시험판입니다", "left": ["AI와의 연결은 글을 직접 옮기는 방식", "저장은 그 기기에만 됨", "실제 휴대폰의 설치와 음성 입력은 확인 전"], "checked": "2026-12-27T01:19:48Z", "at": "2026-12-27T01:19:48Z", "until": "2027-01-03T01:19:48Z", "proof": {"pr": "https://github.com/hansom81-art/AB-Management-Test/pull/202", "run": "https://github.com/hansom81-art/AB-Management-Test/actions/runs/52031953260/job/160880301149"}}
+  ]
 }
