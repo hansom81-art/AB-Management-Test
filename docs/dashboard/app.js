@@ -1,5 +1,5 @@
 import { ago, brief, build, kindOf } from "./model.js";
-import { Feed, SPENT, UNREACHED } from "./feed.js";
+import { Feed, SHARED, SPENT, UNREACHED } from "./feed.js";
 import { ofDevice, readOnce, Share } from "./share.js";
 import { demo } from "./demo.js";
 import { deliveries, entries, message } from "./help.js";
@@ -38,13 +38,14 @@ const WHY = {
 const OLD = 5 * 60e3;
 const FRESH = 15e3; // read this recently counts as checked just before an action
 const TWICE = 5e3; // a second press or a second window this soon gets the same answer
+const PRESS = 60e3; // the same while the shared state file works: it was looked at just now
 const PAGE = 10; // cards shown before "더 보기"
 const VERSION = document.querySelector('meta[name="version"]').content;
 
 const $ = id => document.getElementById(id);
 const isDemo = new URLSearchParams(location.search).has("demo");
 const feed = new Feed({ fetch: isDemo ? demoFetch : (...args) => fetch(...args),
-  online: () => navigator.onLine });
+  online: () => navigator.onLine, shared: isDemo ? null : SHARED });
 const share = isDemo ? new Share() : ofDevice();
 const saved = history.state || {}; // survives the reload after an update
 let tab = saved.tab in EMPTY ? saved.tab : null, shown = PAGE, timer = null, busy = null, nextAt = null;
@@ -92,9 +93,12 @@ const cards = () => build(feed.issues, feed.comments.values(), Date.now(),
   { checks: feed.checks, stale: Boolean(problemText(Date.now())) });
 
 /** Reads the original state again right before the user acts on a request. False: nothing left to act on. */
-async function verified(c) {
+async function verified(c, opened = false) {
   if (!c.ask) return true;
   if (busy) await busy;
+  // Only looking at a card asks the API no more often than an open app does.
+  if (opened && feed.works()) await load({ auto: true });
+  else
   // While a limit is in force nothing may be asked; the card is then already shown as unverified.
   if (!(feed.error?.until > Date.now()) && (feed.error || Date.now() - feed.readAt > FRESH)) {
     await load({ check: c.pull?.number, gap: FRESH });
@@ -102,7 +106,7 @@ async function verified(c) {
   const now = cards().cards.find(x => x.number === c.number);
   if (now?.ask?.key === c.ask.key) return true;
   render();
-  say(feed.error ? "최신 상태를 확인하지 못했습니다. 아직 조치하지 마세요. 연결되면 다시 확인합니다."
+  say(problemText(Date.now()) ? "최신 상태를 확인하지 못했습니다. 아직 조치하지 마세요. 연결되면 다시 확인합니다."
     : `#${c.number}의 상태가 바뀌었습니다. 이전 요청은 더 유효하지 않습니다.`);
   return false;
 }
@@ -120,7 +124,7 @@ async function copy(c) {
   }
 }
 
-let quiet = null;
+let quiet = null, acted = false; // acted: a page was opened where the user can settle a request
 function say(words) {
   $("said").textContent = words;
   clearTimeout(quiet);
@@ -130,11 +134,11 @@ function say(words) {
 /** Opens a link only after the original state was read again. The browser allows a new page only right after the press. */
 function guarded(a, c, after = () => {}) {
   a.addEventListener("click", async event => {
-    if (!c.ask || (!feed.error && Date.now() - feed.readAt <= FRESH)) return after(); // just checked: a normal link
+    if (!c.ask || (!feed.error && Date.now() - feed.readAt <= FRESH)) { acted = true; return after(); } // just checked: a normal link
     event.preventDefault();
     if (!await verified(c)) return;
     const page = window.open(a.href, "_blank");
-    if (page) { page.opener = null; after(); } else say("최신 상태 확인 완료. 한 번 더 누르면 열립니다.");
+    if (page) { page.opener = null; acted = true; after(); } else say("최신 상태 확인 완료. 한 번 더 누르면 열립니다.");
   });
   return a;
 }
@@ -297,7 +301,7 @@ function card(c, now) {
     if (box.open) opened.add(c.number); else opened.delete(c.number);
     keep();
     render();
-    if (box.open && c.ask) verified(c);
+    if (box.open && c.ask) verified(c, true);
   });
   return el("article", { className: `card k-${kindOf(c.status)}` }, box);
 }
@@ -312,7 +316,8 @@ function problemText(now) {
     return [`${name} · ${code()}`, ` ${why} ${old} 자동으로 다시 조회합니다.`];
   }
   if (!feed.readAt || now - feed.readAt <= OLD) return null;
-  return ["오래된 정보", ` ${busy ? "새로 조회하고 있습니다." : nextAt - now > OLD
+  return ["오래된 정보", ` ${busy ? "새로 조회하고 있습니다." : feed.pausedUntil > now
+    ? `GitHub 직접 조회가 ${clock(feed.pausedUntil)}까지 막혀 자동 갱신 파일만 읽고 있습니다.` : nextAt - now > OLD
     ? "남은 조회 횟수가 적어 간격을 늘렸습니다." : ""} ${old}`];
 }
 
@@ -320,16 +325,19 @@ function facts() {
   const left = feed.remaining === null ? "확인 안 됨"
     : `${feed.remaining}회${feed.limit ? ` / ${feed.limit}회` : ""}${
       feed.resetAt ? ` (${clock(feed.resetAt)} 초기화)` : ""}`;
-  $("facts").replaceChildren(
+  $("facts").replaceChildren(...[
     row("GitHub 응답", isDemo ? "합성 데이터" : feed.error ? `${(WHY[feed.error.kind] || WHY.http)[0]} · ${code()}`
       : feed.status ? `정상 · ${code()}` : "조회 전"),
+    row("자동 갱신 파일", isDemo ? "합성 데이터" : !feed.sharedAt ? "아직 없음 · 직접 조회로 대신함"
+      : `${clock(feed.sharedAt)} 생성 · ${!feed.sharedOk ? "지금 읽지 못해 직접 조회함" : feed.works() ? "정상" : "늦어져 직접 조회함"}`),
+    feed.pausedUntil > Date.now() ? row("직접 조회", `${clock(feed.pausedUntil)}까지 쉼`) : null,
     row("남은 조회", left),
     row("다른 곳에서 사용", feed.remaining === null ? "확인 안 됨"
       : `약 ${feed.others}회 (같은 인터넷 주소의 다른 기기나 사람)`),
     row("마지막 성공", feed.readAt ? clock(feed.readAt) : "없음"),
     row("화면 버전", VERSION),
     row("새 버전 확인", `${update.text}${update.at ? ` · ${clock(update.at)}` : ""}`),
-    row("저장된 정보", "화면 파일과, 조회를 줄이기 위한 마지막 공개 기록(이 기기에만, 24시간까지)"));
+    row("저장된 정보", "화면 파일과, 조회를 줄이기 위한 마지막 공개 기록(이 기기에만, 24시간까지)")].filter(Boolean));
 }
 
 function show(id, message) { $(id).hidden = !message; $(id).textContent = message || ""; }
@@ -443,21 +451,22 @@ function reach(number) {
   go(c.status.tab);
   if (all.filter(x => x.status.tab === tab).indexOf(c) >= PAGE) { shown = Infinity; render(); }
   $(`more-${number}`)?.focus();
-  verified(c); // the same check as opening the card by hand
+  verified(c, true); // the same check as opening the card by hand
 }
+
+const active = () => cards().cards.some(c => ["go", "wait"].includes(c.status.tone));
 
 function plan() {
   clearTimeout(timer);
-  const active = cards().cards.some(c => ["go", "wait"].includes(c.status.tone));
-  nextAt = document.hidden ? null : Date.now() + feed.wait(active);
-  if (nextAt) timer = setTimeout(() => load({ gap: FRESH, runs: map.open }), nextAt - Date.now());
+  nextAt = document.hidden ? null : Date.now() + feed.next(active());
+  if (nextAt) timer = setTimeout(() => load({ auto: true, runs: map.open }), nextAt - Date.now());
 }
 
 /** One read at a time. Whoever asks meanwhile waits for the same one. */
 function load(options) {
   if (busy) return busy;
   clearTimeout(timer);
-  busy = readOnce(feed, share, options).then(asked => {
+  busy = readOnce(feed, share, { ...options, active, seen: () => render() }).then(asked => {
     busy = null;
     if (options?.manual && !asked && !feed.error) say("방금 조회한 정보입니다.");
     plan();
@@ -479,7 +488,7 @@ for (const name of ["alerts", "settings"]) {
   $(`open-${name}`).addEventListener("click", () => box.showModal());
   box.addEventListener("click", event => { if (event.target === box) box.close(); }); // outside the panel
 }
-$("refresh").addEventListener("click", () => { checkUpdate(); load({ gap: TWICE, manual: true }); });
+$("refresh").addEventListener("click", () => { checkUpdate(); load({ gap: feed.works() ? PRESS : TWICE, manual: true }); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(timer); nextAt = null; return; }
   checkUpdate();
@@ -487,13 +496,13 @@ document.addEventListener("visibilitychange", () => {
   // Returning to the app must not get around the pause that a limit asked for.
   // Someone who comes back from GitHub may just have done what a card still asks for.
   feed.adopt(share.load()); // another window may have read meanwhile
-  const now = feed.error ? UNREACHED.includes(feed.error.kind) : feed.readAt
-    && Date.now() - feed.readAt > (sent.size || cards().cards.some(c => c.status.tab === "decide") ? 3e3 : 60e3);
-  if (now) load({ gap: 3e3 }); else { plan(); render(); resume(); }
+  if (acted && !feed.error) load({ gap: 3e3 });
+  else load({ auto: true, runs: map.open }).then(resume);
+  acted = false;
 });
 /** Another network has its own limit. Asking for it costs nothing. */
 async function resume() {
-  if (!SPENT.includes(feed.error?.kind) || busy || !await feed.recheck() || busy) return;
+  if (!(SPENT.includes(feed.error?.kind) || feed.pausedUntil > Date.now()) || busy || !await feed.recheck() || busy) return;
   feed.at = Date.now(); // newer than the limit that other windows wrote down
   load();
 }
@@ -558,4 +567,4 @@ async function published() {
 $("demo").hidden = !isDemo;
 if (feed.adopt(share.load())) plan(); // shown at once, with its real time, while the new read runs
 map.restore();
-published().then(() => load({ gap: FRESH, runs: map.open })).then(resume);
+published().then(() => load({ auto: true, runs: map.open })).then(resume);

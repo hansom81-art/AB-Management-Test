@@ -1,4 +1,4 @@
-// Reads the public GitHub REST API without a token and decides when to ask again.
+// Reads the shared state file first, and the public GitHub REST API (without a token) only where that is not enough.
 import { mask } from "./help.js";
 import { readRuns } from "./map.js";
 import { decisions, PASSING, readCheck, readIssue, REPO, readComment } from "./model.js";
@@ -23,6 +23,13 @@ const KEEP = 24 * 3600e3;    // older saved records are read again from the star
 const SCHEMA = 1;            // of pack(); another number is not read
 const OVERLAP = 2 * 60e3;    // a merge may appear in the list later than a newer change
 const RUNS_EVERY = 30 * 60e3; // for the map only, and only while it is open: one request
+/** Made by GitHub Actions after every change (docs/dashboard.md, #205). Not the API: it does not use up the hourly limit. */
+export const SHARED = `https://raw.githubusercontent.com/${REPO}/nexus-status/nexus.json`;
+const POLL = 60e3;           // between two looks at that file while the screen is visible
+const GAP = 15e3;            // sooner than this, no window looks at it again
+const LIVE = 3 * 60e3;       // while it works, only a state older than this is asked from the API
+const RECENT = 5 * 60e3;     // a state this recent is no problem, even if the API refuses right now
+const LATE = 10 * 60e3;      // a change that is missing in the file for this long: the file is not kept up to date
 const RECHECK = 5 * 60e3;    // a conflict or a failed check can end without a change to the PR
 
 export class FeedError extends Error {
@@ -30,11 +37,12 @@ export class FeedError extends Error {
 }
 
 export class Feed {
-  constructor({ fetch, now = Date.now, online = () => true }) {
-    Object.assign(this, { fetch, now, online, issues: [], comments: new Map(), checks: new Map(), runs: {}, runsAt: 0, since: null,
+  constructor({ fetch, now = Date.now, online = () => true, shared = null, pages = MAX_PAGES }) {
+    Object.assign(this, { fetch, now, online, shared, most: pages, issues: [], comments: new Map(), checks: new Map(), runs: {}, runsAt: 0, since: null,
       truncated: false, readAt: null, fullAt: 0, failures: 0, error: null,
       remaining: null, resetAt: null, limit: null, status: null,
-      at: 0, spent: 0, cost: 2, fullCost: 2, others: 0, again: false, probedAt: 0 });
+      at: 0, spent: 0, cost: 2, fullCost: 2, others: 0, again: false, probedAt: 0,
+      directAt: 0, pausedUntil: 0, lookedAt: 0, sharedAt: 0, sharedOk: false });
   }
 
   /** Requests left in the current hour, or null when unknown. */
@@ -96,7 +104,7 @@ export class Feed {
 
   async pages(path) {
     const all = [];
-    for (let n = 1; n <= MAX_PAGES; n++) {
+    for (let n = 1; n <= this.most; n++) {
       const { data, more } = await this.page(`${API}/${path}&per_page=100&page=${n}`);
       if (!Array.isArray(data)) throw new FeedError("data");
       all.push(...data);
@@ -139,7 +147,7 @@ export class Feed {
    */
   async read({ check = null, runs = false } = {}) {
     this.spent = 0;
-    this.at = this.now();
+    this.at = this.directAt = this.now();
     try {
       const due = !this.since || !this.issues.length || this.now() - this.fullAt > FULL_EVERY;
       // With something to show, a full read waits until it fits into the limit.
@@ -155,14 +163,72 @@ export class Feed {
       this.error = err instanceof FeedError ? err : new FeedError("data");
       if (["limit", "slow"].includes(this.error.kind)) {
         this.error.until ??= this.now() + Math.min(EVERY * 2 ** (this.failures - 1), MAX_WAIT);
+        this.pausedUntil = this.error.until; // stays in force when the shared file takes the error off the screen
       }
     }
     return this.error;
   }
 
+  /** Looks at the shared state file. It costs nothing of the hourly limit. True: something changed. */
+  async look() {
+    if (!this.shared || this.now() - this.lookedAt < GAP) return false;
+    this.at = this.lookedAt = this.now();
+    this.sharedOk = false;
+    try {
+      // "no-cache" asks whether the file changed; GitHub itself answers from a copy that is up to five minutes old.
+      const reply = await this.fetch(this.shared, { credentials: "omit", cache: "no-cache", signal: AbortSignal.timeout(10e3) });
+      return reply.ok && this.take(await reply.json());
+    } catch { return false; } // the API is still there
+  }
+
+  /** Takes the shared state over if it is newer than what is known. A pause that GitHub asked for stays in force. */
+  take(from) {
+    const data = from?.schema === SCHEMA ? from.data : null;
+    if (!(data?.readAt > 0) || !data.since || !data.issues?.length || !Array.isArray(data.comments) || !Array.isArray(data.checks)) return false;
+    this.sharedOk = true;
+    this.sharedAt = data.readAt;
+    const readAt = Math.min(data.readAt, this.now()); // the clock of this device may be behind
+    if (readAt <= this.readAt) return false;
+    const { runs, runsAt, ...rest } = data;
+    Object.assign(this, rest, { readAt, comments: new Map(data.comments), checks: new Map(data.checks), fullAt: this.now() });
+    if (runsAt > this.runsAt) Object.assign(this, { runs, runsAt });
+    this.settle();
+    return true;
+  }
+
+  /** A refused direct read is no problem for the user while the shared file keeps the screen up to date. */
+  settle() {
+    if (this.error && this.sharedOk && this.now() - this.readAt <= RECENT) Object.assign(this, { error: null, failures: 0 });
+  }
+
+  /** The shared file can be read and holds every change that is old enough to be in it. */
+  works() {
+    return this.sharedOk && !this.issues.some(i => Date.parse(i.updated_at) > this.sharedAt
+      && this.now() - Date.parse(i.updated_at) > LATE);
+  }
+
+  /**
+   * Whether to ask the API. `auto`: nobody asked for it, the app was only opened, shown or left open. Then the time since
+   * the last direct read decides, never the number of times. `first`: nothing was remembered on this device.
+   */
+  due({ gap = 0, auto = false, first = false, active = false } = {}) {
+    const age = this.readAt ? this.now() - this.readAt : Infinity;
+    if (this.pausedUntil > this.now()) return false;
+    if (!this.readAt || !this.online()) return true;
+    if (!auto) return Boolean(this.error) || age >= gap;
+    if (UNREACHED.includes(this.error?.kind)) return true;
+    if (this.works() && (first || age < LIVE)) return false;
+    return this.now() - this.directAt >= this.wait(active);
+  }
+
+  /** Milliseconds until the next look at the shared file, or at the API where that file is missing. */
+  next(active = false) {
+    return !this.shared ? this.wait(active) : this.sharedOk ? POLL : Math.min(this.wait(active), RECENT);
+  }
+
   /** Worth a request: the last look is old and enough is left for what the user does. */
   runsDue() {
-    return this.now() - this.runsAt > RUNS_EVERY && !(this.left() !== null && this.left() <= RESERVE);
+    return this.now() - this.runsAt > RUNS_EVERY && !(this.pausedUntil > this.now()) && !(this.left() !== null && this.left() <= RESERVE);
   }
 
   /** Verification, deployment and Gemini leave no comments. Without this list the map shows older proof, so a failure is no error. */
@@ -226,21 +292,22 @@ export class Feed {
    * without using it up. True: reading makes sense again.
    */
   async recheck() {
-    if (!SPENT.includes(this.error?.kind) || this.now() - this.probedAt < EVERY) return false;
+    if (!(SPENT.includes(this.error?.kind) || this.left() === 0) || this.now() - this.probedAt < EVERY) return false;
     this.probedAt = this.now();
     try {
       const reply = await this.ask(PROBE, { cache: "no-store" });
       const core = reply?.ok ? (await reply.json())?.resources?.core : null;
       if (!(core?.remaining > RESERVE) || !(core.reset > 0)) return false;
       Object.assign(this, { remaining: core.remaining, limit: core.limit, resetAt: core.reset * 1000, others: 0,
-        error: null });
+        error: null, pausedUntil: 0 });
       return true;
     } catch { return false; }
   }
 
   /** What another window or the next start needs: only fields that the screen uses, without issue texts. */
   pack() {
-    const same = ["fullAt", "failures", "remaining", "resetAt", "limit", "status", "at", "cost", "fullCost", "others", "probedAt"];
+    const same = ["fullAt", "failures", "remaining", "resetAt", "limit", "status", "at", "cost", "fullCost", "others", "probedAt",
+      "directAt", "pausedUntil", "lookedAt", "sharedAt", "sharedOk"];
     const out = { schema: SCHEMA, error: this.error && { kind: this.error.kind, until: this.error.until } };
     for (const name of same) out[name] = this[name];
     if (!this.readAt) return out;

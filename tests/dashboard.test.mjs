@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { brief, build, kindOf, KINDS, evidenceLink, readCheck, readComment, readIssue, REPO, sessionLink } from "../docs/dashboard/model.js";
-import { Feed, slim } from "../docs/dashboard/feed.js";
+import { Feed, SHARED, slim } from "../docs/dashboard/feed.js";
 import { readOnce, Share } from "../docs/dashboard/share.js";
 import { demo } from "../docs/dashboard/demo.js";
+import { snapshot } from "../scripts/nexus_snapshot.mjs";
 import { deliveries, entries, mask, message, requestOf } from "../docs/dashboard/help.js";
 import { chart, place, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
 import { MAP } from "../docs/dashboard/map-data.js";
@@ -706,7 +707,7 @@ test("a failed read keeps no request alive, and recovery brings a real one back"
  * Every window is a new Feed; windows of one device share `store`.
  */
 function limited({ size = 0, quota = 60 } = {}) {
-  const w = { now: NOW, used: 0, reset: NOW + 3600e3, log: [], refused: 0, touch: null, merged: null, mergeable: true };
+  const w = { now: NOW, used: 0, total: 0, reset: NOW + 3600e3, log: [], refused: 0, touch: null, merged: null, mergeable: true };
   const old = Array.from({ length: size }, (_, i) => ({ id: i + 1, user: { login: "someone" }, body: "",
     issue_url: "x/issues/1", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z" }));
   const base = demo(NOW);
@@ -720,6 +721,7 @@ function limited({ size = 0, quota = 60 } = {}) {
       "x-ratelimit-remaining": String(Math.max(0, quota - w.used)) });
     if (w.used >= quota) { w.refused += 1; return new Response('{"message":"API rate limit exceeded for 192.0.2.1."}', { status: 403, headers: headers() }); }
     w.used += 1;
+    w.total += 1;
     const url = new URL(address), pull = /\/pulls\/(\d+)$/.exec(url.pathname), since = url.searchParams.get("since");
     w.log.push(pull ? "pull" : url.pathname.endsWith("/comments") ? "comments" : "issues");
     if (pull) return new Response(JSON.stringify({ ...base.pulls.find(p => p.number === +pull[1]),
@@ -1272,4 +1274,173 @@ test("GPT has received a request only when its own app says so (#199)", () => {
   assert.equal(said("불가").live, null);
   assert.equal(said("불가").id, `${gpt}-2`);
   assert.equal(said("확인", "claude").live, null);
+});
+
+// The shared state file (#205): made after every change, read instead of the API.
+/** A GitHub with a login for the job that makes the file, and a phone without one. `every`: how often the job runs. */
+function sharing({ size = 0 } = {}) {
+  const w = limited({ size }), job = { file: null, stopped: false, looks: 0, spent: 0, down: false };
+  const own = async (...args) => { // the job has its own limit
+    const { used, reset, total } = w;
+    Object.assign(w, { used: 0, reset: w.now + 3600e3 });
+    try { return await w.fetch(...args); } finally { Object.assign(w, { used, reset, total }); w.log.length = 0; }
+  };
+  job.run = async (full = false) => {
+    if (job.stopped) return;
+    const { made, spent } = await snapshot({ fetch: own, now: () => w.now, from: job.file && JSON.parse(job.file), full });
+    job.file = JSON.stringify(made);
+    job.spent += spent;
+  };
+  const fetch = async (address, options) => {
+    if (job.down) throw new TypeError("offline");
+    if (address !== SHARED) return w.fetch(address, options);
+    job.looks += 1;
+    return job.file ? new Response(job.file) : new Response("404", { status: 404 });
+  };
+  const open = store => {
+    const feed = new Feed({ fetch, now: () => w.now, online: () => !job.down, shared: SHARED }), share = new Share({ storage: store });
+    feed.adopt(share.load());
+    return { feed, read: (options = { auto: true }) => readOnce(feed, share, options) };
+  };
+  return { w, job, open };
+}
+const screen = feed => JSON.stringify(build(feed.issues, feed.comments.values(), NOW, { checks: feed.checks }).cards);
+
+test("opening the app costs nothing of the limit while the shared file works, stored or not (#205)", async () => {
+  for (const kept of [true, false]) {
+    const { w, job, open } = sharing({ size: 480 }), store = kept ? w.store() : null, old = limited({ size: 480 }), was = kept ? old.store() : null;
+    for (let i = 0; i < 120; i++) { // twice a minute for an hour; something changes every four minutes
+      w.now += 30e3; old.now += 30e3;
+      if (i % 8 === 0) { w.touch = old.touch = w.now - 1e3; await job.run(); }
+      const page = open(store);
+      await page.read();
+      assert.equal(page.feed.error, null);
+      assert.ok(w.now - page.feed.readAt < 300e3);
+      await old.open(was).read({ gap: 15e3 });
+    }
+    console.log(`# 1시간에 120번 열기(${kept ? "저장됨" : "저장 안 됨"}): 직접 조회 이전 ${old.total}회(거부 ${old.refused}번), 지금 ${w.total}회. 갱신 작업 ${job.spent}회`);
+    assert.ok(w.total <= (kept ? 40 : 0), String(w.total)); // at most one read in three minutes
+    assert.equal(w.refused, 0);
+  }
+});
+
+test("without the shared file the time decides about a read, not the number of times the app is opened (#205)", async () => {
+  const { w, open } = sharing(), store = w.store();
+  for (let i = 0; i < 700; i++) { w.now += 5e3; await open(store).read({ auto: true, active: () => true }); }
+  assert.ok(w.total < 60 && w.refused === 0, `${w.total} ${w.refused}`);
+  assert.ok(w.now - open(store).feed.readAt < 300e3);
+});
+
+test("an open window and several windows stay fresh with few requests (#205)", async () => {
+  const { w, job, open } = sharing(), store = w.store(), windows = [open(store), open(store), open(store)];
+  await job.run();
+  for (let t = 0; t < 60; t++) { // nothing happens for an hour, so no new file either
+    w.now += 60e3;
+    for (const p of windows) await p.read();
+    for (const p of windows) { p.feed.adopt(JSON.parse(store.getItem("nexus-feed"))); assert.ok(w.now - p.feed.readAt < 300e3); }
+  }
+  assert.ok(w.total <= 24, String(w.total));
+  assert.ok(job.looks <= 60, String(job.looks));
+});
+
+test("a used-up limit is no trouble while the shared file is recent, and is told when it is not (#205)", async () => {
+  const { w, job, open } = sharing(), page = open(w.store());
+  w.used = 60;
+  await job.run();
+  await page.read();
+  assert.deepEqual([page.feed.error, page.feed.readAt], [null, w.now]);
+  w.now += 60e3;
+  await page.read({ gap: 15e3 }); // the user presses: refused once, and the screen stays right
+  assert.deepEqual([page.feed.error, w.refused, page.feed.pausedUntil], [null, 1, w.reset]);
+  w.now += 60e3;
+  await page.read({ gap: 15e3 });
+  assert.equal(w.refused, 1);
+  w.merged = w.touch = w.now; // a change still arrives
+  await job.run();
+  w.now += 60e3;
+  await page.read();
+  assert.equal(page.feed.readAt, w.now - 60e3);
+  job.stopped = true;
+  w.now += 400e3;
+  await page.read();
+  assert.ok(w.now - page.feed.readAt > 300e3 && w.refused === 1); // app.js then says "오래된 정보" with the time
+  w.now = w.reset + 1e3;
+  await page.read();
+  assert.deepEqual([page.feed.error, page.feed.readAt], [null, w.now]); // by itself
+});
+
+test("offline, a broken file and a job that stopped fall back to the API and recover (#205)", async () => {
+  const { w, job, open } = sharing(), page = open(w.store());
+  await job.run();
+  await page.read();
+  job.down = true;
+  w.now += 60e3;
+  await page.read();
+  assert.equal(page.feed.error.kind, "offline");
+  job.down = false;
+  w.now += 60e3;
+  await page.read();
+  assert.equal(page.feed.error, null);
+  const good = job.file, before = screen(page.feed);
+  for (const bad of ["<html>", "null", "{}", '{"schema":1,"data":{"readAt":9e15,"since":"x","issues":[]}}', good.replace('"schema":1', '"schema":2')]) {
+    job.file = bad;
+    w.now += 60e3;
+    await page.read();
+    assert.deepEqual([page.feed.sharedOk, page.feed.error, screen(page.feed)], [false, null, before], bad.slice(0, 20));
+  }
+  job.file = good; // readable again, but a change is missing in it: the job has stopped
+  w.now += 60e3;
+  w.touch = w.now;
+  w.now += 200e3;
+  await page.read();
+  assert.equal(page.feed.works(), true); // too early to tell
+  w.now += 601e3;
+  await page.read();
+  assert.equal(page.feed.works(), false);
+  const at = page.feed.readAt;
+  w.now += page.feed.wait();
+  await page.read();
+  assert.ok(page.feed.readAt > at, "the usual reads go on");
+  await job.run();
+  w.now += 60e3;
+  await page.read();
+  assert.equal(page.feed.works(), true);
+});
+
+test("a merge, a heartbeat and a deleted comment arrive through the file alone (#205)", async () => {
+  const comments = demo(NOW).comments, issues = demo(NOW).issues, pulls = demo(NOW).pulls;
+  let now = NOW, file = null, api = 0;
+  const own = async url => { const pull = /\/pulls\/(\d+)$/.exec(url);
+    return new Response(JSON.stringify(url.includes("/actions/runs") ? { workflow_runs: [] } : pull ? pulls.find(p => p.number === +pull[1])
+      : url.includes("/comments") ? comments : issues)); };
+  const run = async full => { file = JSON.parse(JSON.stringify((await snapshot({ fetch: own, now: () => now, from: file, full })).made)); };
+  const feed = new Feed({ now: () => now, shared: SHARED, fetch: async url => { if (url !== SHARED) api += 1; return new Response(JSON.stringify(file)); } });
+  const step = async full => { now += 60e3; await run(full); await feed.look(); };
+  const label = n => build(feed.issues, feed.comments.values(), now, { checks: feed.checks }).cards.find(c => c.number === n).status.label;
+  await step();
+  const before = label(908), stamp = () => new Date(now).toISOString();
+  Object.assign(issues.find(i => i.number === 909), { state: "closed", updated_at: stamp(), pull_request: { merged_at: stamp() } });
+  await step();
+  assert.notEqual(label(908), before);
+  const beat = comments.find(c => /"heartbeat_at"/.test(c.body)), at = "2026-12-25T06:07:08Z";
+  beat.body = beat.body.replace(/"heartbeat_at": ?"[^"]+"/, `"heartbeat_at":"${at}"`);
+  beat.updated_at = issues.find(i => beat.issue_url.endsWith(`/${i.number}`)).updated_at = stamp();
+  await step();
+  assert.equal(feed.comments.get(beat.id).beat, Date.parse(at));
+  comments.splice(comments.indexOf(beat), 1);
+  await step(true);
+  assert.equal(feed.comments.has(beat.id), false);
+  assert.equal(api, 0);
+});
+
+test("the job never publishes a failed or half read, and tells the time at which it began (#205)", async () => {
+  const w = limited(), slow = async (...args) => { w.now += 2e3; return w.fetch(...args); };
+  const { made } = await snapshot({ fetch: slow, now: () => w.now });
+  assert.equal(made.data.readAt, NOW);
+  assert.deepEqual(Object.keys(made), ["schema", "data"]);
+  assert.ok(!/remaining|resetAt|"error"/.test(JSON.stringify(made)));
+  for (const n of [1, 2]) {
+    let calls = 0;
+    await assert.rejects(snapshot({ now: () => w.now, fetch: async (...args) => ++calls === n ? new Response("", { status: 502 }) : w.fetch(...args) }));
+  }
 });
