@@ -10,7 +10,7 @@ import pathlib
 import re
 import sys
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 import approved
 import dashboard_version
@@ -42,6 +42,22 @@ def symbol(source, box):
     return image.crop(edges), mask.crop(edges), ground
 
 
+def disc(source, box):
+    """A round logo cut along its own edge, for an original with a shadow around it. The box touches the edge on
+    all four sides. What lies outside, the shadow, becomes the colour of the original's corner."""
+    image = source.convert("RGB")
+    left, top, right, bottom = box
+    if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+        raise ValueError(f"box {box} is outside the {image.width}x{image.height} image")
+    if abs((right - left) - (bottom - top)) > .02 * (right - left):
+        raise ValueError(f"box {box} is not around a circle")
+    ground, image = image.getpixel((0, 0)), image.crop(box)
+    mask = Image.new("L", [side * 4 for side in image.size])
+    ImageDraw.Draw(mask).ellipse((0, 0, mask.width - 1, mask.height - 1), fill=255)
+    mask = mask.resize(image.size, Image.LANCZOS)
+    return Image.composite(image, Image.new("RGB", image.size, ground), mask), mask.point(lambda v: 255 if v > 12 else 0), ground
+
+
 def circle_of(mask, smallest):
     """Height of the centre and radius of the circle that holds the artwork. The centre is halfway
     down, or with `smallest` where the circle is smallest: a little off centre, but bigger."""
@@ -71,14 +87,14 @@ def icon(image, mask, ground, size, share):
     return canvas, scale
 
 
-def apply(source, box, name, app=dashboard_version.APP, small=None):
+def apply(source, box, name, app=dashboard_version.APP, small=None, cut=symbol):
     if not re.fullmatch(r"[a-z0-9-]+", name):
         raise ValueError("name: lower-case letters, digits and hyphens only")
     if list((app / "icons").glob(f"{name}-*")):
         raise ValueError(f"{name} is already used. Installed apps need a new file name to notice a change")
     with Image.open(source) as opened:
         profile = opened.info.get("icc_profile")
-        art = symbol(opened, box)
+        art = cut(opened, box)
         mark = symbol(opened, small) if small else art
     made, largest = {}, 0
     # A word mark cannot be read in a browser tab, so the 48px icon may use a smaller part.
@@ -141,6 +157,7 @@ def main():
     parser.add_argument("source", type=pathlib.Path)
     parser.add_argument("--box", required=True, help="홈 화면 아이콘에 넣을 그림의 왼쪽,위,오른쪽,아래 픽셀")
     parser.add_argument("--small", help="48px 아이콘에 넣을 부분(글씨를 뺀 심벌)의 왼쪽,위,오른쪽,아래 픽셀")
+    parser.add_argument("--round", action="store_true", help="둥근 로고를 테두리를 따라 자른다. 바깥에 그림자가 있는 원본용. --box는 테두리에 꼭 맞춘다")
     parser.add_argument("--name", required=True, help="새 파일 이름의 앞부분. 예: nexus-3")
     parser.add_argument("--app", type=pathlib.Path, default=dashboard_version.APP, help="앱 폴더. 기본값은 NEXUS")
     args = parser.parse_args()
@@ -148,7 +165,7 @@ def main():
         box, small = (text and tuple(int(n) for n in text.split(",")) for text in (args.box, args.small))
         check_source(args.source, args.app)
         for app in with_original(args.app):
-            print(json.dumps(apply(args.source, box, args.name, app, small=small)))
+            print(json.dumps(apply(args.source, box, args.name, app, small=small, cut=disc if args.round else symbol)))
     except (ValueError, OSError) as error:
         sys.exit(f"거부: {error}")
 

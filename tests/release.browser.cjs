@@ -2,6 +2,7 @@
 const assert = require("node:assert"), fs = require("node:fs"), http = require("node:http"), os = require("node:os"), path = require("node:path");
 const { chromium } = require("playwright");
 const ROOT = path.join(__dirname, ".."), SHOTS = process.env.SHOTS;
+const AB = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/workspace/manifest.webmanifest"), "utf8")).icons[0].src.match(/icons\/(.+)-192/)[1]; // the current icon's name
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 const data = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/install/projects.json"), "utf8"));
 const event = (more = {}) => ({ id: "life-solver-1-trial", project: "life-solver", version: "20260302-00000000", stage: "trial", update: false, line: "가상 알림: 시험판을 설치할 수 있습니다", left: ["가상 남은 일"],
@@ -135,7 +136,7 @@ let broken = null; // [end of a file name, what is deployed instead]
   // Whatever is wrong with a deployment: not counted, not offered as new, its button is off and the reason is written.
   await nexus.evaluate(() => localStorage.removeItem("ab-installed"));
   for (const [file, body, why] of [["workspace/sw.js", "20200101-00000000", "버전이 다름"], ["workspace/sw.js", null, "서비스 워커 없음 (HTTP 404)"], ["workspace/manifest.webmanifest", "{", "설치 정보를 읽을 수 없음"],
-    ["workspace/manifest.webmanifest", "{\"name\":\"x\",\"display\":\"standalone\",\"icons\":[]}", "192x192 아이콘"], ["ab-2-512.png", fs.readFileSync(path.join(ROOT, "docs/workspace/icons/ab-2-192.png")), "512x512 아이콘"], ["workspace/index.html", null, "앱 화면 없음"]]) {
+    ["workspace/manifest.webmanifest", "{\"name\":\"x\",\"display\":\"standalone\",\"icons\":[]}", "192x192 아이콘"], [`${AB}-512.png`, fs.readFileSync(path.join(ROOT, `docs/workspace/icons/${AB}-192.png`)), "512x512 아이콘"], ["workspace/index.html", null, "앱 화면 없음"]]) {
     broken = [file, body];
     await centre();
     const text = await card("ab-workspace").textContent();

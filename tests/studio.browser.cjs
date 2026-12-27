@@ -10,7 +10,10 @@ const { chromium } = require("playwright");
 
 const ROOT = path.join(__dirname, ".."), APP = path.join(ROOT, "docs/dashboard"), shots = process.env.SHOTS;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
-const items = JSON.parse(fs.readFileSync(path.join(ROOT, "design/approved.json"), "utf8")), book = JSON.parse(fs.readFileSync(path.join(ROOT, "design/regions.json"), "utf8"));
+const real = JSON.parse(fs.readFileSync(path.join(ROOT, "design/approved.json"), "utf8")), book = JSON.parse(fs.readFileSync(path.join(ROOT, "design/regions.json"), "utf8"));
+// The newest originals whose parts are registered, as if they were current. A newer logo may have none yet (#244).
+const newest = i => Math.max(...real.filter(o => book[o.id] && o.project === i.project && o.asset === i.asset).map(o => o.version));
+const items = real.filter(i => book[i.id] && i.version === newest(i)).map(i => ({ ...i, state: "approved" }));
 const logo = project => items.find(i => i.state === "approved" && i.project === project && i.asset === "logo");
 const nexus = logo("nexus"), ab = logo("ab-workspace");
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect id="ground" width="100" height="100" fill="#ffffff"/>
@@ -37,6 +40,7 @@ async function main() {
       await context.route("https://raw.githubusercontent.com/**", route => {
         const file = new URL(route.request().url()).pathname.split("/main/")[1];
         if (how === "offline") return route.abort("connectionfailed");
+        if (file === "design/approved.json") return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: items });
         const from = how === "swapped" && /\.png$/.test(file) ? ab.file : file;
         return route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: fs.readFileSync(path.join(ROOT, from)) });
       });

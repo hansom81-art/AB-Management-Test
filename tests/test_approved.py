@@ -39,7 +39,7 @@ class Registered(unittest.TestCase):
         return approved.choose(self.items, words, approved.load(approved.WANTED))
 
     def test_open_names_only_the_one_checked_original(self):
-        for words, sha in ((["NEXUS", "최종", "로고"], logo("nexus")), (["ab workspace", "로고"], logo("ab-workspace"))):
+        for words, sha in ((["NEXUS", "최종", "로고"], logo("nexus")), (["ab workspace", "로고"], logo("ab-workspace")), (["BCH", "로고"], logo("bch"))):
             code, answer = approved.choose(self.items, words)
             self.assertEqual((code, approved.digest(answer["path"])), (0, sha))
 
@@ -51,7 +51,7 @@ class Registered(unittest.TestCase):
         self.assertNotIn("path", answer)
 
     def test_a_set_of_logos_is_never_answered_with_single_or_older_ones(self):
-        for words in ("3종 합본", "최종 승인 3종 로고", "세 가지 로고", "NEXUS AB BCH 로고", "합본", "두 브랜드 합본", "BCH 로고", "BCH UI"):
+        for words in ("3종 합본", "최종 승인 3종 로고", "세 가지 로고", "NEXUS AB BCH 로고", "합본", "두 브랜드 합본", "BCH UI"):
             with self.subTest(words):
                 code, answer = self.open(*words.split())
                 self.assertEqual((code, answer["decision"]), (3, "missing"))

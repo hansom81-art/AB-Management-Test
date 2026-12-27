@@ -17,6 +17,18 @@ import design_studio as studio  # noqa: E402
 RECIPE = {"wordmark": {"dy": 6}}
 
 
+def editable(items):
+    """The list as it was when the newest original whose parts are registered was current. A newer logo may have none yet (#244)."""
+    book, out = json.loads((ROOT / "design" / "regions.json").read_text(encoding="utf-8")), []
+    for item in items:
+        newest = max((i["version"] for i in items if i["id"] in book and (i["project"], i["asset"]) == (item["project"], item["asset"])), default=None)
+        if newest is None or item["state"] == "draft" and item["version"] > newest and item["parent"] in book:
+            out.append(item)
+        elif item["version"] <= newest:
+            out.append({**item, "state": "approved"} if item["version"] == newest else item)
+    return out
+
+
 def written(body, login="hansom81-art", app=None):
     issue = {"user": {"login": login}, "title": "[DESIGN STUDIO] nexus/logo", "body": body, "created_at": "2026-12-27T16:00:00Z",
              "performed_via_github_app": app}
@@ -50,7 +62,7 @@ class Screen(unittest.TestCase):
         # The browser and Node make the same bytes, and the words count as an approval of exactly this file.
         with tempfile.TemporaryDirectory() as folder:
             wish = studio.order(asked["body"])
-            made = studio.make(approved.load(), wish["parent"], wish["recipe"], pathlib.Path(folder) / "x.png")[1]
+            made = studio.make(editable(approved.load()), wish["parent"], wish["recipe"], pathlib.Path(folder) / "x.png")[1]
         self.assertEqual((made["sha256"], made["outside"]), (asked["sha"], 0))
         day = re.search(r"승인 날짜: (\S+)", asked["body"])[1]
         item = {"sha256": asked["sha"], "value": None, "source": "", "approved_on": day, "evidence": f"https://github.com/{approved.REPO}/issues/999"}
@@ -65,7 +77,8 @@ class Take(unittest.TestCase):
         self.root = pathlib.Path(folder.name)
         for name in ("design", "docs/dashboard", "scripts"):
             shutil.copytree(ROOT / name, self.root / name, ignore=shutil.ignore_patterns("__pycache__"))
-        self.items = approved.load(self.root / "design" / "approved.json")
+        self.items = editable(approved.load(self.root / "design" / "approved.json"))
+        approved.save(self.items, self.root, self.root / "design" / "approved.json")
         self.now = next(i for i in self.items if i["state"] == "approved" and i["id"].startswith("nexus/logo@"))
         made = studio.make(self.items, self.now["id"], RECIPE, self.root / "x.png", self.root)[1]
         self.wish = {"v": 1, "parent": self.now["id"], "parent_sha256": self.now["sha256"], "recipe": RECIPE, "sha256": made["sha256"]}
