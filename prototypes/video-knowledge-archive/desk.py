@@ -27,10 +27,10 @@ EMPTY = {"schema": SCHEMA, "base": None, "saved_at": None, "seen": {}, "queue": 
 LINK = re.compile(r"(?:https?://|(?<![\w./@-])(?=(?:www\.|m\.)?youtube\.com/|youtu\.be/))[^\s<>\"'|)\]]+", re.I)
 DATE = re.compile(r"20\d\d-[01]\d-[0-3]\d")
 LIMITS = {"rate_limit", "daily_limit"}            # wait for the free quota; never counts as a failure
-CLOSED = {"not_public_test", "no_key"}            # needs the private connection, not another try
+CLOSED = {"not_public_test", "no_key", "no_consent"}  # needs the connection or the owner's word, not another try
 AGAIN = {"unreachable", "incomplete", "bad_answer", "provider", "internal", "relay"}
 TRIES = 3
-WHY = {"rate_limit": "Gemini 무료 한도", "daily_limit": "하루 요청 한도", "not_public_test": "비공개 Gemini 연결 전",
+WHY = {"rate_limit": "Gemini 무료 한도", "daily_limit": "하루 요청 한도", "not_public_test": "비공개 Gemini 연결 전", "no_consent": "사용자 동의 전",
        "unreachable": "Gemini 과부하 또는 연결 끊김", "incomplete": "영상을 본 기록이 없는 답", "bad_answer": "형식이 틀린 답",
        "unsupported": "지원하지 않는 주소"}
 VERDICTS = ("execute", "candidate", "approval", "skip")
@@ -509,9 +509,9 @@ def page(title, body):
     return f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{esc(title)}</title></head><body>{"".join(body)}</body></html>\n'
 
 
-def connect(kind):
+def connect(kind, agreed=False):
     """The private connection when there is one. The public relay only ever takes the agreed test videos."""
-    direct = gemini_relay.Direct(deep=True)
+    direct = gemini_relay.Direct(deep=True, agreed=agreed)
     if kind == "direct" or kind == "auto" and direct.connected():
         return direct
     return gemini_relay.Relay(deep=True)
@@ -535,6 +535,8 @@ def main(argv=None):
         cmd = sub.add_parser(name)
         cmd.add_argument("--provider", choices=("auto", "direct", "relay"), default="auto")
         cmd.add_argument("--daily", type=int, default=20)
+        cmd.add_argument("--agreed", action="store_true",
+                         help="only when the owner has agreed that Google may use free-tier links and questions")
     for name in ("card", "request", "forget"):
         sub.add_parser(name).add_argument("video")
     cmd = sub.add_parser("suggest")
@@ -554,7 +556,7 @@ def main(argv=None):
             text = args.file.read_text(encoding="utf-8-sig")
             got = desk.take(text, args.id, args.name) if args.do == "take" else desk.review(text, args.id)
         elif args.do in ("run", "ask"):
-            got = getattr(desk, args.do)(connect(args.provider), args.daily)
+            got = getattr(desk, args.do)(connect(args.provider, args.agreed), args.daily)
         elif args.do in ("card", "request", "brief"):
             text = desk.brief(args.days) if args.do == "brief" else getattr(desk, args.do)(args.video)
             if text is None:

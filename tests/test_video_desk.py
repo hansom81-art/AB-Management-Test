@@ -150,6 +150,17 @@ class Queue(Case):
 
 
 class Direct(Case):
+    def test_a_working_key_is_not_consent(self):
+        asked = []
+        provider = gemini_relay.Direct(answer=lambda req, key: asked.append(req))
+        self.desk.take(URL % A, "f")
+        job = self.desk.run(provider)["done"][0]
+        self.assertEqual((asked, job["why"], job["state"], job["due"]), ([], "no_consent", "waiting", None))
+        self.desk.data["answers"][f"yt-{A}"] = [{"q": "몇 점?", "a": None, "at": None}]
+        self.assertEqual((self.desk.ask(provider)["asked"][0]["result"], asked), ("no_consent", []))
+        provider.ready("https://www.youtube.com/watch?v=WP6g1zump_o")  # the agreed public test still works
+        self.assertEqual([desk.connect("direct", agreed).agreed for agreed in (False, True)], [False, True])
+
     def test_everything_is_asked_without_a_public_log(self):
         asked = []
 
@@ -159,7 +170,7 @@ class Direct(Case):
             return {"request": req, "state": "unproven" if "길이" in req["question"][:12] else "answered", "text": text,
                     "evidence": {"tokens_by_modality": {"video": 9}}}
         self.desk.take(URL % A, "f")
-        provider = gemini_relay.Direct(answer=answer)
+        provider = gemini_relay.Direct(answer=answer, agreed=True)
         self.assertIsNone(self.desk.run(provider)["done"][0]["why"])
         view = self.desk.store.get(f"yt-{A}")
         self.assertEqual((asked, view["duration"], view["analysis"]["missing"], view["analysis"]["audio"]), (["video", "video"], 49, [], False))
@@ -167,7 +178,7 @@ class Direct(Case):
     def test_a_long_video_is_asked_in_parts(self):
         asked = []
         provider = gemini_relay.Direct(answer=lambda req, key: asked.append(req) or {
-            "state": "answered", "text": json.dumps(REAL), "evidence": {"tokens_by_modality": {"video": 9}}})
+            "state": "answered", "text": json.dumps(REAL), "evidence": {"tokens_by_modality": {"video": 9}}}, agreed=True)
         provider.length = lambda url, spend: 4000
         self.desk.take(URL % A, "f")
         self.assertIsNone(self.desk.run(provider)["done"][0]["why"])

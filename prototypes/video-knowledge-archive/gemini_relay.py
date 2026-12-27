@@ -94,12 +94,13 @@ class Direct(Relay):
     """The same questions sent straight to Google, for the owner's own links: nothing lands in a public log.
 
     The key stays outside the session, which only sends a placeholder that the network replaces (docs/video.md).
+    A working key is not consent: Google may use what the free tier receives, so without `agreed` only the public tests go out.
     """
     name = "gemini"
 
-    def __init__(self, model=actions.MODELS[0], deep=False, key="network-secret", answer=actions.answer):
+    def __init__(self, model=actions.MODELS[0], deep=False, key="network-secret", answer=actions.answer, agreed=False):
         super().__init__(None, model, lambda req, ref: {**answer(req, key), "run": None}, deep)
-        self.key = key
+        self.key, self.agreed = key, agreed
 
     def connected(self):
         """Names no video, so it can be asked before anything is sent."""
@@ -111,6 +112,8 @@ class Direct(Relay):
     def ready(self, url):
         if not url.startswith("https://www.youtube.com/"):
             raise archive.Bad("unsupported")
+        if not self.agreed and url not in PUBLIC_TESTS:
+            raise archive.Bad("no_consent")
 
     def limit(self, url, duration):
         return duration
