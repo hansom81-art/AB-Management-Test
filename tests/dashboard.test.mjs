@@ -1309,6 +1309,17 @@ test("a request that ended at the user is not sent again until the user has acte
   assert.deepEqual(deliveries(declined).map(w => w.settled), [true, false]);
 });
 
+test("work that its own later run found to need the user again is not asked about either (#239)", () => {
+  // #214: GPT's answers restarted it, and each run ended at the same action of the user. No button was involved.
+  const needs = { needs: "권한", action: "합성 키 등록", purpose: "합성", reason: "본인만 가능", link: null };
+  const runs = (...list) => deliveries(card(907, d => list.forEach((extra, i) => runOf(d, 907, "blocked", { ...needs, attempt: i + 1, ...extra })))).map(w => w.settled);
+  assert.deepEqual(runs({}), [false, false]); // looked at once: one check is still useful
+  assert.deepEqual(runs({}, {}), [true, true]);
+  assert.deepEqual(runs({}, { action: "다른 합성 조치" }), [false, false]); // something new is asked
+  const c = card(907, d => [1, 2].forEach(attempt => runOf(d, 907, "blocked", { ...needs, attempt })));
+  assert.deepEqual(deliveries(c, true).map(w => w.settled), [false, false]); // the user acted
+});
+
 // The shared state file (#205): made after every change, read instead of the API.
 /** A GitHub with a login for the job that makes the file, and a phone without one. `every`: how often the job runs. */
 function sharing({ size = 0 } = {}) {

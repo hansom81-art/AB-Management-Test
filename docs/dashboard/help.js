@@ -117,11 +117,12 @@ function order(card, id, marked) {
  * browser. So the button opens the official form with everything filled in, and the user's own login sends it.
  * Claude: a new issue, which starts a session. GPT: a ChatGPT conversation, which reports back on the issue.
  * `settled`: an AI already looked again and only the user can go on. Asking again gives the same answer in a new session
- * (#212 → #223 → #230), so the button waits until the user says it is done.
+ * (#212 → #223 → #230, and #214 → #227 → #239 after GPT's answers had restarted #214 itself), so the button waits until
+ * the user says it is done.
  */
 export function deliveries(card, marked = false) {
   const state = stamp(card.state);
-  const mine = card.status.tab === "decide" && Boolean(card.ask?.kind) && !marked, again = Boolean(requestOf(card.request));
+  const mine = card.status.tab === "decide" && Boolean(card.ask?.kind) && !marked, again = card.rechecked || Boolean(requestOf(card.request));
   const title = mask(card.title.replace(/^(?:\[[^\]]*\]\s*)+/, "").replace(/(?:\s*— 조치 요청)+$/, "")).slice(0, 80);
   return Object.entries(AI).map(([key, ai]) => {
     const base = `N-${card.number}-${key}-${state}`, sent = card.sent.filter(s => s.ai === ai);

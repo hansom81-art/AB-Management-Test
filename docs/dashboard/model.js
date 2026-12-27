@@ -484,6 +484,8 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       questions: questions.get(issue.number) || [], notes: notes.get(issue.number) || [] };
     const requests = requestsOf(facts), stages = stagesOf(rec, pull, status);
     return {
+      // Two runs of this issue ended at the same action of the user: it was looked at again without any button (#239).
+      rechecked: Boolean(rec?.needs && rec.action) && all.filter(r => r.attempt && r.needs === rec.needs && r.action === rec.action).length > 1,
       state, requests, flow: flowOf(requests), timeline: timelineOf(facts, requests), stops: stopsOf(all),
       roles: rolesOf(facts, requests, lastStep),
       number: issue.number, url: `${WEB}/issues/${issue.number}`, work: `W-${root(issue.number)}`,
