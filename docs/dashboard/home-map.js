@@ -53,6 +53,10 @@ export class HomeMap {
 
   at(number) { const c = this.cards.find(x => x.number === number); return c && place(c); }
 
+  /** Old information is never painted as a state that holds now (#210). */
+  kind(c) { return this.stale ? "wait" : kindOf(c.status); }
+  label(c) { return `${this.stale ? "이전 정보 · " : ""}${c.status.label}`; }
+
   /** `model`: chart() of map.js. `stale`: the newest state could not be read. */
   update(model, cards, stale) {
     Object.assign(this, { model, cards, stale });
@@ -93,8 +97,8 @@ export class HomeMap {
   }
 
   chip(c) {
-    const button = el("button", { type: "button", id: `chip-${c.number}`, className: `chip k-${kindOf(c.status)}`,
-      "aria-label": `#${c.number} ${heading(c)}, ${c.status.label}`, "aria-expanded": String(this.chosen?.task === c.number) }, tile(kindOf(c.status)), `#${c.number}`);
+    const button = el("button", { type: "button", id: `chip-${c.number}`, className: `chip k-${this.kind(c)}`,
+      "aria-label": `#${c.number} ${heading(c)}, ${KINDS[this.kind(c)]}, ${this.label(c)}`, "aria-expanded": String(this.chosen?.task === c.number) }, tile(this.kind(c)), `#${c.number}`);
     button.addEventListener("click", () => this.pick({ task: c.number }));
     return button;
   }
@@ -117,7 +121,7 @@ export class HomeMap {
     all.addEventListener("click", () => this.all("done"));
     const rows = list.slice(0, at === "done" ? ROWS : Infinity).map(c => {
       const button = el("button", { type: "button", id: `row-${c.number}` }, el("span", {}, heading(c)),
-        el("span", { className: `small k-${kindOf(c.status)}` }, `#${c.number} · `, el("strong", { className: "badge" }, c.status.label)));
+        el("span", { className: `small k-${this.kind(c)}` }, `#${c.number} · `, el("strong", { className: "badge" }, this.label(c))));
       button.addEventListener("click", () => this.pick({ task: c.number }));
       return el("li", {}, button);
     });
@@ -138,7 +142,7 @@ export class HomeMap {
       el("p", { className: "actions" }, card, steps));
     more.firstChild.addEventListener("click", () => { this.more = more.open ? null : c.number; });
     return [this.top(heading(c)),
-      el("p", { className: `k-${kindOf(c.status)}` }, el("strong", { className: "badge" }, c.status.label), " · ", link(c.url, `이슈 #${c.number}`)),
+      el("p", { className: `k-${this.kind(c)}` }, el("strong", { className: "badge" }, this.label(c)), " · ", link(c.url, `이슈 #${c.number}`)),
       ...this.summary(c, now), more];
   }
 }
