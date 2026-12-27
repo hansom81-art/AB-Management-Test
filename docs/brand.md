@@ -5,6 +5,7 @@ AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 �
 | 브랜드 | 확정된 모양 (#123의 설명) | 적용할 앱 |
 |---|---|---|
 | NEXUS | 은색 4방향 곡선 별 프레임, 푸른 세로 크리스털, 시안 수평 타원 고리, 그 아래 네이비 워드마크 | `docs/dashboard/` |
+| BCH 영상 아카이브 | 승인 원본 미확보(#244). 아이콘은 아직 임시 | `docs/archive/`와 그 원본 `prototypes/video-knowledge-archive/web/` |
 | AB WORKSPACE | 네이비 원 안의 얇은 AB, A 안의 가로로 긴 시안 평행사변형(#167). 삼각형은 이전 승인본 | `docs/workspace/` |
 
 설명을 보고 비슷하게 다시 그린 것은 공식 로고가 아니다. 반드시 원본 파일에서 잘라 쓴다.
@@ -48,13 +49,14 @@ AB WORKSPACE와 NEXUS는 서로 다른 브랜드이며 로고를 섞어 쓰지 �
 python3 scripts/brand_assets.py 원본.png --box 왼쪽,위,오른쪽,아래 --small 왼쪽,위,오른쪽,아래 --name nexus-5
 ```
 
-NEXUS가 아닌 앱은 `--app 앱폴더`를 붙인다. 도구는 그 앱 브랜드의 현재 [승인본](approved-assets.md)이 아닌 파일을 거부한다. 새 시안은 먼저 등록한다.
+NEXUS가 아닌 앱은 `--app 앱폴더`를 붙인다. `--app docs/archive`는 원본 화면(`prototypes/video-knowledge-archive/web`)까지 함께 바꾼다. 도구는 그 앱 브랜드의 현재 [승인본](approved-assets.md)이 아닌 파일을 거부한다. 새 시안은 먼저 등록한다.
 
 | 바뀌는 곳 | 내용 |
 |---|---|
 | favicon | 48px. 글씨를 읽을 수 없는 크기라 심벌만 넣는다 |
 | 첫 화면 상단 | 192px 아이콘을 44px로 표시 |
 | 하위 화면 | 앱 폴더 안의 다른 화면(예: `workspace/alert/`)의 상단, favicon, 알림 아이콘 |
+| 다른 앱의 화면 | 이 앱의 아이콘을 빌려 쓰는 화면(예: `docs/install/`의 favicon) |
 | `apple-touch-icon` | 192px. 매니페스트를 쓰지 않는 바로가기가 48px favicon을 확대해 흐려지는 것을 막는다 |
 | 홈 화면 아이콘 | 192px, 512px와 각각의 maskable. maskable은 심벌과 글씨 전체가 지름 80%의 안전 원 안에 들어간다. 일반 아이콘도 원으로 잘려도 온전하다 |
 | 시작 화면 | Android는 아이콘과 `background_color`로 만든다. 배경색을 원본의 바탕색에 맞춘다 |
