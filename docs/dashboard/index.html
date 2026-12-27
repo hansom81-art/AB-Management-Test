@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261227-7d9f8922">
+<meta name="version" content="20261227-286ab2f2">
 <meta name="theme-color" content="#f5f5f7">
 <title>NEXUS</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -134,6 +134,9 @@
     <form method="dialog"><button class="icon" type="submit" aria-label="닫기"><svg aria-hidden="true"><use href="#i-close"/></svg></button></form>
   </div>
   <p id="vault-note" role="status"></p>
+  <label for="vault-search">찾기</label>
+  <input id="vault-search" type="search" autocomplete="off" placeholder="예: NEXUS 로고">
+  <p id="vault-none" role="status" hidden>찾는 이름이 목록에 없습니다. 비슷한 것으로 대신하지 않습니다.</p>
   <div id="vault-list"></div>
   <section id="vault-check">
     <h3>파일 검사</h3>

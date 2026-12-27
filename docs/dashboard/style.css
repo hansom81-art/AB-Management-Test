@@ -290,6 +290,17 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #vault .value { font-size: 1.25rem; font-weight: 700; }
 #vault .original:empty { display: none; }
 #vault .original img { display: block; width: 100%; max-width: 320px; height: auto; margin: 0 auto; border-radius: 12px; }
+#vault [hidden] { display: none; }
+#vault-search { width: 100%; min-height: 48px; margin: 4px 0 var(--s2); padding: 8px 14px; font: inherit; font-size: 1rem; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--text); }
+#vault label[for="vault-search"] { display: block; margin-top: var(--s2); }
+#vault .drafts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+#vault .drafts > button { width: 100%; }
+#vault .drafts section { min-width: 0; padding-top: var(--s2); border-top: 1px solid var(--line); }
+#vault .drafts section > * + * { margin-top: var(--s1); }
+#vault h5 { margin: 0; font-size: 1rem; font-weight: 600; }
+#vault .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s1); }
+#vault figure { margin: 0; } #vault figure img { display: block; width: 100%; height: auto; border-radius: 12px; }
+#vault figcaption { margin-top: 4px; color: var(--soft); font-size: var(--sub); text-align: center; }
 #vault ul { display: grid; gap: 4px; padding: 0; list-style: none; font-size: .9375rem; }
 #vault li a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 #vault-check label { display: block; }

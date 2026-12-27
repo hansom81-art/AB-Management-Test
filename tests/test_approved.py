@@ -67,7 +67,7 @@ class Registered(unittest.TestCase):
         skill = (ROOT / ".claude/skills/approved-assets/SKILL.md").read_text(encoding="utf-8")
         self.assertRegex(skill, r"(?s)\A---\nname: approved-assets\ndescription: .+?\n---\n")
         for command in re.findall(r"approved\.py (\w+)", skill + (ROOT / "docs/approved-assets.md").read_text(encoding="utf-8")):
-            self.assertIn(command, ("find", "open", "verify", "add", "kept", "got", "audit", "check"))
+            self.assertIn(command, ("find", "open", "verify", "add", "kept", "got", "audit", "check", "drafts", "approve"))
 
 
 class Changing(unittest.TestCase):
@@ -155,6 +155,56 @@ class Changing(unittest.TestCase):
         self.assertEqual((look()[0], "path" in look()[1]), (4, False))
         self.assertFalse(approved.verify(self.items, self.real, "app/logo@1")[0])
         self.assertTrue(approved.verify(self.items, self.real, "app/logo@2")[0])
+
+
+class Drafts(unittest.TestCase):
+    """A draft is offered only while it was made from the current version, and only the user's own approval promotes it (#243)."""
+    add, states = Changing.add, Changing.states
+
+    def setUp(self):
+        Changing.setUp(self)
+        self.old = self.root / "design/approved/app-logo-2.png"
+        base = self.add("base", approved.digest(self.real), "2026-01-02")
+        approved.got(self.items, base["id"], self.real, self.root)
+        self.draft = self.add("red", approved.digest(self.fake), draft=True, parent=base["id"], edit={"regions": ["gem"], "color": "red"})
+        approved.got(self.items, self.draft["id"], self.fake, self.root)
+
+    def approve(self, body="승인", app="chatgpt-codex-connector"):
+        raw = {"user": {"login": approved.OWNER}, "performed_via_github_app": {"slug": app}, "body": f"{body} {self.draft['sha256']}",
+               "created_at": "2026-01-03T01:00:00Z"}
+        return approved.approve(self.items, self.draft["id"], "2026-01-03", f"https://github.com/{approved.REPO}/issues/9", self.root, lambda path: raw)
+
+    def test_a_draft_is_shown_as_a_draft_and_never_opened_as_final(self):
+        self.assertEqual(self.draft["file"], "design/drafts/app-logo-3.png")
+        code, answer = approved.drafts(self.items, ["최종", "시안"], self.root)
+        self.assertEqual((code, answer["decision"], answer["drafts"][0]["id"]), (0, "draft", "app/logo@3"))
+        self.assertEqual(approved.choose(self.items, ["app"], root=self.root)[1]["id"], "app/logo@2")
+        self.assertEqual(approved.problems(self.items, self.root), [])
+        (self.root / self.draft["file"]).write_bytes(b"changed")
+        self.assertEqual(approved.drafts(self.items, ["app"], self.root)[0], 3)
+
+    def test_a_draft_of_an_older_version_is_refused(self):
+        self.add("newer", "3" * 64, "2026-01-03")
+        code, answer = approved.drafts(self.items, ["app"], self.root)
+        self.assertEqual((code, answer["drafts"], len(answer["refused"])), (3, [], 1))
+        with self.assertRaises(approved.Refused):
+            self.approve()
+
+    def test_only_an_approval_that_names_the_file_promotes_it(self):
+        for case in ({"body": "승인 대기"}, {"body": "새 시안"}, {"app": "claude"}):
+            with self.subTest(case), self.assertRaises(approved.Refused):
+                self.approve(**case)
+        self.assertEqual(self.states(), ["superseded", "approved", "draft"])
+        before = approved.digest(self.old)
+        self.approve()
+        self.assertEqual(self.states(), ["superseded", "superseded", "approved"])
+        self.assertEqual((self.draft["file"], self.draft["replaces"]), ("design/approved/app-logo-3.png", "app/logo@2"))
+        self.assertEqual(approved.digest(self.old), before)
+        self.assertEqual(approved.problems(self.items, self.root), [])
+
+    def test_a_draft_cannot_hide_among_the_approved_files(self):
+        self.draft["file"] = "design/approved/app-logo-2.png"
+        self.assertTrue(approved.problems(self.items, self.root))
 
 
 class Approval(unittest.TestCase):
