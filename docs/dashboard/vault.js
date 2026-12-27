@@ -14,7 +14,7 @@ const TYPE = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "i
 const $ = id => document.getElementById(id);
 export const nameOf = i => `${PROJECT[i.project] ?? i.project} ${ASSET[i.asset] ?? i.asset}`;
 
-/** One shelf for each asset: what is current, what came before, drafts, or that nothing was approved. */
+/** One shelf for each asset: what is current, what came before, drafts, or what is missing. Both `now` and `missing`: a later version was approved, but its original is not here (#244). */
 export function shelves(items, wanted) {
   const all = new Map();
   for (const item of items) {
@@ -28,7 +28,7 @@ export function shelves(items, wanted) {
   }
   for (const want of wanted) {
     const key = `${want.project}/${want.asset}`;
-    if (!all.get(key)?.now) all.set(key, { key, name: nameOf(want), project: want.project, now: null, before: [], drafts: [], ...all.get(key), missing: want });
+    all.set(key, { key, name: nameOf(want), project: want.project, now: null, before: [], drafts: [], ...all.get(key), missing: want });
   }
   return [...all.values()];
 }
@@ -100,7 +100,7 @@ export class Vault {
       this.items = items;
       this.list = list;
       $("vault-file").disabled = false;
-      $("vault-note").textContent = `승인본 ${list.filter(s => s.now).length}건 · 미확보 ${list.filter(s => !s.now).length}건`;
+      $("vault-note").textContent = `승인본 ${list.filter(s => s.now).length}건 · 미확보 ${list.filter(s => s.missing || !s.now).length}건`;
       const projects = [...new Set(list.map(s => s.project))];
       $("vault-list").replaceChildren(...projects.map(p => el("section", {}, el("h3", {}, PROJECT[p] ?? p),
         ...list.filter(s => s.project === p).map(s => this.shelf(s)))));
@@ -131,7 +131,8 @@ export class Vault {
     const state = el("p", { class: "small", role: "status" });
     const place = el("div", { class: "original" });
     const box = el("article", { id: `vault-${key.replace("/", "-")}` }, title,
-      el("p", {}, el("strong", { class: "badge" }, "현재 승인본"), ` 버전 ${now.version} · `, el("time", {}, `${now.approved_on} 승인`), now.covers ? " · 합본" : ""),
+      el("p", {}, el("strong", { class: "badge" }, missing ? "이전 승인본 (앱에 적용 중)" : "현재 승인본"), ` 버전 ${now.version} · `, el("time", {}, `${now.approved_on} 승인`), now.covers ? " · 합본" : ""),
+      missing ? el("p", { class: "warn" }, `최신 승인본 미확보: ${missing.describe}. ${missing.reason}`) : "",
       now.value !== null ? el("p", { class: "value" }, now.value) : place, state);
     const links = el("div", { class: "actions" });
     if (EVIDENCE.test(now.evidence)) links.append(link(now.evidence, "승인 기록"));

@@ -24,7 +24,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LIST = ROOT / "design" / "approved.json"
-WANTED = ROOT / "design" / "wanted.json"  # asked for, but no approval and no original was found
+WANTED = ROOT / "design" / "wanted.json"  # the original of what was asked for, or approved most recently, is not here
 REPO = "hansom81-art/AB-Management-Test"
 OWNER = REPO.split("/")[0]
 STATES = ("approved", "superseded", "draft")
@@ -151,6 +151,10 @@ def choose(items, words, wanted=(), root=ROOT):
     now, never = answer["current"], "다른 시안, 이전 버전, 비슷한 이미지를 대신 보여 주거나 쓰지 마세요"
     if not now:
         return 3, {"decision": "missing", "missing": answer["missing"], "rule": never}
+    names = {(i["project"], i["asset"]) for i in now}
+    newer = [w for w in answer["missing"] if (w["project"], w["asset"]) in names]
+    if newer and len(names) == 1:  # the user approved a later version (#244): the registered one is no longer the final one
+        return 3, {"decision": "newer_missing", "in_use": now[0]["id"], "missing": newer, "rule": never}
     if len(now) + len(answer["missing"]) > 1:
         return 3, {"decision": "ambiguous", "ids": [i["id"] for i in now], "missing": answer["missing"], "rule": "하나로 좁혀 다시 찾으세요"}
     item = now[0]

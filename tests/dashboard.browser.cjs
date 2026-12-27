@@ -509,6 +509,7 @@ async function main() {
     const design = path.join(__dirname, "../design");
     const shelf = JSON.parse(fs.readFileSync(path.join(design, "approved.json"), "utf8"));
     const files = shelf.filter(i => i.state === "approved" && i.file), logo = files.find(i => i.project === "nexus" && i.asset === "logo");
+    const late = JSON.parse(fs.readFileSync(path.join(design, "wanted.json"), "utf8")).some(w => w.project === "nexus" && w.asset === "logo"); // the latest original is not here yet (#244)
     for (const [name, width, height, how, extra] of [["folded", 344, 882, "good"], ["unfolded", 690, 829, "good"], ["pc", 1280, 800, "good"],
       ["dark", 344, 882, "good", "dark"], ["swapped", 344, 882, "swapped"], ["no-picture", 344, 882, "gone"], ["no-list", 344, 882, "offline"]]) {
       const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR", serviceWorkers: "block", deviceScaleFactor: shots ? 2 : 1 });
@@ -538,7 +539,7 @@ async function main() {
         assert.equal(await page.locator("#vault a:has-text('원본 파일')").count(), how === "good" ? files.length : 0, name);
         if (how === "swapped") assert.match(await page.textContent("#vault-nexus-logo"), /승인된 원본과 다릅니다/);
         for (const id of ["common-logo-set", "bch-logo", "bch-ui"]) assert.match(await page.textContent(`#vault-${id}`), /승인본 미확보/);
-        assert.match(await page.textContent("#vault-nexus-logo"), new RegExp(`현재 승인본 버전 ${logo.version} · ${logo.approved_on} 승인.*이전 승인본 · 버전 1.*합본`));
+        assert.match(await page.textContent("#vault-nexus-logo"), new RegExp(`${late ? "이전 승인본 \\(앱에 적용 중\\)" : "현재 승인본"} 버전 ${logo.version} · ${logo.approved_on} 승인${late ? ".*최신 승인본 미확보" : ""}.*이전 승인본 · 버전 1.*합본`));
         assert.doesNotMatch(await page.innerText("#vault"), /null|undefined|NaN/); // an asset without a history said "null" once
         // The address of a private file is not on the public page. The search needs the user's own login.
         const html = await page.content();

@@ -1185,6 +1185,8 @@ test("the vault calls exactly one version current and never fills a gap (#191)",
   const want = { project: "app", asset: "logo-set", reason: "x" };
   assert.deepEqual(shelves(items, [want]).map(s => [s.key, Boolean(s.now)]), [["app/logo", true], ["app/logo-set", false]]);
   assert.equal(shelves([item(1, "draft")], [{ ...want, asset: "logo" }])[0].now, null);
+  const [late] = shelves(items, [{ ...want, asset: "logo" }]); // a later version was approved, its original is not here (#244)
+  assert.deepEqual([late.now.version, late.missing.reason, late.before.length], [3, "x", 1]);
   assert.deepEqual(["3", "1", "2", "9"].map(n => judge(items, n.repeat(64)).ok), [true, false, false, false]);
 });
 
