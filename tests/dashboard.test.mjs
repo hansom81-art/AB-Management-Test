@@ -1,14 +1,13 @@
 // Run by tests/test_dashboard.py. Synthetic data only.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { build, evidenceLink, readCheck, readComment, readIssue, REPO, sessionLink } from "../docs/dashboard/model.js";
+import { brief, build, kindOf, KINDS, evidenceLink, readCheck, readComment, readIssue, REPO, sessionLink } from "../docs/dashboard/model.js";
 import { Feed, slim } from "../docs/dashboard/feed.js";
 import { readOnce, Share } from "../docs/dashboard/share.js";
 import { demo } from "../docs/dashboard/demo.js";
-import { entries, mask, message } from "../docs/dashboard/help.js";
+import { deliveries, entries, mask, message, requestOf } from "../docs/dashboard/help.js";
 import { chart, place, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
 import { MAP } from "../docs/dashboard/map-data.js";
-import { holdup } from "../docs/dashboard/home-map.js";
 import { judge, shelves } from "../docs/dashboard/vault.js";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -305,7 +304,7 @@ function omni(change = () => {}, checks) {
 }
 
 test("W-8 and W-11: open PRs ask for a decision, closed ones ask for nothing", () => {
-  const before = omni(d => d.issues.forEach(i => { i.state = "open"; }));
+  const before = omni(d => d.issues.forEach(i => { i.state = "open"; if (i.pull_request) i.title = `승인 필요: ${i.title}`; }));
   for (const [number, pull] of [[8, 9], [11, 13]]) {
     assert.equal(before(number).status.tab, "decide");
     assert.equal(before(number).pull.number, pull);
@@ -326,7 +325,7 @@ test("W-8 and W-11: open PRs ask for a decision, closed ones ask for nothing", (
 });
 
 test("finished work does not hide another open PR", () => {
-  const extra = d => d.issues.push({ ...d.issues[1], number: 50, title: "남은 수정 (#45)", state: "open" });
+  const extra = d => d.issues.push({ ...d.issues[1], number: 50, title: "승인 필요: 남은 수정 (#45)", state: "open" });
   const c = omni(extra)(45);
   assert.equal(c.status.label, "내 조치 필요 · 남은 PR #50 병합 결정");
   assert.equal(c.ask.link, `https://github.com/${REPO}/pull/50`);
@@ -340,7 +339,7 @@ test("finished work does not hide another open PR", () => {
 test("the decision names its PR when the title names another one that is merged", () => {
   const c = omni(d => {
     d.issues.find(i => i.number === 45).title = "PR #9 병합 가능 상태 복구";
-    d.issues.push({ ...d.issues[1], number: 50, title: "남은 수정 (#45)", state: "open" });
+    d.issues.push({ ...d.issues[1], number: 50, title: "승인 필요: 남은 수정 (#45)", state: "open" });
   })(45);
   assert.match(c.title, /PR #9/);
   assert.match(c.status.label, /PR #50 /);
@@ -499,7 +498,7 @@ test("the copied request can be acted on without NEXUS", () => {
   assert.doesNotMatch(text, /undefined|null|조치했다고/);
   assert.match(message(card(907), NOW, true), /조치했다고 표시함 \(아직 검증되지 않음\)/);
   assert.match(message(card(921), NOW), /질문 ID: Q-921-1[^]*"답변: Q-921-1"/); // the mailbox accepts late answers
-  assert.match(message(card(908), NOW), /pull\/909[^]*PR 제목: \[합성\] 합성 PR[^]*충돌[^]*병합 승인이 아닙니다/);
+  assert.match(message(card(908), NOW), /pull\/909[^]*PR 제목: \[합성\] 승인 필요: 합성 PR[^]*충돌[^]*병합 승인이 아닙니다/);
   assert.match(text, /2026-12-25 15:00 한국 시각/);
 });
 
@@ -1149,17 +1148,16 @@ test("without the newest state a request to the user stands nowhere on the way (
   const data = demo(NOW), { cards } = build(data.issues, data.comments.map(readComment).filter(Boolean), NOW, { stale: true });
   for (const number of [907, 908]) {
     const c = cards.find(x => x.number === number);
-    assert.deepEqual([place(c), holdup(c)], ["unknown", "최신 상태 미확인"]);
+    assert.deepEqual([place(c), kindOf(c.status)], ["unknown", "wait"]);
   }
   assert.ok(cards.every(c => place(c) !== "user"));
 });
 
 test("a reason is shown only for work that is held up, and hidden work keeps its secret (#188)", () => {
-  assert.equal(holdup(card(904)), null);
-  assert.match(holdup(card(905)), /새로 기록된 단계가 없습니다/);
-  assert.equal(holdup(card(907)), "설정 변경에 사용자 승인이 필요함");
-  assert.equal(holdup(card(919)), "무료 등급 확인 필요");
-  assert.doesNotMatch(holdup(card(918)), /비공개/);
+  assert.deepEqual(brief(card(907)), [["멈춘 이유", "설정 변경에 사용자 승인이 필요함"],
+    ["내가 할 일", "저장소 설정에서 합성 스위치를 켜세요."], ["조치 목적", "합성 기능 자동 실행"]]);
+  assert.equal(brief(card(919))[0][1], "무료 등급 확인 필요");
+  assert.doesNotMatch(JSON.stringify(brief(card(918))), /비공개/);
 });
 
 test("the vault calls exactly one version current and never fills a gap (#191)", () => {
@@ -1172,4 +1170,91 @@ test("the vault calls exactly one version current and never fills a gap (#191)",
   assert.deepEqual(shelves(items, [want]).map(s => [s.key, Boolean(s.now)]), [["app/logo", true], ["app/logo-set", false]]);
   assert.equal(shelves([item(1, "draft")], [{ ...want, asset: "logo" }])[0].now, null);
   assert.deepEqual(["3", "1", "2", "9"].map(n => judge(items, n.repeat(64)).ok), [true, false, false, false]);
+});
+
+test("red is only for what the user alone can do; the legend covers every card (#199)", () => {
+  const { cards } = view(), kinds = {};
+  for (const c of cards) { assert.ok(KINDS[kindOf(c.status)]); (kinds[kindOf(c.status)] ??= []).push(c.number); }
+  assert.deepEqual(kinds.act.sort(), [907, 908]);
+  assert.deepEqual([904, 912, 921, 924, 919, 915].map(n => kindOf(card(n).status)), ["run", "done", "check", "check", "wait", "wait"]);
+  assert.deepEqual(brief(card(908)).map(f => f[1]), ["본인 승인 대상 PR · 병합 대기", "PR #909 병합 여부 결정", "합성 PR"]);
+  // An ordinary PR is approved in advance. Only one that says it needs approval is a decision.
+  const plain = card(908, d => { const p = d.issues.find(i => i.number === 909); p.title = p.title.replace("승인 필요: ", ""); });
+  assert.deepEqual([plain.status.label, kindOf(plain.status), plain.ask, plain.next.who], ["PR 병합 대기 · AI 처리 대상", "check", null, "Claude"]);
+});
+
+const review = (d, value, login = REPO.split("/")[0]) => d.comments.push({ id: 99001, issue_url: `https://api.github.com/repos/${REPO}/issues/907`,
+  user: { login }, created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), body: `<!-- work-review:v1 ${JSON.stringify(value)} -->` });
+
+test("a request to the user can be judged again, and only by the owner (#191)", () => {
+  const spared = card(907, d => review(d, { user: false, why: "설정 없이도 같은 결과를 확인함" }));
+  assert.deepEqual([spared.status.label, spared.ask, kindOf(spared.status)], ["사용자 조치 아님 · 검증 대기", null, "wait"]);
+  assert.notEqual(spared.status.tab, "done"); // it never claims a result
+  const short = card(907, d => review(d, { user: true, why: "이전 코드 실행 중", action: "알림 코드 교체", purpose: "알림 수신 복구",
+    link: "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/#update" }));
+  assert.deepEqual(brief(short).map(f => f[1]), ["이전 코드 실행 중", "알림 코드 교체", "알림 수신 복구"]);
+  assert.match(short.ask.place, /#update$/);
+  assert.equal(card(907, d => review(d, { user: true, why: "가나다", action: "가", purpose: "나", link: "https://evil.example/" })).ask.place, null);
+  assert.equal(card(907, d => review(d, { user: false, why: "위조된 판정" }, "someone-else")).status.tab, "decide");
+});
+
+const press = (d, ai, number, change = {}) => {
+  const way = deliveries(card(907)).find(w => w.ai === ai), body = new URL(way.url).searchParams.get("body");
+  d.issues.push({ number, title: new URL(way.url).searchParams.get("title"), body, state: "open", user: { login: REPO.split("/")[0] },
+    created_at: new Date(NOW).toISOString(), ...change });
+  return way.id;
+};
+const runOf = (d, number, state, extra = {}) => d.comments.push({ id: 99100 + number + d.comments.length, issue_url: `https://api.github.com/repos/${REPO}/issues/${number}`,
+  user: { login: REPO.split("/")[0] }, created_at: new Date(NOW).toISOString(), body: `<!-- agent-run:v1 ${JSON.stringify({ state, attempt: 1, issue: number,
+    run_id: "session_demo00000990", created_at: new Date(NOW).toISOString(), heartbeat_at: new Date(NOW).toISOString(),
+    history: [{ at: new Date(NOW).toISOString(), event: state }], ...extra })} -->` });
+
+test("the buttons carry the whole request and the same press has the same ID (#199)", () => {
+  const [gpt, claude] = deliveries(card(907)), again = deliveries(card(907));
+  assert.deepEqual([gpt.id, claude.id], again.map(w => w.id));
+  assert.deepEqual([requestOf(gpt.id), requestOf(claude.id).ai, requestOf("N-1-gpt")], [{ id: gpt.id, issue: 907, ai: "GPT" }, "Claude", null]);
+  const url = new URL(claude.url), body = url.searchParams.get("body");
+  assert.equal(url.origin + url.pathname, `https://github.com/${REPO}/issues/new`);
+  assert.deepEqual([readIssue({ number: 990, title: "", body, created_at: "2026-12-25T00:00:00Z" })].map(i => [i.parent, i.request, i.scope]), [[907, claude.id, "시험"]]);
+  const q = new URL(gpt.url).searchParams.get("q");
+  assert.match(q, new RegExp(`확인: ${gpt.id}[^]*답변: ${gpt.id}[^]*불가: ${gpt.id}`));
+  for (const text of [q, body]) {
+    for (const part of ["issues/907", "합성 스위치", "설정 변경에", "권한 유형: 권한", "완료 조건", "승인이 아님"]) assert.ok(text.includes(part), part);
+    assert.doesNotMatch(text, /undefined|null/);
+  }
+  for (const c of view().cards) for (const w of deliveries(c)) assert.ok(w.url.length < 7500, `${c.number}: ${w.url.length}`);
+  const hidden = deliveries(card(918)).map(w => decodeURIComponent(w.url)).join();
+  assert.doesNotMatch(hidden, /표시하면 안 되는|비공개/);
+});
+
+test("a request counts as delivered only by its records, and a failed one can be sent again (#199)", () => {
+  const live = change => deliveries(card(907, change)).find(w => w.ai === "Claude");
+  assert.equal(live(() => {}).live, null);
+  assert.equal(live(d => press(d, "Claude", 990)).live.label, "등록됨 · 수신 전");
+  const run = live(d => { press(d, "Claude", 990); runOf(d, 990, "running"); }).live;
+  assert.deepEqual([run.label, run.session, run.beat], ["실행 중", "https://claude.ai/code/session_demo00000990", NOW]);
+  // The issue it came from stops asking the user, and shows the result when there is one.
+  assert.equal(card(907, d => { press(d, "Claude", 990); runOf(d, 990, "running"); }).status.label, "후속 #990에서 계속");
+  assert.match(card(907, d => { press(d, "Claude", 990); runOf(d, 990, "succeeded"); }).status.label, /^후속 #990 · 완료/);
+  // A second identical issue is refused by work.py. The first one stays the live one.
+  assert.equal(live(d => { press(d, "Claude", 990); runOf(d, 990, "running"); press(d, "Claude", 991); runOf(d, 991, "failed", { reason: "중복: #990" }); }).live.number, 990);
+  const twice = state => live(d => { press(d, "Claude", 990); runOf(d, 990, state); press(d, "Claude", 991); runOf(d, 991, "failed", { reason: "중복: #990" }); d.issues.reverse(); });
+  assert.equal(twice("running").live.number, 990); // newest first, as GitHub sends them
+  assert.match(twice("failed").id, /-2$/);
+  assert.equal(live(d => { press(d, "Claude", 990); runOf(d, 990, "running"); press(d, "Claude", 991); d.issues.reverse(); }).live.number, 990);
+  let id; const retry = live(d => { id = press(d, "Claude", 990); runOf(d, 990, "failed", { reason: "합성 오류" }); });
+  assert.deepEqual([retry.live, retry.id], [null, `${id}-2`]);
+  assert.equal(card(907, d => { press(d, "Claude", 990); runOf(d, 990, "failed", { reason: "합성 오류" }); }).status.tab, "decide"); // not lost
+  // Somebody else's issue proves nothing.
+  assert.equal(live(d => press(d, "Claude", 990, { user: { login: "someone-else" } })).live, null);
+});
+
+test("GPT has received a request only when its own app says so (#199)", () => {
+  const gpt = deliveries(card(907))[0].id;
+  const said = (word, app = "chatgpt-codex-connector") => deliveries(card(907, d => d.comments.push({ id: 99200, issue_url: `https://api.github.com/repos/${REPO}/issues/907`,
+    user: { login: REPO.split("/")[0] }, created_at: new Date(NOW).toISOString(), body: `${word}: ${gpt}\n합성`, performed_via_github_app: { slug: app } })))[0];
+  assert.deepEqual(["확인", "답변"].map(w => said(w).live.label), ["수신 확인", "답변 완료"]);
+  assert.equal(said("불가").live, null);
+  assert.equal(said("불가").id, `${gpt}-2`);
+  assert.equal(said("확인", "claude").live, null);
 });

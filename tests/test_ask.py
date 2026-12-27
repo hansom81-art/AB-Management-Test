@@ -8,7 +8,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-ru
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import agent_run as ar  # noqa: E402
 import ask  # noqa: E402
-from test_agent_run import FakeGitHub, ago  # noqa: E402
+from test_agent_run import TASK, FakeGitHub, ago  # noqa: E402
 
 FACT = "이 키의 프로젝트가 무료 등급입니까?"  # the question of #87
 
@@ -90,7 +90,7 @@ class AskTest(unittest.TestCase):
 
     def test_an_order_does_not_restart_other_work(self):
         self.claim()
-        ar.finish(self.led, "s1", "blocked", reason="x", needs="로그인", action="로그인한다")
+        ar.finish(self.led, "s1", "blocked", reason="x", needs="로그인", action="로그인한다", **TASK)
         self.reply("[GPT → Claude] 계속")["created_at"] = ago(-5)
         self.assertEqual(ask.settle(self.gh), [])  # only the user can unblock this
         self.led.create("blocked", run_id="s2", attempt=2, waits="Q-7-1")
@@ -108,7 +108,7 @@ class AskTest(unittest.TestCase):
         self.shift(q, "due_at", 60)
         self.assertEqual(len(ask.settle(self.gh)), 1)  # restarts once with the fallback
         self.claim("s2")
-        ar.finish(self.led, "s2", "blocked", reason="x", needs="권한", action="허용한다")
+        ar.finish(self.led, "s2", "blocked", reason="x", needs="권한", action="허용한다", **TASK)
         self.late(f"답변: {q['id']}\n저장했습니다")
         self.assertEqual(ask.settle(self.gh), [f"#7: {q['id']} 전달을 위해 작업 재개 요청"])
         self.assertEqual(ask.settle(self.gh), [])
@@ -217,7 +217,7 @@ class AskTest(unittest.TestCase):
         self.assertEqual(ask.settle(self.gh), [])
         got = ask.wait(self.box, q["id"], "s1", 0)
         self.assertEqual((got["state"], got["taken"]), ("answered", "s1"))
-        ar.finish(self.led, "s1", "blocked", reason="x", needs="로그인", action="로그인한다")
+        ar.finish(self.led, "s1", "blocked", reason="x", needs="로그인", action="로그인한다", **TASK)
         self.assertEqual(ask.settle(self.gh), [])  # it was read, so nothing restarts
 
     def test_waiting_stops_for_an_order_without_a_question_number(self):  # regression: #141
@@ -261,7 +261,11 @@ class AskTest(unittest.TestCase):
     def test_the_user_is_asked_only_for_named_reasons(self):
         self.claim()
         bad = [{}, {"needs": "권한"}, {"needs": "권한", "action": "켠다", "question": "Q-7-1"},
-               {"needs": "비용", "action": "무료 등급인지 알려 준다"}]  # what #87 did
+               {"needs": "권한", "action": "켠다"},  # no evidence that an AI cannot do it (#199)
+               {"needs": "권한", "action": "켠다", **TASK, "tried": ""}, {"needs": "권한", "action": "켠다", **TASK, "purpose": None},
+               {"needs": "권한", "action": "무엇을 켜나요?", **TASK}, {"needs": "권한", "action": "가" * 41, **TASK},
+               {"needs": "권한", "action": "켠다", **TASK, "link": "https://example.com/"},
+               {"needs": "비용", "action": "무료 등급 확인", **TASK}]  # what #87 did
         for more in bad:
             with self.assertRaises(ar.RunError, msg=more):
                 ar.finish(self.led, "s1", "blocked", reason="x", **more)
