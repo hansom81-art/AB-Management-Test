@@ -85,7 +85,7 @@ nav button {
 }
 nav b { margin-top: 10px; color: var(--text); font-size: var(--number); font-weight: 700; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 nav .tile { width: 36px; height: 36px; border-radius: 10px; }
-nav [aria-pressed="true"] span { color: var(--text); font-weight: 600; } /* the title of the list below says it too */
+nav [aria-pressed="true"] span:not(.tile) { color: var(--text); font-weight: 600; } /* the title of the list below says it too */
 @media (min-width: 640px) { nav { gap: var(--s2); } nav button { padding: 20px; } }
 @media (min-width: 900px) { nav { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .more { width: 100%; margin-top: var(--s1); border-color: transparent; color: var(--soft); font-size: var(--sub); }
