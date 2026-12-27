@@ -15,6 +15,13 @@ function world(at) {
     setProperty(k, v) { if (Buffer.byteLength(v) > 9216) throw new Error("property too large"); w.props[k] = v; },
     setProperties(all) { for (const [k, v] of Object.entries(all)) store.setProperty(k, v); },
   };
+  /** The first tab's rows are w.values; another tab brings its own `values`. */
+  const read = range => {
+    const tab = w.tabs.find(t => `'${t.title.replace(/'/g, "''")}'` === range);
+    if (!tab) throw new Error("range " + range);
+    const values = tab.sheetId === 7 ? w.values : tab.values ?? [];
+    return values.length ? { values: values.map(r => [...r]) } : {};
+  };
   class Clock extends Date { constructor(...a) { super(...(a.length ? a : [w.now])); } static now() { return w.now; } }
   const context = {
     Date: Clock, console,
@@ -29,7 +36,7 @@ function world(at) {
     },
     Sheets: { Spreadsheets: {
       get: () => { if (w.broken) throw new Error(w.broken); return { sheets: w.tabs.map(properties => ({ properties })) }; },
-      Values: { get: (id, range) => { if (range !== "'요청''접수'") throw new Error("range " + range); return w.values.length ? { values: w.values.map(r => [...r]) } : {}; } },
+      Values: { get: (id, range) => read(range), batchGet: (id, { ranges }) => { w.batches = (w.batches ?? 0) + 1; return { valueRanges: ranges.map(read) }; } },
     } },
     Utilities: {
       DigestAlgorithm: { SHA_256: "sha256" }, getUuid: () => crypto.randomUUID(), sleep: ms => { w.now += ms; },

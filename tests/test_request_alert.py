@@ -65,6 +65,13 @@ class RequestAlert(unittest.TestCase):
         for path in (ALERT / "alert.js", ALERT / "sw.js"):
             self.assertNotRegex(path.read_text(), r"localStorage|sessionStorage|indexedDB|caches|document\.cookie|innerHTML|fetch\(|XMLHttpRequest|sendBeacon", path)
 
+    def test_the_phone_keeps_only_the_address_of_the_screen(self):
+        code = (ALERT / "door.js").read_text()
+        self.assertEqual(re.findall(r"\.put\(([^)]*)\)", code), ['app, "app"'])
+        for name in ("alert.js", "sw.js"):
+            for value in re.findall(r"requestDoor\.set\(([\w.]+)\)", (ALERT / name).read_text()):
+                self.assertRegex((ALERT / name).read_text(), rf"if \(APP\.test\({re.escape(value)}\)\)[^\n]*requestDoor\.set\({re.escape(value)}\)")
+
     def test_the_copied_code_is_current(self):
         self.assertTrue(build.TARGET.read_text() == build.module(), "python3 prototypes/request-alert/build.py를 실행하세요")
         self.assertEqual(build.LATEST.read_text(), build.latest(), "python3 prototypes/request-alert/build.py를 실행하세요")

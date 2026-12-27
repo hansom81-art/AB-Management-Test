@@ -91,7 +91,8 @@ export function cases(shown, chosen, change) {
 export function requests(shown) {
   const linked = shown.requests.reduce((n, r) => n + r.cases.length, 0);
   return [views("requests"),
-    el("p", { class: "notice" }, "기존 업무 협조 요청서는 그대로 씁니다. 이 목록은 요청과 안건을 잇는 시험이며 요청서와 연결되어 있지 않습니다."),
+    el("a", { class: "button", href: "alert/" }, "실제 업무 요청 열기"),
+    el("p", { class: "notice" }, "아래 목록은 요청과 안건을 잇는 시험용 예시이며 요청서와 연결되어 있지 않습니다. 실제 요청은 위 버튼으로 열고, 본인의 Google 로그인 뒤에만 보입니다."),
     el("p", { class: "soft", id: "total" }, `요청 ${shown.requests.length}건 · 연결된 안건 ${linked}건`),
     shown.requests.length ? el("ul", { class: "list" }, shown.requests.map(r => el("li", { class: "panel" },
       el("div", { class: "words" }, badge(r.state), el("strong", {}, r.title), soft(`${r.from} · ${date(day(r.at))} 접수 · 받은 사람 ${r.by}`)),

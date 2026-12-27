@@ -197,6 +197,17 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
   assert.ok(both.every(n => n.stay && n.vibrate.length && n.data.u === APP && n.data.g >= 1));
   await deliver({ ...sent[0], k: "again", c: 2 });
   await until(l => l.length === 2 && l.some(n => n.body.startsWith("2번째 알림"))); // replaced, not piled up
+  await deliver({ ...sent[0], b: "시설 · 3층 누수" });
+  await until(l => l.length === 2 && l.some(n => n.body === "시설 · 3층 누수"));
+  await deliver({ k: "month" });
+  await until(l => l.some(n => n.title === "월별 요청 탭을 확인해 주세요"));
+  // An alert is enough for this phone to know where the owner's screen is: no new registration (#256).
+  await phone.goto("about:blank");
+  await phone.goto(base);
+  await phone.getByRole("link", { name: "업무 요청 열기" }).waitFor();
+  assert.equal(await phone.locator("#open").getAttribute("href"), APP);
+  assert.ok(await phone.locator("#setup").isHidden());
+  await fits(phone, "바로 열기");
   await deliver({ k: "day", n: 0 });
   await until(l => l.some(n => n.title.includes("정상 작동") && n.silent && !n.stay));
   await deliver("not json");
@@ -206,7 +217,7 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
 
   // What a tap opens, checked in the worker: opening a window needs a real tap that a test cannot make.
   const code = fs.readFileSync(path.join(ROOT, "docs/workspace/alert/sw.js"), "utf8"), on = {}, opened = [];
-  new Function("self", "importScripts", code)({ releaseLog: { opened: async () => {} }, location: base + "sw.js", addEventListener: (k, f) => { on[k] = f; }, clients: { openWindow: u => opened.push(u) } }, () => {});
+  new Function("self", "importScripts", code)({ requestDoor: { set: async () => {} }, releaseLog: { opened: async () => {} }, location: base + "sw.js", addEventListener: (k, f) => { on[k] = f; }, clients: { openWindow: u => opened.push(u) } }, () => {});
   const data = both.find(n => n.title.startsWith("긴급")).data;
   for (const d of [data, { u: null }]) on.notificationclick({ notification: { data: d, close() {} }, waitUntil() {} });
   assert.deepEqual([opened[0], opened[1]], [`${APP}?r=${data.r}&s=${data.s}&g=${data.g}`, base]);
@@ -236,6 +247,16 @@ const HEAD = ["접수번호", "요청일", "요청부서", "요청자", "요청 
     await settings.locator("#news").getByText("꺼져 있습니다").waitFor();
     assert.deepEqual(w.triggers.map(t => t.name), ["tick"]);
     await shot(settings, "news");
+    await settings.getByLabel("알림에 신청 내용의 요지 보이기").check();
+    await settings.getByLabel(/모든 새 요청을 근무시간 밖에도/).check();
+    await settings.getByLabel(/더 보여도 되는 낱말/).fill("제세동기, 카드키");
+    await settings.getByRole("button", { name: "알림 내용 저장" }).click();
+    await settings.getByText("저장했습니다. 다음 알림부터").waitFor();
+    const { preview, previewWords, newAnytime } = w.run("view").policy;
+    assert.deepEqual([preview, previewWords, newAnytime], [true, ["제세동기", "카드키"], true]);
+    await fits(settings, "알림 내용");
+    if (SHOTS) await settings.locator("#preview").screenshot({ path: path.join(SHOTS, "preview.png") });
+    w.run("setPolicy", { ...w.run("view").policy, preview: false, previewWords: [], newAnytime: false });
     await settings.close();
     w.pushes.length = 0;
   }
