@@ -13,6 +13,8 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-run"))
 import agent_run as ar  # noqa: E402
 
+TASK = {"purpose": "합성 기능 사용", "link": "https://claude.ai/code/routines", "tried": "이 세션의 도구로는 설정을 바꿀 수 없음"}
+
 
 def ago(seconds):
     then = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=seconds)
@@ -154,7 +156,7 @@ class AgentRunTest(unittest.TestCase):
         time.sleep(0.3)
         self.assertLess(ar.age(self.led.attempts()[0]["heartbeat_at"]), 5)
         ar.finish(self.led, "s1", "blocked", reason="승인 필요",
-                  needs="권한", action="설정을 켠다")
+                  needs="권한", action="설정을 켠다", **TASK)
         loop.join(5)
         self.assertFalse(loop.is_alive())
         self.assertEqual(self.led.attempts()[0]["state"], "blocked")
@@ -167,7 +169,7 @@ class AgentRunTest(unittest.TestCase):
     def test_resume_after_a_long_block_restarts_the_clock(self):
         self.claim()
         ar.finish(self.led, "s1", "blocked", reason="승인 필요",
-                  needs="권한", action="설정을 켠다")
+                  needs="권한", action="설정을 켠다", **TASK)
         self.age_record(0, "created_at", ar.TOTAL_LIMIT + 5)
         self.run_step("pass")
         self.assertIsNone(ar.expired(self.led.attempts()[0]))
@@ -237,7 +239,7 @@ class AgentRunTest(unittest.TestCase):
     def test_blocked_session_cannot_resume_after_takeover(self):
         self.claim()
         ar.finish(self.led, "s1", "blocked", reason="승인 필요",
-                  needs="권한", action="설정을 켠다")
+                  needs="권한", action="설정을 켠다", **TASK)
         self.claim("s2")
         with self.assertRaises(ar.RunError):
             self.run_step("pass")

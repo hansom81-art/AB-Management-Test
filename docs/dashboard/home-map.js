@@ -2,7 +2,6 @@
 // It uses the same cards and the same evidence as the lists and the Map. It judges nothing by itself.
 import { ago, kindOf, KINDS } from "./model.js";
 import { clock, el, heading, link, tile } from "./dom.js";
-import { mask } from "./help.js";
 import { place, track } from "./map.js";
 
 const CHIPS = 3, ROWS = 8; // work numbers in one box, and lines in the panel, before "모두 보기"
@@ -25,17 +24,10 @@ const said = x => `${x.word}${x.at ? ` · 마지막 확인 ${clock(x.at)}` : ""}
 const $ = id => document.getElementById(id);
 const fact = (name, ...value) => el("div", {}, el("dt", {}, name), el("dd", {}, ...value));
 
-/** Why it does not move on, or null while nothing holds it up. */
-export function holdup(c) {
-  if (place(c) === "unknown") return c.status.label;
-  if (!["trouble", "decide"].includes(c.status.tab)) return c.warnings[0] ?? null;
-  return c.ask?.cause || mask(c.reason) || c.status.label;
-}
-
 export class HomeMap {
-  /** `open`: shows the card of a piece of work. `flow`: its nine steps. `all`: a list below. */
-  constructor({ saved, keep, open, flow, all }) {
-    Object.assign(this, { keep, open, flow, all, chosen: STOPS[saved?.at] || saved?.task ? saved : null, cards: [], drawn: "" });
+  /** `summary`: the same facts and buttons as on the card. `open`: shows the card of a piece of work. `flow`: its nine steps. `all`: a list below. */
+  constructor({ saved, keep, open, flow, all, summary }) {
+    Object.assign(this, { keep, open, flow, all, summary, chosen: STOPS[saved?.at] || saved?.task ? saved : null, cards: [], drawn: "" });
     $("legend").replaceChildren(...Object.entries(KINDS).map(([kind, name]) => el("li", { className: `k-${kind}` },
       el("span", { className: "dot-mark" }), name)));
     for (const at of Object.keys(STOPS)) $(`at-${at}`).addEventListener("click", () => this.pick({ at }));
@@ -135,18 +127,18 @@ export class HomeMap {
   }
 
   task(c, now) {
-    const at = place(c), why = holdup(c), way = track(c, now);
-    const card = el("button", { type: "button", id: "where-card", className: "main" }, c.status.tab === "decide" ? "조치하기" : "업무 카드 열기");
+    const at = place(c), way = track(c, now);
+    const card = el("button", { type: "button", id: "where-card" }, "업무 카드 열기");
     card.addEventListener("click", () => this.open(c.number));
     const steps = el("button", { type: "button", id: "where-flow" }, "전체 단계 보기");
     steps.addEventListener("click", () => this.flow(c.number));
+    const more = el("details", { className: "fold", open: this.more === c.number }, el("summary", { id: "where-more" }, "상세 기록"),
+      el("dl", {}, way.current && at !== "unknown" ? fact("현재 단계", way.summary.split(" · ")[0]) : null,
+        c.lastStep ? fact("마지막 기록", `${c.lastStep.text} · ${ago(c.lastStep.at, now)}`) : null),
+      el("p", { className: "actions" }, card, steps));
+    more.firstChild.addEventListener("click", () => { this.more = more.open ? null : c.number; });
     return [this.top(heading(c)),
       el("p", { className: `k-${kindOf(c.status)}` }, el("strong", { className: "badge" }, c.status.label), " · ", link(c.url, `이슈 #${c.number}`)),
-      el("dl", {}, fact("위치", `${STOPS[at]?.name ?? "지도에 없음 (정리된 기록)"}${way.current && at !== "unknown" ? ` · ${way.summary.split(" · ")[0]}` : ""}`),
-        fact("담당", c.next.who || (["done", "past"].includes(c.status.tab) ? "없음" : "확인 안 됨")),
-        why ? fact("멈춘 이유", why) : null,
-        fact("다음 행동", (c.next.text || "없음").replace("아래 요청", "업무 카드의 요청")),
-        c.lastStep ? fact("마지막 기록", `${c.lastStep.text} · ${ago(c.lastStep.at, now)}`) : null),
-      el("p", { className: "actions" }, card, steps)];
+      ...this.summary(c, now), more];
   }
 }

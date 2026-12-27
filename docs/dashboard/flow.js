@@ -5,7 +5,7 @@ import { LIMIT, REPO, WEB } from "./model.js";
 
 const APPS = { "chatgpt-codex-connector": "GPT", claude: "Claude" };
 const ORDER = /^\s*\[GPT\s*(?:→|->)\s*(Claude|Muse)\]\s*/; // Muse: docs/muse-mailbox.md
-const RECEIPT = /^[\s*#>]*(확인|답변|불가|종료)[\s*]*[:：][\s*]*((?:[CQ]-\d+(?:-\d+)?[\s,*]*)+)/gm;
+const RECEIPT = /^[\s*#>]*(확인|답변|불가|종료)[\s*]*[:：][\s*]*((?:(?:[CQ]-\d+(?:-\d+)?|N-\d+-gpt-[0-9a-z]+(?:-\d+)?)[\s,*]*)+)/gm;
 const REPLIED = { 확인: "received", 답변: "answered", 불가: "declined", 종료: "stopped" };
 const ASKED = { open: "waiting", acked: "received", answered: "answered", declined: "declined",
   stopped: "stopped", expired: "stalled" };
@@ -20,7 +20,7 @@ export function readNote(raw) {
   if (!from || raw.user?.login !== REPO.split("/")[0] || body.includes("<!-- ") || Number.isNaN(at)) return null;
   const issue = Number(/\/issues\/(\d+)$/.exec(raw.issue_url || "")?.[1]);
   const receipts = [...body.matchAll(RECEIPT)].flatMap(([, word, ids]) =>
-    ids.match(/[CQ]-\d+(?:-\d+)?/g).map(id => ({ id, state: REPLIED[word] })));
+    ids.match(/N-\d+-gpt-[0-9a-z]+(?:-\d+)?|[CQ]-\d+(?:-\d+)?/g).map(id => ({ id, state: REPLIED[word] })));
   return { id: raw.id, issue, note: true, from, at, receipts, order: from === "GPT" && (ORDER.exec(body)?.[1] ?? null), // the AI it is for
     text: mask(body.replace(ORDER, "").split("\n")[0].replace(/^(?:#+\s|>)\s*/, "")).slice(0, 160),
     url: `${WEB}/issues/${issue}#issuecomment-${Number(raw.id)}` };

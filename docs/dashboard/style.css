@@ -129,6 +129,17 @@ time { display: inline-block; max-width: 100%; } /* whole on one line if it fits
 .actions .main, .actions .copy { flex: 1 0 100%; }
 .k-done .actions .main, .k-wait .actions .main { flex: 1 1 auto; background: transparent; color: var(--text); font-weight: 500; border-color: var(--edge); }
 .actions .copy { border-color: var(--go); color: var(--go); font-weight: 600; }
+/* The detail screen (#199): three facts, one action, two requests. The rest is folded. */
+.brief dt { flex-basis: 5.5em; } .brief dd { font-weight: 600; }
+.senders .actions a { flex: 1 1 9em; min-width: 0; padding: 8px 10px; }
+.actions .send { border-color: var(--go); color: var(--go); font-weight: 600; }
+.actions .sent { border-color: var(--line); }
+.delivery { display: flex; gap: var(--s1); align-items: baseline; margin-top: var(--s1); font-size: var(--sub); }
+.delivery a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.fold { border-top: 1px solid var(--line); } details .fold { margin-top: var(--s1); }
+.card .fold > summary, .fold > summary { min-height: 48px; padding: 0; color: var(--soft); font-size: .9375rem; }
+.card .fold > summary::after { margin-left: auto; }
+.card .fold[open] { padding-bottom: var(--s1); }
 textarea {
   width: 100%; padding: 12px; font: inherit; font-size: 1rem; border: 1px solid var(--edge); border-radius: 12px;
   background: var(--bg); color: var(--text);
@@ -177,20 +188,20 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #overview h2, #overview > p { padding: 0 6px; }
 #overview-note, #overview-key { color: var(--soft); font-size: var(--tiny); }
 #overview-key { margin-top: 12px; }
-#overview ol { --gap: 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap) 12px; margin: 14px 0 0; padding: 0; list-style: none; }
-#overview li { --who: var(--edge); --way: solid; --wide: 2px; --ink: var(--edge); position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; border: 2px solid var(--who); border-radius: 16px; line-height: 1.35; }
-#overview li:not(.who-claude, .who-gemini) { grid-column: 1 / -1; justify-self: center; width: min(100%, 300px); }
+#overview-way { --gap: 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap) 12px; margin: 14px 0 0; padding: 0; list-style: none; }
+#overview-way li { --who: var(--edge); --way: solid; --wide: 2px; --ink: var(--edge); position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; border: 2px solid var(--who); border-radius: 16px; line-height: 1.35; }
+#overview-way li:not(.who-claude, .who-gemini) { grid-column: 1 / -1; justify-self: center; width: min(100%, 300px); }
 #overview .who-gpt, #overview .who-check { --who: var(--ok); } #overview .who-claude { --who: var(--ask); } /* the colours of the AIs, not of states */ #overview .who-gemini { --who: var(--go); }
-#overview li.here { background: var(--bg); box-shadow: 0 0 0 2px var(--who); }
-#overview li > button { flex-direction: row; flex-wrap: wrap; gap: 0 6px; align-items: baseline; align-content: center; width: 100%; min-width: 0; padding: 8px 6px; border: 0; border-radius: 14px; font-weight: 400; line-height: 1.35; }
-#overview li b { color: var(--who); font-size: 1.0625rem; font-weight: 700; }
+#overview-way li.here { background: var(--bg); box-shadow: 0 0 0 2px var(--who); }
+#overview-way li > button { flex-direction: row; flex-wrap: wrap; gap: 0 6px; align-items: baseline; align-content: center; width: 100%; min-width: 0; padding: 8px 6px; border: 0; border-radius: 14px; font-weight: 400; line-height: 1.35; }
+#overview-way li b { color: var(--who); font-size: 1.0625rem; font-weight: 700; }
 #overview .who-user b, #overview .who-done b { color: var(--text); }
-#overview li strong { font-size: var(--sub); font-weight: 600; }
-#overview li span { flex: 0 0 100%; min-width: 0; color: var(--soft); font-size: var(--tiny); }
+#overview-way li strong { font-size: var(--sub); font-weight: 600; }
+#overview-way li > button > span { flex: 0 0 100%; min-width: 0; color: var(--soft); font-size: var(--tiny); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; padding: 0 4px 6px; }
 .chips:empty { display: none; }
 .chip { --mark: var(--edge); --ink: var(--off); gap: 3px; min-width: 44px; padding: 0 7px; border-color: var(--mark); border-radius: 14px; background: var(--card); font-size: var(--sub); font-weight: 600; font-variant-numeric: tabular-nums; }
-.chip .tile { width: 18px; height: 18px; border-radius: 6px; }
+.chip .tile { flex: none; width: 18px; height: 18px; border-radius: 6px; }
 .chip svg { width: 14px; height: 14px; stroke-width: 2.4; }
 .chip[aria-expanded="true"] { background: var(--text); border-color: var(--text); color: var(--card); }
 #where { margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--bg); font-size: .9375rem; }
@@ -211,7 +222,7 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #overview [data-in="bad"] .who-claude::before, #overview [data-in="bad"] .who-gpt::after,
 #overview [data-out="bad"] .who-claude::after, #overview [data-out="bad"] .who-check::before { --wide: 4px; --ink: var(--check); }
 #overview [data-in="ok"] .who-gpt::after, #overview [data-in="bad"] .who-gpt::after { --way: solid; }
-#overview li::before, #overview li::after { position: absolute; box-sizing: border-box; border: 0 var(--way) var(--ink); }
+#overview-way li::before, #overview-way li::after { position: absolute; box-sizing: border-box; border: 0 var(--way) var(--ink); }
 #overview .who-gpt::before, #overview .who-done::before { content: ""; bottom: calc(100% + 2px); left: calc(50% - 1px); height: var(--gap); border-left-width: 2px; }
 #overview .who-claude::before, #overview .who-gemini::before { content: ""; bottom: calc(100% + 2px); width: calc(50% + 8px); height: calc(var(--gap) / 2); border-top-width: var(--wide); }
 #overview .who-claude::after, #overview .who-gemini::after { content: ""; top: calc(100% + 2px); width: calc(50% + 8px); height: calc(var(--gap) / 2); border-bottom-width: var(--wide); }
@@ -223,11 +234,12 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #overview .who-gpt::after { top: calc(100% + 2px); } #overview .who-check::before { bottom: calc(100% + 2px); }
 /* Wide screens: the same way from left to right. Both rows are equally high, so the parting is in the middle. */
 @media (min-width: 900px) {
-  #overview { padding: 24px; }
-  #overview ol { --gap: 32px; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 12px var(--gap); margin-top: 20px; }
-  #overview li:not(.who-claude, .who-gemini) { grid-column: auto; grid-row: 1 / 3; align-self: center; width: 100%; min-height: 112px; }
+  #overview { padding: 16px 24px 14px; }
+  #overview-key { margin-top: 8px; }
+  #overview-way { --gap: 32px; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 12px var(--gap); margin-top: 14px; }
+  #overview-way li:not(.who-claude, .who-gemini) { grid-column: auto; grid-row: 1 / 3; align-self: center; width: 100%; min-height: 112px; }
   #overview .who-claude { grid-area: 1 / 3; } #overview .who-gemini { grid-area: 2 / 3; }
-  #overview li > button { padding: 12px 8px; }
+  #overview-way li > button { padding: 12px 8px; }
   #overview .who-gpt::before, #overview .who-done::before { inset: calc(50% - 1px) calc(100% + 2px) auto auto; width: var(--gap); height: 0; border-width: 2px 0 0; }
   #overview .who-gpt::after, #overview .who-check::before { inset: calc(50% - 1px) auto auto calc(100% + 2px); width: calc(var(--gap) / 2); height: 0; border-width: var(--wide) 0 0; }
   #overview .who-check::before { inset: calc(50% - 1px) calc(100% + 2px) auto auto; }

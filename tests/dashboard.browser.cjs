@@ -68,7 +68,7 @@ async function main() {
       const [centre, tabs, list] = await Promise.all(["#overview", "#tabs", "#cards"].map(s => page.locator(s).boundingBox()));
       assert.ok(centre.y - banner.height - 8 < height * .3, `${name}: the map starts at ${centre.y}`);
       assert.ok(centre.y + centre.height <= tabs.y && tabs.y + tabs.height < list.y, `${name}: the map is above the numbers and the list`);
-      if (width >= 900) assert.ok(centre.y + centre.height < height, `${name}: the whole map is on the first screen`);
+      if (width >= 900) assert.ok(centre.y + centre.height < height, `${name}: the whole map is on the first screen (${centre.y + centre.height})`);
       for (const tab of TABS) {
         await page.click(`#tab-${tab}`);
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -80,7 +80,12 @@ async function main() {
         // Every card opens, finished ones too, and offers the message and both AIs.
         await page.locator(".card summary").first().click();
         const card = page.locator(".card").first();
+        await card.locator("textarea").waitFor({ state: "attached" });
+        assert.equal(await card.locator("textarea").isVisible(), false); // folded until asked for
+        for (const f of await card.locator(".fold > summary").all()) await f.click();
         await card.locator("textarea").waitFor();
+        const asks = await card.locator(".send").allTextContents();
+        assert.deepEqual(asks, ["done", "past"].includes(tab) ? [] : ["GPT에게 조치 요청", "Claude에게 조치 요청"]);
         assert.deepEqual(await card.locator("h3").allTextContents().then(all => all.filter(t => /^(GPT|Claude)$/.test(t))), ["GPT", "Claude"]);
         assert.match(await card.textContent(), /메시지 복사GPT 열기Claude (세션 )?열기/);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${tab} opened`);
@@ -88,10 +93,10 @@ async function main() {
           && b.getBoundingClientRect().height < 43.5).map(b => b.textContent));
         assert.deepEqual(low, [], `${name} ${tab} opened`);
       }
-      assert.deepEqual(await page.locator("nav span").allTextContents(), ["진행 중", "완료", "조치 필요", "검증 중"]);
+      assert.deepEqual(await page.locator("nav span:not(.tile)").allTextContents(), ["진행 중", "완료", "조치 필요", "검증 중"]);
       // The way of the work (#181, #188): every stop is readable, and the two ways part after GPT and join before the check.
-      const parts = await page.$$eval("#overview li", all => Object.fromEntries(all.map(li => {
-        const { x, y, width, height } = li.getBoundingClientRect(), words = [...li.querySelectorAll("b, strong, span")];
+      const parts = await page.$$eval("#overview-way > li", all => Object.fromEntries(all.map(li => {
+        const { x, y, width, height } = li.getBoundingClientRect(), words = [...li.querySelectorAll(":scope > button > *")];
         return [li.className.split(" ")[0].slice(4), { x, y, right: x + width, end: y + height, middle: x + width / 2, centre: y + height / 2, text: words.map(c => c.textContent).join("|"),
           small: Math.min(...words.map(c => parseFloat(getComputedStyle(c).fontSize))), color: getComputedStyle(li).borderTopColor }];
       })));
@@ -105,7 +110,7 @@ async function main() {
       assert.ok(Object.values(parts).every(p => p.small >= 13));
       assert.deepEqual([gpt, claude, gemini, check].map(p => p.color), ["rgb(0, 130, 48)", "rgb(188, 79, 0)", "rgb(0, 102, 204)", "rgb(0, 130, 48)"]);
       // Every line really touches the boxes: a border drawn outside a box starts at one and ends at the next.
-      const lines = await page.$$eval("#overview li", all => all.flatMap(li => ["::before", "::after"].map(which => {
+      const lines = await page.$$eval("#overview-way > li", all => all.flatMap(li => ["::before", "::after"].map(which => {
         const s = getComputedStyle(li, which), b = li.getBoundingClientRect();
         if (s.content === "none") return null;
         const x = b.x + 2 + parseFloat(s.left), w = parseFloat(s.width), y = b.y + 2 + parseFloat(s.top), h = parseFloat(s.height);
@@ -125,19 +130,27 @@ async function main() {
       assert.deepEqual(lines.map(l => [l.of, ...l.way].join(" ")), ["gpt::before dashed", "gpt::after solid", "claude::before solid", "claude::after solid",
         "gemini::before dotted", "gemini::after dotted", "check::before solid", "done::before dashed"]);
       // Every open piece of work stands where its next step is, the stuck ones first.
+      assert.deepEqual(await page.$$eval("#legend li", all => all.map(l => [l.textContent, getComputedStyle(l.firstChild).backgroundColor])), [["완료", "rgb(52, 199, 89)"],
+        ["진행 중", "rgb(10, 132, 255)"], ["조치 필요", "rgb(255, 59, 48)"], ["점검 중", "rgb(255, 214, 10)"], ["대기", "rgb(142, 142, 147)"]]);
+      const under = await page.evaluate(() => ["overview-note", "legend", "overview-way"].map(id => document.getElementById(id).getBoundingClientRect().y));
+      assert.ok(under[0] < under[1] && under[1] < under[2], `${name}: the legend is right under the note`);
+      assert.deepEqual(await page.$$eval("#chip-907 .tile, #chip-921 .tile, #chip-904 .tile", all => all.map(t => getComputedStyle(t).backgroundColor)).then(c => c.slice(0, 2)), ["rgb(255, 59, 48)", "rgb(255, 214, 10)"]);
       assert.deepEqual(await page.$$eval(".chips", all => all.map(c => c.textContent)), ["#907#908", "#921#916#917+3", "#906#901#905+2", "", "#924"]);
       await page.click("#chip-921");
-      assert.match(await page.innerText("#where"), /답하지 않음[^]*정체 · GPT 답변 없음[^]*위치\s*GPT · 5단계 실행[^]*담당\s*GPT[^]*멈춘 이유\s*무료 등급 확인 필요[^]*다음 행동\s*GPT 대화창에서 업무 카드의 요청/);
-      assert.deepEqual(await page.$$eval("#overview li.here", all => all.map(l => l.className)), ["who-gpt here"]);
+      assert.match(await page.innerText("#where"), /답하지 않음[^]*정체 · GPT 답변 없음[^]*멈춘 이유\s*무료 등급 확인 필요[^]*GPT에게 조치 요청\s*Claude에게 조치 요청/);
+      assert.doesNotMatch(await page.innerText("#where"), /위치|담당|\?/);
+      assert.deepEqual(await page.$$eval("#overview-way > li.here", all => all.map(l => l.className)), ["who-gpt here"]);
       const panel = await page.locator("#where").boundingBox();
       assert.ok(panel.y >= 0 && panel.y + panel.height <= height + 1, `${name}: the answer is on the screen`);
       if (shots) await page.screenshot({ path: `${shots}/${name}-overview.png` });
+      await page.click("#where-more");
       await page.click("#where-flow"); // its nine steps
       assert.equal(await page.inputValue("#map-task"), "921");
       await page.click("#map-close");
       await page.click("#rest-gpt"); // the rest of that stop, then one of them, then its card
       assert.equal(await page.locator("#where li").count(), 6);
       await page.click("#row-923");
+      await page.click("#where-more");
       await page.click("#where-card");
       await page.waitForSelector("#tab-trouble[aria-pressed=true]");
       assert.equal(await page.evaluate(() => document.activeElement.id), "more-923");
@@ -189,7 +202,7 @@ async function main() {
       await page.focus("#need-907");
       await page.keyboard.press("Enter");
       await page.waitForSelector("#tab-decide[aria-pressed=true]");
-      await page.waitForSelector("#words-907");
+      await page.waitForSelector("#words-907", { state: "attached" });
       assert.equal(await page.evaluate(() => document.activeElement.id), "more-907");
       // Dark is kept for the next start and is there before the page is drawn.
       await page.click("#open-settings");
@@ -489,6 +502,19 @@ async function main() {
       await page.click("#tab-decide");
       const card = page.locator(".card:has(#more-907)");
       await page.click("#more-907");
+      // Both requests open filled in, and stay unproven until a record says otherwise (#199).
+      await context.route(/github\.com\/.*issues\/new/, route => route.fulfill({ body: "form" }));
+      for (const [ai, host, words] of [["GPT", "chatgpt.com", /전송을 눌러야/], ["Claude", "github.com", /이슈 등록을 눌러야/]]) {
+        const [popup] = await Promise.all([context.waitForEvent("page"), card.getByText(`${ai}에게 조치 요청`, { exact: true }).click()]);
+        await popup.waitForURL(u => u.host === host);
+        assert.match(decodeURIComponent(popup.url()), new RegExp(`N-907-${ai.toLowerCase()}-`));
+        await popup.close();
+        await card.getByText(`${ai} · 전달 미확인`).waitFor();
+        assert.match(await card.textContent(), words);
+        assert.equal(await card.getByText(`${ai} 요청 화면 다시 열기`).count(), 1);
+      }
+      if (shots) await card.screenshot({ path: `${shots}/${name}-sent.png` });
+      await page.click("#fold-907-words");
       await page.click("#copy-907");
       await page.waitForSelector("#said:has-text('복사했습니다')");
       const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -502,9 +528,11 @@ async function main() {
       assert.match(await card.textContent(), /GPT: 관련 대화 주소가 기록되지 않아/);
       const count = await page.textContent("#tab-decide b");
       await page.click("#mark-907");
-      assert.match(await card.textContent(), /확인 대기.*확인 전입니다/);
+      assert.match(await card.textContent(), /확인 대기[^]*확인 전입니다/);
       await page.waitForTimeout(1100); // demo times move with the clock; the mark must not depend on them
       await page.reload();
+      await card.getByText("GPT · 전달 미확인").waitFor(); // kept over a restart of the page
+      await page.click("#fold-907-words");
       await page.waitForSelector("#mark-907[aria-pressed=true]");
       assert.equal(await page.textContent("#tab-decide b"), count); // a mark never resolves anything
       if (shots) await card.screenshot({ path: `${shots}/${name}-marked.png` });
@@ -643,6 +671,7 @@ async function main() {
       await app.goto(url);
       await app.click("#tab-decide");
       await app.click("#more-908");
+      await app.click("#fold-908-words");
       await app.waitForSelector("#copy-908");
       await app.clock.fastForward(20e3); // the read on the screen is no longer from this moment
       return app;

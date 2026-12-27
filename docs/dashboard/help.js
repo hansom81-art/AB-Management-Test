@@ -1,6 +1,6 @@
-// The request a user can paste into GPT or Claude, and where the two buttons lead.
+// The request for GPT or Claude, how the two buttons deliver it, and the text that can still be copied.
 // Pure functions. Everything here is built from the public card, never from tokens or cookies.
-import { REPO } from "./model.js";
+import { REPO, WEB } from "./model.js";
 
 const HOME = { gpt: "https://chatgpt.com/", claude: "https://claude.ai/code" };
 
@@ -79,4 +79,56 @@ export function message(card, readAt, marked = false) {
       : `본문 첫 줄이 "후속: #${card.number}"인 새 이슈를 등록하고`}, Claude는 이 대화에서 남은 부분을 이어서 하세요. 재개된 증거(실행 기록)까지 확인해 알려 주세요.`,
     "5. 비밀번호, 토큰, 개인정보, 병원 자료는 묻거나 이슈에 적지 마세요.",
   ].filter(line => line !== null).join("\n");
+}
+
+const AI = { gpt: "GPT", claude: "Claude" };
+/** N-<issue>-<ai>-<state>[-<try>]. The same state gives the same ID, so work.py sees a second press as a duplicate. */
+export function requestOf(value) {
+  const found = /^N-(\d+)-(gpt|claude)-[0-9a-z]+(?:-\d+)?$/.exec(value || "");
+  return found && { id: found[0], issue: +found[1], ai: AI[found[2]] };
+}
+
+/** Short, stable and not secret: it only tells one state of a card from the next. */
+function stamp(words) {
+  let h = 0x811c9dc5;
+  for (const c of words) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0;
+  return h.toString(36).padStart(7, "0");
+}
+
+function order(card, id) {
+  const a = card.ask, line = (name, value) => value ? `${name}: ${value}` : null;
+  return [
+    `대상: ${card.url}`, line("PR", card.pull?.url), `상태: ${card.status.label}`,
+    line("원인", a?.cause || mask(card.reason)), line("기록된 조치", a?.action), line("권한 유형", a?.kind), line("조치 목적", a?.purpose),
+    line("질문 ID", card.question?.name),
+    "",
+    "할 일",
+    "1. 최신 이슈, 실행 기록, PR 재조회. 이미 해결된 건이면 근거를 남기고 종료. 다른 세션이 실행 중이면 중복 실행 금지.",
+    "2. 기존 승인과 권한, 다른 방법을 먼저 확인. AI가 할 수 있으면 직접 끝까지 처리. 같은 요청의 반복이면 근본 원인 수정과 회귀 검증.",
+    "3. 본인 인증, 사용자만 가능한 설정, 비용, 승인 필요 PR일 때만 사용자에게 한 가지 행동과 바로 갈 주소를 요청.",
+    `4. 완료 조건: 실제 결과의 확인 근거. #${card.number}의 상태에 결과 반영.`,
+    "5. 이 요청은 비용, 새 권한, 병합의 승인이 아님. 병합은 docs/auto-merge.md 기준. 비밀값과 개인·병원 자료 기재 금지.",
+    `요청 ID: ${id}`,
+  ].filter(l => l !== null).join("\n");
+}
+
+/**
+ * One delivery per AI. Neither service lets a page send in the user's name without a token, and a token must not be in a
+ * browser. So the button opens the official form with everything filled in, and the user's own login sends it.
+ * Claude: a new issue, which starts a session. GPT: a ChatGPT conversation, which reports back on the issue.
+ */
+export function deliveries(card) {
+  const state = stamp([card.number, card.record, card.steps.length, card.pull?.number, card.pull?.state].join("|"));
+  return Object.entries(AI).map(([key, ai]) => {
+    const base = `N-${card.number}-${key}-${state}`, sent = card.sent.filter(s => s.ai === ai);
+    const tries = sent.filter(s => (s.id === base || s.id.startsWith(`${base}-`)) && s.failed).length;
+    const id = tries ? `${base}-${tries + 1}` : base, live = sent.find(s => !s.failed && !s.over) ?? sent.find(s => s.id === id && !s.failed) ?? null;
+    const url = ai === "Claude"
+      ? `${WEB}/issues/new?${new URLSearchParams({ title: `[NEXUS → Claude] ${mask(card.title.replace(/^\[[^\]]*\]\s*/, "")).slice(0, 80)} — 조치 요청`,
+        body: `후속: #${card.number}\n요청: ${id}\n구분: 시험\n\n${order(card, id)}` })}`
+      : `${HOME.gpt}?${new URLSearchParams({ q: `GitHub 저장소 ${REPO}의 조치 요청. 연결된 GitHub 앱으로 처리.\n`
+        + `먼저 이슈 #${card.number}에 첫 줄이 "확인: ${id}"인 댓글 등록. 끝나면 첫 줄이 "답변: ${id}"인 댓글로 결과와 근거 등록. 할 수 없으면 "불가: ${id}"와 이유 등록. 댓글을 쓸 수 없으면 그 사실을 이 대화에 표시.\n`
+        + `Claude의 실행이 필요하면 본문 첫 줄이 "후속: #${card.number}"인 새 이슈 등록.\n\n${order(card, id)}` })}`;
+    return { ai, id, url, live };
+  });
 }

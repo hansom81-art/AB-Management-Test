@@ -45,9 +45,10 @@ export function demo(now) {
   issue(907, "사용자 승인이 필요함", 60);
   record(907, "blocked", [[59, "accepted"], [50, "blocked"]], 50,
     { reason: "설정 변경에 사용자 승인이 필요함",
-      needs: "권한", action: "저장소 설정에서 합성 스위치를 켜세요." });
+      needs: "권한", action: "저장소 설정에서 합성 스위치를 켜세요.",
+      purpose: "합성 기능 자동 실행", link: "https://claude.ai/code/routines" });
   issue(908, "검증을 통과하고 병합을 기다림", 70);
-  pull(909, "합성 PR (#908)", 60, "open", false);
+  pull(909, "승인 필요: 합성 PR (#908)", 60, "open", false);
   record(908, "succeeded", [[69, "accepted"], [65, "running"], [64, PASS], [55, "succeeded"]], 55,
     { pr: 909, ...actions });
   issue(910, "승인 대기로 끝났지만 이미 병합됨", 200);

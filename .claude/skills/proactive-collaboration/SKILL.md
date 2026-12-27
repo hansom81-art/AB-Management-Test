@@ -46,7 +46,7 @@ python3 scripts/agent-run/ask.py wait --issue N --id Q-N-1
 | 추가 비용 승인 | 비용 |
 | 새로운 외부 서비스로의 자료 전송 승인, 자동 병합할 수 없는 PR의 병합, 중대한 업무 결정 | 결정 |
 
-`agent_run.py finish --issue N blocked --needs 종류 --action "할 일 한 가지" --reason "왜 필요한가"`로 기록한다. 이미 허용된 범위의 일은 권한이나 민감자료와 관련 있어도 묻지 않고 계속한다. 이 표에 없는 기술 문제는 사용자에게 넘기지 않는다. 안전한 대안을 모두 써 봤으면 시도한 방법과 근거를 적고 `failed`로 끝낸다. 그것이 실제 미해결이다.
+`agent_run.py finish --issue N blocked --needs 종류 --action "할 일 한 가지" --purpose "조치 목적" --link "https://claude.ai/code/routines" --tried "AI가 할 수 없다는 증거" --reason "멈춘 이유"`로 기록한다. NEXUS에 그대로 나오므로 `--action`, `--purpose`, `--reason`은 짧은 명사형으로 쓰고(앞의 둘은 40자까지), `--link`는 사용자가 바로 조치할 화면이다. 기존 승인, 권한, 다른 방법을 먼저 확인하고 그 결과를 `--tried`에 적는다. 선택 설정이거나 AI가 할 수 있으면 사용자 조치로 적지 않는다. 이미 기록된 조치가 필요 없어졌으면 `python3 scripts/agent-run/work.py review --issue N --user no --why "근거"`로 바로잡는다. 이미 허용된 범위의 일은 권한이나 민감자료와 관련 있어도 묻지 않고 계속한다. 이 표에 없는 기술 문제는 사용자에게 넘기지 않는다. 안전한 대안을 모두 써 봤으면 시도한 방법과 근거를 적고 `failed`로 끝낸다. 그것이 실제 미해결이다.
 
 ## 시스템 결함을 발견했을 때
 
