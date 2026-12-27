@@ -48,6 +48,12 @@ class Relay:
     def duration(self, url):
         return None
 
+    def limit(self, url, duration):
+        return PUBLIC_TESTS[url]
+
+    def length(self, url, spend):
+        return PUBLIC_TESTS[url]
+
     def evidence(self, url, duration, spend):
         def counted(req, ref):
             spend()
@@ -60,7 +66,7 @@ class Relay:
             except actions.Refused:
                 raise archive.Bad("relay") from None
             return answered(got)["text"], got["request"]["model"], got["run"]
-        until = PUBLIC_TESTS[url]
+        until = self.limit(url, duration)
         return evidence.collect(ask, until)
 
     def section(self, url, start, end, spend):
@@ -72,6 +78,56 @@ class Relay:
         except actions.Refused:
             raise archive.Bad("relay") from None
         return content(answered(got))
+
+
+LENGTH = "이 영상의 전체 길이를 MM:SS 또는 H:MM:SS 형식 하나로만 답하라. 다른 말은 쓰지 마라. 알 수 없으면 모름이라고 답하라."
+
+
+def length(text):
+    """Seconds, only when the reply names a single time."""
+    found = set(re.findall(r"(?<![\d:])(?:\d{1,2}:)?\d{1,3}:[0-5]\d(?![\d:])", text))
+    until = archive.seconds(found.pop()) if len(found) == 1 else 0
+    return until if 0 < until <= 86400 else None
+
+
+class Direct(Relay):
+    """The same questions sent straight to Google, for the owner's own links: nothing lands in a public log.
+
+    The key stays outside the session, which only sends a placeholder that the network replaces (docs/video.md).
+    """
+    name = "gemini"
+
+    def __init__(self, model=actions.MODELS[0], deep=False, key="network-secret", answer=actions.answer):
+        super().__init__(None, model, lambda req, ref: {**answer(req, key), "run": None}, deep)
+        self.key = key
+
+    def connected(self):
+        """Names no video, so it can be asked before anything is sent."""
+        try:
+            return actions.gemini._call("GET", f"{actions.gemini.API}/v1beta/models?pageSize=1", self.key)[0] == 200
+        except SystemExit:  # gemini.py has already removed the key.
+            return False
+
+    def ready(self, url):
+        if not url.startswith("https://www.youtube.com/"):
+            raise archive.Bad("unsupported")
+
+    def limit(self, url, duration):
+        return duration
+
+    def length(self, url, spend):
+        """Gemini tells it without looking at a frame, so "unproven" is fine here: it only bounds later questions."""
+        spend()
+        got = self.send(actions.request("video", LENGTH, url, self.model), None)
+        return length(got["text"]) if got["state"] != "failed" else answered(got)
+
+    def section(self, url, start, end, spend):
+        spend()
+        whole = start == 0 and (end is None or end < 1800)
+        req = actions.request("video", QUESTION, url, self.model)
+        if not whole:  # request() allows ten minutes to keep the public relay cheap; a section is up to thirty.
+            req = {**req, "kind": f"clip:{start}-{end}", "question": f"{QUESTION}\nYou see only {start}s to {end}s. Give times from the start of the whole video."}
+        return content(answered(self.send(req, None)))
 
 
 def answered(got):
