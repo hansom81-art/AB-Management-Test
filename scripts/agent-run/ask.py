@@ -236,7 +236,15 @@ def resume(box, q, records):
         return None
     ledger = Ledger(box.gh, box.issue)
     tries = [r for r in records if r.get("attempt")]
+    last = tries[-1] if tries else {}
+    # A session that began after the answer and ended by itself has read it: starting again wastes an attempt (#214).
+    if (last.get("state") == "blocked" and last.get("waits") != q["id"]
+            and (q.get("answered_at") or q["due_at"]) < last["created_at"]):
+        box.take(q, last["run_id"])
+        return None
     if len(tries) >= MAX_ATTEMPTS:
+        if last.get("needs"):
+            return None  # the request to the user stays; `deliver` tells GPT how to go on (#214)
         box.take(q, "없음 (시도 횟수 소진)")
         if tries[-1]["state"] == "blocked":
             ledger.move(tries[-1], "failed", reason=f"{q['id']} 처리 전에 시도 {MAX_ATTEMPTS}회를 모두 사용함")
