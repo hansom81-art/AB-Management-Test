@@ -537,6 +537,22 @@ async function main() {
         const html = await page.content();
         for (const id of shelf.flatMap(i => [i.vault, ...(i.source ?? "").match(/(?<=\/d\/)[\w-]+/g) ?? []]).filter(Boolean)) assert.ok(!html.includes(id), id);
         assert.equal(await page.getAttribute("#vault-nexus-logo a:has-text('비공개 보관함')", "href"), "https://drive.google.com/drive/search?q=nexus-logo-2");
+        // Finding by name, and nothing in place of what is not there (#243).
+        await page.fill("#vault-search", "nexus 로고");
+        assert.deepEqual(await page.$$eval("#vault article", all => all.filter(a => a.offsetParent).map(a => a.id)), ["vault-nexus-logo", "vault-common-logo-set"]); // the set is a "미확보" that also holds it
+        await page.fill("#vault-search", "없는 로고");
+        assert.ok(await page.isVisible("#vault-none"));
+        assert.equal(await page.locator("#vault-list article:visible").count(), 0);
+        await page.fill("#vault-search", "");
+        // Drafts come only when asked for, next to the original, and never without both checks.
+        const drafts = shelf.filter(i => i.state === "draft" && i.parent === "nexus/logo@2");
+        if (drafts.length) {
+          await page.click("#vault-nexus-logo .drafts button");
+          await page.waitForFunction(n => [...document.querySelectorAll("#vault .drafts [role=status]")].filter(s => /일치|열지 못했|다릅니다/.test(s.textContent)).length === n, drafts.length);
+          assert.equal(await page.locator("#vault .pair img").count(), how === "good" ? 2 * drafts.length : 0, name);
+          assert.match(await page.textContent("#vault .drafts"), /승인 전/);
+          if (shots) await page.locator("#vault .drafts section").first().screenshot({ path: `${shots}/${name}-draft.png` });
+        }
         await page.setInputFiles("#vault-file", path.join(design, "..", files[0].file));
         await page.waitForSelector("#vault-verdict.good");
         await page.setInputFiles("#vault-file", { name: "nexus-logo-2.png", mimeType: "image/png", buffer: Buffer.from("looks the same") });
@@ -548,7 +564,7 @@ async function main() {
         assert.deepEqual(over, [], `${name} ${size}`);
       }
       await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
-      const low = await page.$$eval("#vault button, #vault a, #vault summary", all => all.filter(b => b.offsetParent && b.getBoundingClientRect().height < 43.5).map(b => b.textContent));
+      const low = await page.$$eval("#vault button, #vault a, #vault summary, #vault input", all => all.filter(b => b.offsetParent && b.getBoundingClientRect().height < 43.5).map(b => b.textContent));
       assert.deepEqual(low, [], name);
       if (shots) {
         await page.$eval("#vault", v => v.scrollTo(0, 0));

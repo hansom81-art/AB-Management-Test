@@ -9,7 +9,7 @@ import { snapshot } from "../scripts/nexus_snapshot.mjs";
 import { deliveries, entries, mask, message, requestOf } from "../docs/dashboard/help.js";
 import { chart, place, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
 import { MAP } from "../docs/dashboard/map-data.js";
-import { judge, shelves } from "../docs/dashboard/vault.js";
+import { fits, fresh, judge, shelves } from "../docs/dashboard/vault.js";
 import { existsSync, readFileSync } from "node:fs";
 
 const NOW = Date.parse("2026-12-25T06:00:00Z");
@@ -1186,6 +1186,17 @@ test("the vault calls exactly one version current and never fills a gap (#191)",
   assert.deepEqual(shelves(items, [want]).map(s => [s.key, Boolean(s.now)]), [["app/logo", true], ["app/logo-set", false]]);
   assert.equal(shelves([item(1, "draft")], [{ ...want, asset: "logo" }])[0].now, null);
   assert.deepEqual(["3", "1", "2", "9"].map(n => judge(items, n.repeat(64)).ok), [true, false, false, false]);
+});
+
+test("a draft is compared only with the version it was made from, and a search never offers something else (#243)", () => {
+  const item = (version, state, more) => ({ id: `nexus/logo@${version}`, project: "nexus", asset: "logo", version, state, sha256: String(version).repeat(64),
+    describe: "고리", file: `design/drafts/nexus-logo-${version}.png`, ...more });
+  const old = item(3, "draft", { parent: "nexus/logo@1" }), good = item(4, "draft", { parent: "nexus/logo@2" });
+  const elsewhere = item(5, "draft", { parent: "nexus/logo@2", file: "design/approved/x.png" });
+  const [shelf] = shelves([item(1, "superseded"), item(2, "approved"), old, good, elsewhere], []);
+  assert.deepEqual(fresh(shelf), [good]);
+  assert.deepEqual(fresh({ now: null, drafts: [good] }), []);
+  assert.deepEqual(["", "nexus 로고", "NEXUS LOGO", "고리", "BCH 로고"].map(w => fits(shelf, w)), [true, true, true, true, false]);
 });
 
 test("red is only for what the user alone can do; the legend covers every card (#199)", () => {

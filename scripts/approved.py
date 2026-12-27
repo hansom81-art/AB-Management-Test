@@ -3,6 +3,8 @@
 
 approved.py find 낱말 ...      current version first, earlier versions and drafts apart
 approved.py open 낱말 ...      the one checked file that may be shown or used, or a refusal
+approved.py drafts 낱말 ...    drafts of the current version, checked, never called approved
+approved.py approve ID ...    the user approved this draft: reads the approval, then it becomes the current version
 approved.py verify 파일        is this file a current approved original (--as ID: of exactly this one)
 approved.py add ...           register a version the user approved (or --draft); reads the approval itself
 approved.py kept ID 파일 --drive 파일ID   the copy in the private vault was downloaded again and is the original
@@ -27,7 +29,8 @@ REPO = "hansom81-art/AB-Management-Test"
 OWNER = REPO.split("/")[0]
 STATES = ("approved", "superseded", "draft")
 FIELDS = ("id", "project", "asset", "version", "state", "approved_on", "evidence", "describe",
-          "source", "sha256", "file", "value", "replaces", "covers", "vault", "checked_on")
+          "source", "sha256", "file", "value", "replaces", "covers", "vault", "checked_on", "parent", "edit")
+FOLDER = {True: "design/drafts/", False: "design/approved/"}  # is it a draft
 SHA = re.compile(r"[0-9a-f]{64}")
 SLUG = re.compile(r"[a-z0-9-]+")
 DRIVE = re.compile(r"[\w-]{20,}")
@@ -74,6 +77,14 @@ def problems(items, root=ROOT):
             found.append(f"{name}: 합본의 covers에는 브랜드가 둘 이상 필요합니다")
         if item["vault"] and not (DRIVE.fullmatch(item["vault"]) and item["sha256"] and item["checked_on"]):
             found.append(f"{name}: 보관함 파일은 ID, 해시, 확인한 날짜가 모두 있어야 합니다")
+        if item["file"] and not item["file"].startswith(FOLDER[item["state"] == "draft"]):
+            found.append(f"{name}: 시안은 {FOLDER[True]}, 승인본은 {FOLDER[False]}에 둡니다")
+        parent = next((i for i in items if i.get("id") == item["parent"]), None)
+        if item["parent"] and not (parent and parent.get("sha256") and parent["sha256"] != item["sha256"]
+                                   and (parent["project"], parent["asset"]) == (item["project"], item["asset"])):
+            found.append(f"{name}: parent는 같은 자산의 다른 원본이어야 합니다")
+        if item["edit"] is not None and not (item["parent"] and set(item["edit"]) == {"regions", "color"}):
+            found.append(f"{name}: edit에는 원본(parent)과 regions, color가 필요합니다")
         groups.setdefault((item["project"], item["asset"]), []).append(item)
     for (project, asset), group in groups.items():
         name = f"{project}/{asset}"
@@ -157,6 +168,47 @@ def choose(items, words, wanted=(), root=ROOT):
     return 3, {"decision": "no_original", **facts, "original": item["original"], "rule": never}
 
 
+def drafts(items, words, root=ROOT):
+    """(code, answer). Drafts made from the current original. One made from an older version is out of date."""
+    asked = [w for w in map(flat, words) if w and not NOISE.fullmatch(w) and w not in ("시안", "초안", "draft")]
+    now = {i["id"] for i in items if i["state"] == "approved"}
+    good, bad = [], []
+    for item in reversed(items):
+        if item["state"] != "draft" or not all(w in flat(f"{item['id']} {item['describe']}") for w in asked):
+            continue
+        path = root / item["file"] if item["file"] else None
+        why = ("오래된 시안. 지금 승인본으로 만든 것이 아님" if item["parent"] not in now else
+               "시안 파일이 저장소에 없음" if not (path and path.is_file()) else
+               "시안 파일이 등록된 것과 다름" if digest(path) != item["sha256"] else None)
+        facts = {k: item[k] for k in ("id", "describe", "sha256", "parent", "edit")}
+        if why:
+            bad.append({"id": item["id"], "reason": why})
+        else:
+            good.append({**facts, "path": str(path)})
+    return (0 if good else 3), {"decision": "draft" if good else "missing", "drafts": good, "refused": bad,
+                                "rule": "승인 전 시안입니다. 최종본이라고 부르거나 앱에 쓰지 마세요"}
+
+
+def approve(items, name, approved_on, evidence, root=ROOT, read=None):
+    """The draft itself becomes current. The words of the approval must name this very file."""
+    item = next((i for i in items if i["id"] == name), None)
+    if not item or item["state"] != "draft":
+        raise Refused(f"{name}은 시안이 아닙니다")
+    now = next((i for i in items if i["state"] == "approved" and (i["project"], i["asset"]) == (item["project"], item["asset"])), None)
+    if now and (item["parent"] != now["id"] or now["version"] > item["version"]):
+        raise Refused(f"오래된 시안입니다. 현재 승인본 {now['id']}에서 만든 시안만 승인할 수 있습니다")
+    if not item["file"] or digest(root / item["file"]) != item["sha256"]:
+        raise Refused("시안 파일이 없거나 등록된 것과 다릅니다")
+    approval({**item, "approved_on": approved_on, "evidence": evidence}, read or github, named=True)
+    if now:
+        now["state"] = "superseded"
+    old = root / item["file"]
+    item.update(state="approved", approved_on=approved_on, evidence=evidence, replaces=now["id"] if now else None)
+    got(items, name, old, root)
+    old.unlink()
+    return item
+
+
 def github(path):
     done = subprocess.run(["gh", "api", f"repos/{REPO}/{path}"], capture_output=True, text=True, timeout=60)
     if done.returncode:
@@ -164,7 +216,7 @@ def github(path):
     return json.loads(done.stdout)
 
 
-def approval(item, read=github):
+def approval(item, read=github, named=False):
     """Reads the approval itself. Raises Refused unless the user or GPT wrote it, on that day, about this very file."""
     link = re.fullmatch(rf"https://github\.com/{REPO}/(?:issues|pull)/(\d+)(?:#issuecomment-(\d+))?", item["evidence"] or "")
     if not link:
@@ -189,6 +241,8 @@ def approval(item, read=github):
     marks = [m for m in (item["sha256"], item["value"], *re.findall(r"/file/d/([\w-]+)", item["source"] or "")) if m]
     if not marks:
         return "글로 된 승인. 원본 파일 없음"
+    if named and item["sha256"] not in text:
+        raise Refused("승인한 글 자체에 이 시안의 SHA-256이 있어야 합니다. 어느 시안을 승인했는지 분명해야 합니다")
     texts, page = [text, *([issue["body"] or ""] if trusted(issue) else [])], 1
     while not any(m in t for m in marks for t in texts):
         more = read(f"issues/{number}/comments?per_page=100&page={page}")
@@ -217,7 +271,7 @@ def verify(items, path, name=None):
     return False, {"decision": "unknown", "sha256": sha, "reason": "등록된 원본이 아닙니다. 모양이 비슷해도 쓰지 않습니다"}
 
 
-def add(items, project, asset, describe, source=None, sha256=None, value=None, approved_on=None, evidence=None, draft=False, covers=None):
+def add(items, project, asset, describe, source=None, sha256=None, value=None, approved_on=None, evidence=None, draft=False, covers=None, parent=None, edit=None):
     if not (SLUG.fullmatch(project) and SLUG.fullmatch(asset)):
         raise Refused("project와 asset은 영어 소문자, 숫자, 하이픈으로 적습니다")
     if not (source or value):
@@ -237,7 +291,8 @@ def add(items, project, asset, describe, source=None, sha256=None, value=None, a
     item = {"id": f"{project}/{asset}@{len(group) + 1}", "project": project, "asset": asset, "version": len(group) + 1,
             "state": "draft" if draft else "approved", "approved_on": approved_on, "evidence": evidence,
             "describe": describe, "source": source, "sha256": sha256 and sha256.lower(), "file": None, "value": value,
-            "replaces": now["id"] if now and not draft else None, "covers": covers, "vault": None, "checked_on": None}
+            "replaces": now["id"] if now and not draft else None, "covers": covers, "vault": None, "checked_on": None,
+            "parent": parent, "edit": edit}
     items.append(item)
     return item
 
@@ -255,7 +310,7 @@ def exact(items, name, path):
 
 def got(items, name, path, root=ROOT):
     item = exact(items, name, path)
-    target = root / "design" / "approved" / f"{item['project']}-{item['asset']}-{item['version']}{pathlib.Path(path).suffix.lower()}"
+    target = root / FOLDER[item["state"] == "draft"] / f"{item['project']}-{item['asset']}-{item['version']}{pathlib.Path(path).suffix.lower()}"
     target.parent.mkdir(parents=True, exist_ok=True)
     if pathlib.Path(path).resolve() != target.resolve():
         shutil.copyfile(path, target)
@@ -277,6 +332,11 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("find").add_argument("words", nargs="*")
     sub.add_parser("open").add_argument("words", nargs="+")
+    sub.add_parser("drafts").add_argument("words", nargs="*")
+    yes = sub.add_parser("approve")
+    yes.add_argument("id")
+    yes.add_argument("--approved-on", required=True, help="YYYY-MM-DD")
+    yes.add_argument("--evidence", required=True)
     look = sub.add_parser("verify")
     look.add_argument("path")
     look.add_argument("--as", dest="name", metavar="ID")
@@ -290,6 +350,8 @@ def main(argv=None):
     new.add_argument("--approved-on", help="YYYY-MM-DD")
     new.add_argument("--draft", action="store_true")
     new.add_argument("--covers", type=lambda text: text.split(","), help="합본에 들어간 브랜드. 예: nexus,ab-workspace")
+    new.add_argument("--parent", metavar="ID", help="시안의 바탕이 된 승인본")
+    new.add_argument("--edit", type=json.loads, help='예: {"regions": ["crystal"], "color": "red"}')
     keep = sub.add_parser("got")
     keep.add_argument("id")
     keep.add_argument("path")
@@ -305,6 +367,11 @@ def main(argv=None):
             code = 0 if answer["current"] else 3
         elif command == "open":
             code, answer = choose(items, args["words"], wanted)
+        elif command == "drafts":
+            code, answer = drafts(items, args["words"])
+        elif command == "approve":
+            answer = approve(items, args["id"], args["approved_on"], args["evidence"])
+            save(items)
         elif command == "audit":
             answer = {}
             for item in (i for i in items if i["state"] == "approved"):

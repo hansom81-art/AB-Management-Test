@@ -18,7 +18,9 @@
       "nexus"
     ],
     "vault": "1q2xSiQ2iE5wIRb37jdqJhnDRYSMIgP6W",
-    "checked_on": "2026-12-27"
+    "checked_on": "2026-12-27",
+    "parent": null,
+    "edit": null
   },
   {
     "id": "nexus/logo@2",
@@ -36,7 +38,9 @@
     "replaces": "nexus/logo@1",
     "covers": null,
     "vault": "1mK2j1NEO8H5KnTwiBgsxzOLMNYqgb1Bl",
-    "checked_on": "2026-12-27"
+    "checked_on": "2026-12-27",
+    "parent": null,
+    "edit": null
   },
   {
     "id": "ab-workspace/logo@1",
@@ -57,7 +61,9 @@
       "nexus"
     ],
     "vault": "1q2xSiQ2iE5wIRb37jdqJhnDRYSMIgP6W",
-    "checked_on": "2026-12-27"
+    "checked_on": "2026-12-27",
+    "parent": null,
+    "edit": null
   },
   {
     "id": "ab-workspace/logo@2",
@@ -75,7 +81,9 @@
     "replaces": "ab-workspace/logo@1",
     "covers": null,
     "vault": "1kzEY9Aigq8Ha9cBE4lNffgDoz1pS9DfU",
-    "checked_on": "2026-12-27"
+    "checked_on": "2026-12-27",
+    "parent": null,
+    "edit": null
   },
   {
     "id": "ab-workspace/home-subtitle@1",
@@ -93,7 +101,9 @@
     "replaces": null,
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "ab-workspace/team-abbreviation@1",
@@ -111,7 +121,9 @@
     "replaces": null,
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "ab-workspace/home-layout@1",
@@ -129,7 +141,9 @@
     "replaces": null,
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "nexus/home-layout@1",
@@ -147,7 +161,9 @@
     "replaces": null,
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "common/app-design@1",
@@ -165,7 +181,9 @@
     "replaces": null,
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "nexus/overview@1",
@@ -183,7 +201,9 @@
     "replaces": null,
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "nexus/home-layout@2",
@@ -201,7 +221,9 @@
     "replaces": "nexus/home-layout@1",
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "nexus/overview@2",
@@ -219,7 +241,9 @@
     "replaces": "nexus/overview@1",
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "nexus/home-layout@3",
@@ -237,7 +261,9 @@
     "replaces": "nexus/home-layout@2",
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
   },
   {
     "id": "nexus/overview@3",
@@ -255,6 +281,59 @@
     "replaces": "nexus/overview@2",
     "covers": null,
     "vault": null,
-    "checked_on": null
+    "checked_on": null,
+    "parent": null,
+    "edit": null
+  },
+  {
+    "id": "nexus/logo@3",
+    "project": "nexus",
+    "asset": "logo",
+    "version": 3,
+    "state": "draft",
+    "approved_on": null,
+    "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/243",
+    "describe": "NEXUS 로고 시안. 수정과 띠만 붉게. 편집 도구의 시험 결과이며, 사용자가 승인한 붉은 로고(#244)와 다른 파일",
+    "source": "승인본 nexus/logo@2에서 scripts/design_edit.py로 만듦 (#243)",
+    "sha256": "e18711dafd6d835a4f4d2df1cbf5fb0b6a7376261138b2ea45f8ecc4e1d17472",
+    "file": "design/drafts/nexus-logo-3.png",
+    "value": null,
+    "replaces": null,
+    "covers": null,
+    "vault": "1CZSp-Dcp5XoxAeCyZJP6Hi8awOzCIGjS",
+    "checked_on": "2026-12-27",
+    "parent": "nexus/logo@2",
+    "edit": {
+      "regions": [
+        "crystal",
+        "ring"
+      ],
+      "color": "red"
+    }
+  },
+  {
+    "id": "nexus/logo@4",
+    "project": "nexus",
+    "asset": "logo",
+    "version": 4,
+    "state": "draft",
+    "approved_on": null,
+    "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/243",
+    "describe": "NEXUS 로고 시안. 가운데 수정만 붉게, 띠는 원래 시안색. 편집 도구의 시험 결과이며, 사용자가 승인한 붉은 로고(#244)와 다른 파일",
+    "source": "승인본 nexus/logo@2에서 scripts/design_edit.py로 만듦 (#243)",
+    "sha256": "203ea583272c2999fe2a45942ccf39979e3f7ddf9f35a4a88dc34e9d77fb4258",
+    "file": "design/drafts/nexus-logo-4.png",
+    "value": null,
+    "replaces": null,
+    "covers": null,
+    "vault": "1US5VMJhWZYIQEbxlBTUzp_DBQwwz057h",
+    "checked_on": "2026-12-27",
+    "parent": "nexus/logo@2",
+    "edit": {
+      "regions": [
+        "crystal"
+      ],
+      "color": "red"
+    }
   }
 ]
