@@ -16,6 +16,7 @@ Claude 작업의 상태를 한 화면에서 보는 읽기 전용 웹 페이지�
 | `flow.js` | AI 사이의 요청, 수신 증거, 시간순 기록 |
 | `help.js` | 복사할 메시지와 GPT·Claude 진입 주소 |
 | `vault.js` | DESIGN VAULT. 승인본 목록을 읽고 해시를 대조한 원본만 표시 ([설명](approved-assets.md#nexus-화면)) |
+| `studio.html`, `studio*.js`, `studio.css` | DESIGN STUDIO. 말이나 글로 승인본의 지정 부분만 고치고 승인 ([설명](design-studio.md#화면-말로-고치고-바로-승인하기-250)) |
 | `installs.js` | 앱 설치 센터 ([설명](release-alert.md#nexus-앱-설치-센터-245)) |
 | `map-data.js`, `map.js`, `map-view.js` | Flow와 Map의 내용, 상태 판정, 그리기 ([설명](nexus-map.md)) |
 | `dom.js` | 화면 요소를 만드는 공통 함수 |

@@ -140,6 +140,7 @@ export class Vault {
       this.show(now, place, state, links);
     } else if (now.vault) state.textContent = "비공개 원본입니다. 여기에는 표시하지 않습니다. Drive에서 연 파일은 아래의 파일 검사로 확인하세요.";
     else state.textContent = "시안 이미지 원본은 미확보입니다. 승인된 것은 승인 기록의 글입니다.";
+    if (/^design\/approved\/[\w.-]+\.png$/.test(now.file ?? "")) links.append(el("a", { href: `studio.html#${now.id}` }, "부분만 고치기")); // the editor (#250) checks the original again
     // A search in the user's own Drive: it needs their login and tells nobody the address of the file.
     if (now.vault) links.append(link(`https://drive.google.com/drive/search?q=${encodeURIComponent(`${now.project}-${now.asset}-${now.version}`)}`, "비공개 보관함"));
     if (now.checked_on) box.append(el("p", { class: "small" }, `보관함 원본 대조: ${now.checked_on}`));
