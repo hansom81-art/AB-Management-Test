@@ -8,6 +8,7 @@ const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
 
 const shots = process.env.SHOTS;
+const PICTURE = "docs/archive/" + JSON.parse(fs.readFileSync("docs/archive/manifest.webmanifest")).icons[1].src;
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "video-archive-"));
 let server;
 
@@ -247,7 +248,7 @@ async function main() {
   await new Promise(done => server.once("exit", done));
   fs.rmSync(path.join(folder, "archive.db"));
   url = await serve("--provider", "keep");
-  await context.route("https://i.ytimg.com/**", r => r.fulfill({ path: "docs/archive/icons/icon-512.png" }));
+  await context.route("https://i.ytimg.com/**", r => r.fulfill({ path: PICTURE }));
   await context.route("https://www.youtube-nocookie.com/**", r => r.fulfill({ contentType: "text/html", body: "<p>player</p>" }));
   await page.setViewportSize({ width: 344, height: 882 });
   await page.goto(`${url}#add`);
