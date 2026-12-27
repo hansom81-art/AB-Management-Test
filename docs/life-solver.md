@@ -107,7 +107,7 @@ python3 -c "import sys, pathlib; sys.path.insert(0, 'scripts'); import dashboard
 | AI | 결과 |
 |---|---|
 | Claude | 답을 고치지 않고 그대로 반영됨. 그 환경에서 웹페이지가 열리지 않아 출처는 비어 있고, 못 확인한 것을 "확인하지 못한 것"에 적음 |
-| GPT | 요청을 보냈고 답을 기다림([#197](https://github.com/hansom81-art/AB-Management-Test/issues/197)) |
+| GPT | 답을 고치지 않고 그대로 반영됨. 배포된 앱에서도 다시 연 뒤까지 남음. 단, 시험하려고 앱의 요청 번호를 GPT가 받은 번호로 맞춤. 출처 2건은 그 환경에서 열리지 않아 내용을 확인하지 못함([답](https://github.com/hansom81-art/AB-Management-Test/issues/197#issuecomment-8107485818)) |
 | Gemini | 무료 한도 초과(429)로 답을 받지 못함([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52028836191)) |
 
 **확인하지 못한 것:** 실제 휴대폰의 설치, 키보드 음성 입력, 공유 버튼으로 열리는 AI 앱, 캘린더 등록. 공유 버튼은 화면의 글을 그대로 넘기는 것까지 시험했다. 공유가 안 되면 `복사`를 쓴다.
