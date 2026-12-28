@@ -122,7 +122,9 @@ const checks = {
       assert.equal(await page.locator(".checks li").count(), 2);
       await page.click("text=해결 시작");
       await page.waitForSelector("text=대기로 되돌리기");
-      await page.click(".checks input >> nth=0");
+      const box = await page.$(".checks input >> nth=0");
+      await box.click();
+      await page.waitForFunction(old => !old.isConnected, box); // checked at once, but the screen is drawn again only after the save
       await page.waitForSelector(".checks input:checked");
       await finish(page, `${name} 해결을 확인함`);
     }
