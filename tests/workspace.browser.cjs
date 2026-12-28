@@ -9,6 +9,7 @@ const { chromium } = require("playwright");
 const DOCS = path.join(__dirname, "..", "docs");
 const BASE = "/AB-Management-Test/";
 const AREAS = { work: "업무 현황", projects: "프로젝트", lab: "AI Lab", library: "자료실" };
+const HUBS = { work: ["status", "업무현황"], projects: ["status", "업무현황"], lab: ["manage", "통합관리"], library: ["manage", "통합관리"] };
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
   ".webmanifest": "application/manifest+json", ".json": "application/json" };
 const APPROVED = JSON.parse(fs.readFileSync(path.join(__dirname, "../design/approved.json")));
@@ -144,9 +145,10 @@ async function opens(browser, url) {
     const kept = () => page.evaluate(() => localStorage.getItem("ab-workspace.links"));
     const shot = async state => { await fits(page, `${name} systems ${state}`); if (shots) await page.screenshot({ path: `${shots}/${name}-systems-${state}.png`, fullPage: true }); };
     const ready = page.locator(".launch a");
-    await page.click('.cards a[href="#systems"]');
+    await page.click('.cards a[href="#status"]');
     await page.waitForSelector(".system");
-    assert.equal(await page.textContent(".tabs [aria-current]"), "업무 시스템");
+    assert.equal(await page.textContent(".tabs [aria-current]"), "업무현황");
+    assert.ok((await page.locator(".system").boundingBox()).y < (await page.locator('main a[href="#work"]').boundingBox()).y, "the ledger, the dashboard and the sheet come first");
     assert.equal(await page.locator("#sample").isHidden(), true);
     assert.equal(await page.locator(".launch button:disabled").count(), 3);
     assert.match(await page.textContent(".notice"), /등록하지 않은 링크: 업무 대장 \(자동 확인\), 관리 대시보드 \(Claude\), 원본 업무 시트/);
@@ -191,7 +193,7 @@ async function opens(browser, url) {
       await tab.close();
     }
     assert.deepEqual(asked.filter(r => r.isNavigationRequest()).map(r => r.headers().referer), [undefined, undefined, undefined]);
-    assert.match(page.url(), /#systems$/);
+    assert.match(page.url(), /#status$/);
 
     // Change one, cancel, delete one, delete both.
     await page.click("text=링크 수정·삭제");
@@ -268,6 +270,147 @@ async function opens(browser, url) {
   }
 }
 
+/** The shared schedule's trial on the home screen (#274). In memory only. */
+async function plans(browser, url) {
+  for (const [name, width, extra] of [["344", 344], ["690", 690], ["1280", 1280], ["dark", 1280, { colorScheme: "dark" }], ["large", 344]]) {
+    const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, ...extra });
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    const shot = async state => { await fits(page, `${name} plan ${state}`); if (shots) await page.screenshot({ path: `${shots}/${name}-plan-${state}.png`, fullPage: state !== "form" }); };
+    const cell = d => page.locator(`[data-day="${d}"]`), label = d => cell(d).getAttribute("aria-label"), said = () => page.textContent("#plan-said");
+    assert.match(await label("2026-12-26"), /오늘, 진행 중 연말 행사 준비/);
+    assert.match(await label("2026-12-29"), /예정 세면대 업체 방문 수리, 예정 비품 업체 미팅$/); // the case's own plan is not shown twice
+    assert.match(await label("2026-12-30"), /안건 예정 비품 재고 알림 프로그램/);
+    assert.match(await label("2026-12-22"), /취소 외부 교육/);
+    assert.equal(await page.locator(".cell.today").count(), 1);
+    if (width > 640) assert.match(await cell("2026-12-29").innerText(), /예정 10:00 세면대/);
+    assert.match(await page.textContent(".legend"), /예정진행 중완료취소/);
+    assert.match(await page.textContent(".soon"), /연말 행사 준비.*세면대 업체 방문 수리.*연차/);
+    await shot("home");
+    await cell("2026-12-24").click();
+    assert.match(await page.textContent(".day"), /지난 예정, 확인 필요안내문 교체/);
+    await page.click('[aria-label="다음 달"]');
+    assert.equal(await page.textContent("#month"), "2027년 1월");
+    await page.click(".planner .bar >> text=오늘");
+    assert.match(await page.textContent("#day"), /12월 26일.*오늘/);
+    await page.click("#agenda");
+    assert.match(await page.textContent(".agenda"), /12월 8일.*완료소방 시설 점검.*12월 31일/);
+    await shot("list");
+    await page.click("#agenda");
+
+    // Add with the form: what is wrong is said, nothing is kept until it is right.
+    await cell("2026-12-28").click();
+    await page.click("#new");
+    await page.click("dialog [type=submit]");
+    assert.match(await page.textContent("dialog .wrong"), /제목이 없습니다/);
+    assert.equal(await page.evaluate(() => document.activeElement.maxLength), 100);
+    await page.fill("dialog [maxlength='100'] >> nth=0", "<b>가상 점검</b>");
+    await page.uncheck("dialog [type=checkbox]");
+    await page.fill('[aria-label="종료 시각"]', "08:00");
+    await page.click("dialog [type=submit]");
+    assert.match(await page.textContent("dialog .wrong"), /종료가 시작보다/);
+    await shot("form");
+    await page.fill('[aria-label="종료 시각"]', "10:30");
+    await page.click("dialog [type=submit]");
+    await page.waitForFunction(() => !document.querySelector("dialog").open);
+    assert.match(await said(), /저장했습니다: <b>가상 점검/);
+    assert.equal(await page.locator(".planner b").count(), 0);
+    assert.match(await label("2026-12-28"), /예정 <b>가상 점검/);
+    // The same again is refused. Then done, corrected, its history, deleted.
+    await page.click("#new");
+    await page.fill("dialog [maxlength='100'] >> nth=0", "<b>가상 점검</b>");
+    await page.uncheck("dialog [type=checkbox]");
+    await page.fill('[aria-label="종료 시각"]', "10:30");
+    await page.click("dialog [type=submit]");
+    assert.match(await page.textContent("dialog .wrong"), /같은 일정이 이미 있습니다/);
+    await page.click("dialog button >> text=취소");
+    await page.click(".day >> text=<b>가상 점검");
+    await page.click("dialog >> text=완료로");
+    await page.waitForSelector("dialog >> text=완료 시각");
+    await page.click("dialog >> text=고치기");
+    await page.fill('[aria-label="종료 날짜"]', "2026-12-29");
+    await page.click("dialog [type=submit]");
+    await page.waitForFunction(() => !document.querySelector("dialog").open);
+    assert.match(await label("2026-12-29"), /완료 <b>가상 점검/);
+    await page.click(".day >> text=<b>가상 점검");
+    await page.click("dialog summary");
+    assert.match(await page.textContent("dialog .history"), /변경 이력 3건.*종료: 2026-12-28 10:30 → 2026-12-29 10:30.*상태: 예정 → 완료/);
+    await shot("history");
+    await page.click("dialog >> text=삭제");
+    assert.match(await page.textContent("dialog"), /한 번 더 누르면/);
+    await page.click("dialog >> text=정말 삭제");
+    await page.waitForFunction(() => !document.querySelector("dialog").open);
+    assert.match(await page.textContent("main"), /삭제한 일정 1건/);
+    assert.doesNotMatch(await label("2026-12-29"), /가상 점검/);
+    // Not mine: no buttons. The keyboard and Escape work.
+    await cell("2026-12-08").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "day");
+    await page.click(".day >> text=소방 시설 점검");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("dialog[open]").count(), 0);
+    await page.reload();
+    await page.waitForSelector(".planner");
+    assert.doesNotMatch(await label("2026-12-28"), /가상 점검/);
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+    assert.equal(await page.getAttribute(".main-plan > .button", "href"), "plan/");
+    assert.deepEqual(page.problems, [], name);
+    await page.context().close();
+  }
+}
+
+/** 경영지원 통합관리 and the setup page, with made-up addresses. */
+async function manages(browser, url) {
+  const APP = "https://script.google.com/macros/s/SYNTHETIC/exec";
+  for (const [name, width] of [["344", 344], ["1280", 1280], ["large", 344]]) {
+    const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, permissions: site ? [] : ["clipboard-read", "clipboard-write"] });
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.click(".tabs a[href='#manage']");
+    assert.match(await page.textContent(".more-links"), /내선번호대장미등록/);
+    await fits(page, `${name} manage`);
+    if (shots) await page.screenshot({ path: `${shots}/${name}-manage.png`, fullPage: true });
+    await page.click('[aria-label="내선번호대장 등록"]');
+    for (const bad of ["javascript:alert(1)", "http://example.com/", "https://a:b@example.com/", ""]) {
+      await page.fill("[inputmode=url]", bad);
+      await page.click("[type=submit]");
+      assert.match(await page.textContent(".more-links [role=status]"), /https로 시작하는/, bad);
+    }
+    await page.fill("[inputmode=url]", "https://example.com/ext");
+    await page.click("[type=submit]");
+    assert.deepEqual(await page.$$eval(".more-links a", all => all.map(a => [a.textContent, a.href, a.target, a.rel])), [["내선번호대장example.com", "https://example.com/ext", "_blank", "noopener noreferrer"]]);
+    await page.click("text=다른 링크 추가");
+    await page.fill(".more-links [maxlength='40']", "내선번호대장");
+    await page.fill("[inputmode=url]", "https://example.com/2");
+    await page.click("[type=submit]");
+    assert.match(await page.textContent(".more-links [role=status]"), /같은 이름/);
+    await page.click(".more-links >> text=취소");
+    await fits(page, `${name} manage set`);
+    await page.goto(`${url}plan/`);
+    await page.waitForSelector(".system");
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await fits(page, `${name} setup`);
+    if (shots) await page.screenshot({ path: `${shots}/${name}-setup.png`, fullPage: true });
+    if (!site) {
+      await page.click("[data-copy=manifest]");
+      await page.waitForFunction(() => /복사했습니다/.test(document.getElementById("said").textContent));
+      assert.match(await page.evaluate(() => navigator.clipboard.readText()), /USER_ACCESSING/);
+    }
+    await page.click("text=링크 등록");
+    await page.fill("[data-link=plan]", APP);
+    await page.click("button[type=submit]");
+    await page.goto(url);
+    await page.waitForSelector(".planner");
+    assert.equal(await page.getAttribute("text=실제 공동 일정 열기", "href"), APP);
+    // Neither kind of link removes the other.
+    await page.goto(`${url}#manage`);
+    await page.click('[aria-label="내선번호대장 고치기"]');
+    await page.click(".more-links >> text=지우기");
+    assert.equal(await page.locator(".more-links a").count(), 0);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("ab-workspace.links"))), { schedule: { plan: APP } });
+    assert.deepEqual(page.problems, [], name);
+    await page.context().close();
+  }
+}
+
 async function main() {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const root = site ? new URL("../", site).href : `http://localhost:${server.address().port}${BASE}`;
@@ -283,18 +426,23 @@ async function main() {
     await fits(page, `${name} home`);
     assert.equal(await page.textContent("h2.title"), "함께 만드는 더 나은 업무.");
     assert.equal(await page.textContent(".eyebrow"), SUBTITLE);
-    const boxes = await page.$$eval(".cards .item", all => all.map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
-    assert.equal(new Set(boxes.slice(0, 4).map(b => b[0])).size, 2, `${name}: two columns`);
-    assert.equal(new Set(boxes.slice(0, 4).map(b => b[1])).size, 2, `${name}: two rows`);
-    assert.ok(boxes.length === 5 && boxes[4][0] === boxes[0][0] && boxes[4][1] > boxes[3][1], `${name}: the systems are under them`);
+    // The calendar is the largest thing and starts on the first screen. Beside it, or under it on a phone: two menus only.
+    const box = async s => page.locator(s).boundingBox(), cal = await box(".planner .month"), menus = await page.$$eval(".cards .item", all => all.map(b => { const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, right: r.right }; }));
+    assert.equal(menus.length, 2);
+    if (width >= 900) {
+      const share = cal.width / (cal.x + cal.width - menus[0].x);
+      assert.ok(share >= 0.62 && share <= 0.72 && menus.every(m => m.right < cal.x), `${name}: ${share}`);
+      if (height >= 800) assert.ok((await box(".planner table")).y + (await box(".planner table")).height <= height + (width < 1000 ? 80 : 0), `${name}: the month is on the first screen`);
+    } else assert.ok(cal.y < height / 2 && menus.every(m => m.y > cal.y), `${name}: the calendar first`);
     const logo = await page.$eval(".brand img", i => [i.naturalWidth, i.naturalHeight, i.width, i.height]);
     assert.deepEqual(logo, [192, 192, 44, 44]);
     if (shots) await page.screenshot({ path: `${shots}/${name}-home.png` });
     for (const [id, title] of Object.entries(AREAS)) {
       await page.goto(`${url}#home`);
-      await page.click(`.cards a[href="#${id}"]`);
+      await page.click(`.cards a[href="#${HUBS[id][0]}"]`);
+      await page.click(`main .list a[href="#${id}"]`);
       await page.waitForFunction(t => document.querySelector("h2.title").textContent === t, title);
-      assert.equal(await page.textContent(".tabs [aria-current]"), title);
+      assert.equal(await page.textContent(".tabs [aria-current]"), HUBS[id][1]);
       for (const s of await page.$$("summary")) await s.click();
       await fits(page, `${name} ${id}`);
       if (shots) await page.screenshot({ path: `${shots}/${name}-${id}.png` });
@@ -310,13 +458,17 @@ async function main() {
     await page.context().close();
   }
 
-  await works(browser, url);
-  await opens(browser, url);
+  await Promise.all([works(browser, url), opens(browser, url), plans(browser, url), manages(browser, url)]);
 
   // Tabs, the back button, the keyboard and the empty state.
   const page = await open(browser, url);
-  await page.click(".tabs a[href='#lab']");
-  await page.click(".tabs a[href='#work']");
+  await page.click(".tabs a[href='#manage']");
+  await page.click("main a[href='#lab']");
+  await page.click(".up");
+  await page.waitForSelector(".more-links");
+  await page.goBack();
+  await page.waitForSelector("summary");
+  await page.click(".tabs a[href='#status']");
   await page.goBack();
   await page.waitForFunction(() => document.querySelector("h2.title").textContent === "AI Lab");
   await page.focus("summary");
@@ -359,7 +511,8 @@ async function main() {
   await page.goto(url);
   await page.reload();
   for (const [id, title] of Object.entries(AREAS)) {
-    await page.click(`.tabs a[href='#${id}']`);
+    await page.click(`.tabs a[href='#${HUBS[id][0]}']`);
+    await page.click(`main .list a[href='#${id}']`);
     await page.waitForFunction(t => document.querySelector("h2.title").textContent === t, title);
   }
   await page.context().setOffline(false);

@@ -4,7 +4,14 @@ export const AREAS = {
   projects: { name: "프로젝트", text: "프로그램 개발 및 개선 과정", none: "등록된 프로젝트가 없습니다." },
   lab: { name: "AI Lab", text: "AI 활용 사례와 연구", none: "공유가 승인된 사례가 없습니다." },
   library: { name: "자료실", text: "매뉴얼 및 업무 지식", none: "등록된 자료가 없습니다." },
-  systems: { name: "업무 시스템", text: "업무 대장, 대시보드, 원본 시트 바로 열기" },
+};
+/** The two menus of the home screen (#274) and what is under each. `alert/` is a page of its own. */
+export const HUBS = {
+  status: { name: "경영지원 업무현황", tab: "업무현황", text: "업무 대장, 업무일지, 협조 요청, 프로젝트", under: ["work", "projects"], list: [
+    ["#work", "업무일지", "날짜별 업무 기록과 달력"], ["#work/requests", "협조 요청", "다른 부서의 요청과 연결된 안건"],
+    ["#work/cases", "안건", "발생부터 완료까지 이어 보기"], ["#projects", "프로젝트", "프로그램 개발 및 개선 과정"], ["alert/", "업무 요청 알림", "새 요청을 휴대폰으로 받기"]] },
+  manage: { name: "경영지원 통합관리", tab: "통합관리", text: "내선번호대장, 관리 앱과 대장, AI Lab, 자료실", under: ["lab", "library"], list: [
+    ["#lab", "AI Lab", "AI 활용 사례와 연구"], ["#library", "자료실", "매뉴얼 및 업무 지식"]] },
 };
 /** Stage of a case: the word people read, the colour class that repeats it, and its mark on the calendar. */
 export const STAGES = {
@@ -125,6 +132,8 @@ export const shift = (month, by) => {
 /** "#work/2026-12-21", "#work/cases/w1", "#lab" → where to go. Anything unknown is the home screen. */
 export function place(hash) {
   const [area, view = "", id = ""] = hash.slice(1).split("/");
+  if (area === "systems") return { area: "status" }; // the address before #274
+  if (Object.hasOwn(HUBS, area)) return { area };
   if (!Object.hasOwn(AREAS, area)) return { area: "home" };
   if (area === "projects" && view) return { area, view: "case", id: view };
   if (area !== "work") return { area };

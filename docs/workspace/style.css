@@ -2,7 +2,7 @@
 :root { --go: #00204f; }
 @media (prefers-color-scheme: dark) { :root { --go: #1cbcf8; } }
 
-header, main, footer { max-width: 1080px; margin: 0 auto; padding: 0 var(--s2); }
+header, main, footer { max-width: 1280px; margin: 0 auto; padding: 0 var(--s2); }
 header { padding-top: max(var(--s1), env(safe-area-inset-top)); }
 .brand img { border-radius: 50%; } /* The symbol is a circle. */
 .brand h1 { font-size: 1.125rem; letter-spacing: .06em; }
@@ -12,9 +12,8 @@ footer { display: grid; gap: var(--s1); justify-items: start; padding-bottom: va
 .eyebrow { color: var(--soft); font-size: var(--tiny); font-weight: 600; letter-spacing: .08em; }
 .head { display: grid; gap: var(--s1); }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.cards .item { align-content: space-between; gap: var(--s3); min-height: 184px; }
+.cards .item { align-content: space-between; gap: var(--s3); min-height: 150px; }
 .cards .words { display: grid; gap: 4px; }
-.cards .item:nth-child(5) { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; gap: var(--s2); min-height: 0; } /* Under the approved two by two. */
 .icon { width: 32px; height: 32px; color: var(--go); fill: none; stroke: currentcolor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .list { display: grid; gap: 12px; padding: 0; list-style: none; }
@@ -41,7 +40,7 @@ main:focus-visible { outline: 0; } /* It takes the focus after a move and is not
 .month > :not(table) { margin-inline: 14px; }
 .bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .bar h3 { flex: 1; text-align: center; }
-.bar .button { min-width: 44px; padding-inline: 12px; }
+.bar .button, .planner .month .bar button { min-width: 44px; padding-inline: 12px; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th { padding: 4px 0; color: var(--soft); font-size: var(--tiny); font-weight: 500; }
 td { padding: 0; }
@@ -71,6 +70,56 @@ td a.selected { box-shadow: inset 0 0 0 2px var(--go); }
 main > .button { justify-self: start; }
 .tries { display: flex; flex-wrap: wrap; gap: var(--s1); }
 
+/* The shared schedule: the calendar is the largest thing on the home screen (#274). */
+.home, .main-plan, .planner, .beside { display: grid; align-content: start; gap: var(--s2); min-width: 0; }
+.main-plan > .button { justify-self: start; }
+.planner h3 { outline: 0; }
+.planner .month { padding-block: 14px; }
+.planner .month .bar h3 { flex: 1 1 7rem; font-size: 1.25rem; }
+.planner td { border-top: 1px solid var(--line); vertical-align: top; }
+.cell { display: grid; align-content: start; justify-content: stretch; justify-items: center; gap: 2px; width: 100%; min-height: 52px; padding: 4px 1px; border: 0; border-radius: 12px; font-weight: 400; }
+.cell.today .number { color: var(--go); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.cell.selected { box-shadow: inset 0 0 0 2px var(--go); }
+.chips { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; }
+.chip { display: inline-flex; gap: 4px; align-items: center; min-width: 0; }
+.chip > span + span { display: none; } /* On a phone: the mark and the number. The titles are right below and in the list. */
+.few { color: var(--soft); font-size: var(--tiny); }
+.rest { display: none; }
+.mark.off { border-color: var(--soft); border-width: 1px; border-radius: 0; transform: rotate(45deg); }
+.chip.off { text-decoration: line-through; }
+.plan-row { width: 100%; border: 0; font-weight: 400; text-align: left; }
+.planner h4 { margin: 0; font-size: var(--sub); }
+.agenda { display: grid; gap: 12px; }
+.agenda .row { background: var(--bg); box-shadow: none; }
+.plan-text { white-space: pre-wrap; }
+dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: var(--s2); overflow: auto; border: 0; border-radius: var(--round); background: var(--card); color: var(--text); }
+dialog[open] { display: grid; gap: var(--s2); }
+dialog::backdrop { background: rgb(0 0 0 / 50%); }
+dialog .history { box-shadow: none; border: 1px solid var(--line); }
+dialog .bar { gap: 8px; }
+.plan-form { display: grid; gap: 12px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: 12px; }
+fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0; color: var(--soft); font-size: var(--sub); }
+.check { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--text); }
+.check input { width: 24px; min-height: 24px; accent-color: var(--go); }
+.up { display: inline-flex; align-items: center; justify-self: start; min-width: 44px; min-height: 44px; text-decoration: none; }
+@media (min-width: 640px) {
+  .cell { justify-items: stretch; min-height: 78px; padding: 4px; }
+  .cell .number { text-align: left; }
+  .chips { display: grid; justify-content: stretch; }
+  .chip { padding: 1px 4px; border-radius: 6px; background: var(--bg); font-size: .75rem; }
+  .chip > span + span { display: block; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  .roomy .chip { align-items: baseline; }
+  .roomy .chip > span + span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .few { display: none; }
+  .rest { display: block; color: var(--soft); font-size: .75rem; text-align: left; }
+}
+
+.more-links .links li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-block: 4px; border-top: 1px solid var(--line); }
+.more-links .links a { border: 0; }
+.unset { display: flex; flex-wrap: wrap; gap: 0 12px; }
+
 /* Work systems */
 .launch { display: grid; gap: 12px; margin-block: var(--s1); }
 .launch > * { min-height: 52px; }
@@ -84,7 +133,7 @@ main > .button { justify-self: start; }
 
 @media (min-width: 640px) { header, main, footer { padding-inline: var(--s3); } }
 @media (min-width: 900px) {
-  .tabs { max-width: 1080px; margin: 0 auto; padding-inline: var(--s3); }
+  .tabs { max-width: 1280px; margin: 0 auto; padding-inline: var(--s3); }
   .tabs a { padding-inline: 18px; font-size: .9375rem; }
   .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); }
   .stages { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -93,6 +142,11 @@ main > .button { justify-self: start; }
   .choices { max-width: 480px; }
   .cards { gap: var(--s2); }
   .cards .item { min-height: 200px; padding: var(--s3); }
+  .cards .item strong { font-size: 1.25rem; }
+  .home { grid-template-columns: minmax(0, 32fr) minmax(0, 68fr); grid-template-rows: auto 1fr; gap: var(--s2) var(--s3); }
+  .home .main-plan { grid-column: 2; grid-row: 1 / 3; }
+  .home .cards { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .beside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .launch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 899.9px) { .tabbed { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); } } /* Two lines of tabs when text is enlarged. */

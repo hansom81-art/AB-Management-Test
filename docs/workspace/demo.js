@@ -76,6 +76,21 @@ export default {
   ],
 };
 
+/** The shared schedule's made-up records, as the sheet would hold them (docs/shared-schedule.md). */
+const row = (n, title, kind, start, end, who, more = {}) => ({ id: `demo-op-${n}`, event: `demo-plan-${n}`, act: "add", at: "2026-12-18T01:00:00Z", by: "팀원 A", via: "app", base: "", title, kind, start, end, who, state: "plan", ...more });
+export const schedule = [
+  row(1, "소방 시설 점검", "check", "2026-12-08", "2026-12-08", "팀원 B", { state: "done", place: "본관 (가상)" }),
+  row(2, "월간 업무 회의", "meeting", "2026-12-15 10:00", "2026-12-15 11:00", "팀원 A", { state: "done", place: "2층 회의실" }),
+  row(3, "연말 행사 준비", "event", "2026-12-23", "2026-12-28", "팀원 B", { state: "doing", text: "물품 목록을 만들고 배치도를 그립니다." }),
+  row(4, "연차", "leave", "2026-12-31", "2026-12-31", "팀원 A", { via: "voice" }),
+  row(5, "비품 업체 미팅", "meeting", "2026-12-29 14:00", "2026-12-29 15:00", "팀원 A", { place: "1층 상담실", via: "text" }),
+  row(6, "세면대 업체 방문 수리", "work", "2026-12-29 10:00", "2026-12-29 11:30", "팀원 A", { link: "w1", place: "1층 공용 세면대" }),
+  row(7, "안내문 교체", "work", "2026-12-24", "2026-12-24", "팀원 B"),
+  row(8, "외부 교육", "other", "2026-12-22 13:00", "2026-12-22 17:00", "팀원 B", { state: "off" }),
+  row(9, "정기 점검 협의", "check", "2027-01-06 09:30", "2027-01-06 10:30", "팀원 B"),
+  { ...row(5, "비품 업체 미팅", "meeting", "2026-12-29 15:00", "2026-12-29 16:00", "팀원 A", { place: "1층 상담실" }), id: "demo-op-10", act: "edit", base: "1", at: "2026-12-21T05:00:00Z" },
+];
+
 /** Records as a daily journal would send them: progress, a correction, a repeat, an unclear one, a new case. */
 export const incoming = [
   { id: "n1", title: "비품 신청 양식 개선", share: "team", at: "2026-12-26T01:00:00Z", by: "p1", stage: "verify", closes: "w4-2", text: "새 양식으로 한 번 신청해 보고 빠진 항목이 없음을 확인함" },

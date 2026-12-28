@@ -1,8 +1,11 @@
-import example, { incoming } from "./demo.js";
+import example, { incoming, schedule } from "./demo.js";
 import journal from "./journal.js";
-import { AREAS, add, empty, open, place, take, when } from "./model.js";
+import { AREAS, HUBS, add, days, empty, open, place, take, when } from "./model.js";
 import { badge, el, soft } from "./ui.js";
-import { systems } from "./systems.js";
+import { links } from "./links.js";
+import { planner } from "./planner.js";
+import { judge, replay } from "./schedule.js";
+import { planApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -13,7 +16,8 @@ const ICONS = {
   projects: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
   lab: "M9.5 3h5M10.5 3v6.5L5 18.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9.5V3M7.8 15h8.4",
   library: "M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20",
-  systems: "M4 4.5h16v11H4zM9 20h6M12 15.5V20M4 8.5h16M9.5 8.5v7",
+  status: "M4 4.5h16v11H4zM9 20h6M12 15.5V20M4 8.5h16M9.5 8.5v7",
+  manage: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
 };
 let data = take(example, journal).data, sample = true, offer = null;
 const chosen = { who: "", origin: "" };
@@ -26,11 +30,31 @@ function icon(name) {
   return svg;
 }
 
-const home = () => [
-  el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
-  el("div", { class: "cards" }, ...Object.entries(AREAS).map(([id, a]) =>
-    el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, a.name), soft(a.text))))),
-];
+// The public trial's schedule: made-up, in memory, gone after a reload. The real one is prototypes/shared-schedule.
+const plans = { ...replay(schedule), ops: [...schedule], me: { name: "팀원 A", role: "member" }, team: example.people.map(p => p.name),
+  now: () => `${example.today} 09:00`,
+  async save(op) {
+    const record = { ...op, by: plans.me.name, via: "app", at: new Date().toISOString() }, found = judge(plans.events, record);
+    if (!found.event) return { ok: false, ...found };
+    plans.ops.push(record);
+    Object.assign(plans, replay(plans.ops));
+    return { ok: true };
+  } };
+
+function home() {
+  const shown = open(data), all = days(shown.cases), real = planApp();
+  const others = month => [...all].filter(([d]) => d.startsWith(month)).flatMap(([d, list]) => list.filter(e => e.plan && e.case.stage !== "done")
+    .map(e => ({ day: d, id: e.case.id, title: e.plan.text === e.case.title ? e.case.title : `${e.case.title}: ${e.plan.text}`, href: `#work/cases/${e.case.id}` })));
+  return [el("div", { class: "home" },
+    el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
+    el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다." }),
+      real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")),
+    el("div", { class: "cards" }, ...Object.entries(HUBS).map(([id, h]) =>
+      el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))))];
+}
+const menu = list => el("ul", { class: "list" }, list.map(([href, name, text]) => el("li", {}, el("a", { class: "row", href }, el("span", { class: "words" }, el("strong", {}, name), soft(text))))));
+const hub = id => [el("div", { class: "head" }, el("h2", { class: "title" }, HUBS[id].name), el("p", { class: "soft" }, HUBS[id].text)),
+  ...(id === "status" ? systems() : links()), el("h3", {}, "하위 메뉴"), menu(HUBS[id].list)];
 
 function record(r) {
   return el("li", {}, el("details", {},
@@ -46,8 +70,8 @@ function area(where) {
   if (view === "case") {
     return work.detail(shown, where.id, id === "projects" ? { href: "#projects", name: AREAS.projects.name } : { href: "#work/cases", name: "안건" });
   }
-  const head = el("div", { class: "head" }, el("h2", { class: "title" }, AREAS[id].name), el("p", { class: "soft" }, AREAS[id].text));
-  if (id === "systems") return [head, ...systems()];
+  const [up, { tab }] = Object.entries(HUBS).find(([, h]) => h.under.includes(id));
+  const head = el("div", { class: "head" }, el("a", { class: "up", href: `#${up}` }, `‹ ${tab}`), el("h2", { class: "title" }, AREAS[id].name), el("p", { class: "soft" }, AREAS[id].text));
   if (id === "work" && view === "requests") return [head, ...work.requests(shown)];
   if (id === "work") {
     const change = (key, value) => { chosen[key] = value; draw(); $("view").querySelector(`[data-key="${key}"]`).focus(); };
@@ -60,13 +84,13 @@ function area(where) {
 
 function draw() {
   const where = place(location.hash), now = where.area;
-  $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(AREAS).map(([id, a]) => [id, a.name])]
-    .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : {}) }, name)));
-  $("view").replaceChildren(...(now === "home" ? home() : area(where)));
-  $("sample").hidden = now === "home" || now === "systems";
+  $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(HUBS).map(([id, h]) => [id, h.tab])]
+    .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : HUBS[id]?.under.includes(now) ? { "aria-current": "true" } : {}) }, name)));
+  $("view").replaceChildren(...(now === "home" ? home() : HUBS[now] ? hub(now) : area(where)));
+  $("sample").hidden = !AREAS[now];
   $("sample").textContent = sample ? "예시 숨기기" : "예시 보기";
   $("receive").hidden = now !== "work" || !sample;
-  document.title = now === "home" ? "AB WORKSPACE" : `${AREAS[now].name} · AB WORKSPACE`;
+  document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now]).name} · AB WORKSPACE`;
 }
 
 addEventListener("hashchange", () => {
