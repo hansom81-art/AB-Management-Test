@@ -27,6 +27,12 @@ class RequestAlert(unittest.TestCase):
         done = node("tests/request_alert.browser.cjs")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_hosted_ledger_in_a_browser(self):
+        if node("-e", "require('playwright')").returncode:
+            self.skipTest("Playwright가 없습니다")
+        done = node("tests/hosted_ledger.browser.cjs")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
     def syntax(self, path):
         return node("--expose-internals", "tests/apps_script_syntax.cjs", str(path))
 

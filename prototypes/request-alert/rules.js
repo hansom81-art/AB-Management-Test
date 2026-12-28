@@ -269,6 +269,22 @@ function freshNews(events, done, now) {
   return [...last.values()].filter(e => !done.includes(e.id)).slice(0, 5);
 }
 
+/** What differs between two looks: requests that came, were edited, got or lost the finished mark, or left the sheet. Numbers only. */
+function differences(before, after) {
+  const was = new Map(before.map(x => [x.i, x])), out = { added: 0, edited: 0, marked: 0, gone: 0 };
+  for (const x of after) {
+    const old = was.get(x.i);
+    if (!old || (old.g && !x.g)) out.added += x.g ? 0 : 1;
+    else if (x.g) out.gone += old.g ? 0 : 1;
+    else if (old.m.slice(1).join() !== x.m.slice(1).join()) out.edited++;
+    else if (!!old.x !== !!x.x) out.marked++;
+  }
+  return out;
+}
+const differs = d => d.added + d.edited + d.marked + d.gone > 0;
+/** The day whose 18:00 (Korea) was the last to pass. The full check of that day is due until it has succeeded once (#269). */
+const auditDay = now => new Date(now + KST - 1080 * MIN).toISOString().slice(0, 10);
+
 /** Every minute at work and every five minutes otherwise. Slows down before Google's daily limit (90 minutes) stops it. */
 const turn = (now, policy, usedToday) => (working(now, policy) === now && usedToday < 60 * MIN) || Math.floor(now / MIN) % 5 === 0;
 

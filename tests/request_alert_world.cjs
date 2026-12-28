@@ -36,7 +36,7 @@ function world(at) {
     },
     Sheets: { Spreadsheets: {
       get: () => { if (w.broken) throw new Error(w.broken); return { sheets: w.tabs.map(properties => ({ properties })) }; },
-      Values: { get: (id, range) => read(range), batchGet: (id, { ranges }) => { w.batches = (w.batches ?? 0) + 1; return { valueRanges: ranges.map(read) }; } },
+      Values: { get: (id, range) => read(range), batchGet: (id, { ranges, ...how }) => { w.batches = (w.batches ?? 0) + 1; w.asked = how; return { valueRanges: ranges.map(read) }; } },
     } },
     Utilities: {
       DigestAlgorithm: { SHA_256: "sha256" }, getUuid: () => crypto.randomUUID(), sleep: ms => { w.now += ms; },

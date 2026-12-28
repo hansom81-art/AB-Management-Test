@@ -2,6 +2,7 @@
 """Joins the sources into one Code.gs that can be pasted into Apps Script. See docs/request-alert.md."""
 import base64
 import hashlib
+import importlib.util
 import json
 import pathlib
 import re
@@ -15,6 +16,14 @@ def trouble():
     return json.loads((HERE / "trouble.json").read_text())
 
 
+def ledger():
+    """The ledger page of docs/live-ledger.md, for the script to serve. Without an address: the script knows its own sheet."""
+    spec = importlib.util.spec_from_file_location("live_ledger_build", HERE.parent / "live-ledger" / "build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.join()
+
+
 def code():
     app = ROOT / "docs" / "workspace"
     icon = app / json.loads((app / "manifest.webmanifest").read_text())["icons"][0]["src"]  # always the app's current logo
@@ -24,7 +33,7 @@ def code():
         assert page.count(name) == 1, name
         page = page.replace(name, text)
     parts = [(HERE / name).read_text() for name in ("rules.js", "push.js", "server.js")]
-    text = "\n".join([*parts, f"const TROUBLE = {json.dumps(trouble(), ensure_ascii=False)};", f"const PAGE = {json.dumps(page, ensure_ascii=False)};\n"])
+    text = "\n".join([*parts, f"const TROUBLE = {json.dumps(trouble(), ensure_ascii=False)};", f"const LEDGER = {json.dumps(ledger(), ensure_ascii=False)};", f"const PAGE = {json.dumps(page, ensure_ascii=False)};\n"])
     version = hashlib.sha256(text.encode()).hexdigest()[:8]
     # The first line tells an old copy in the editor from the current one, and VERSION tells which copy is really running.
     return f'// AB WORKSPACE 업무 요청 알림 · 코드 버전 {version}\nconst VERSION = "{version}";\n{text}'
