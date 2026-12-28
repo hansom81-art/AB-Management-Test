@@ -13,9 +13,10 @@ Google의 Deep Research 제품이 아니라 **일반 다중 출처 조사**이�
 | **G** | Gemini가 그 주소를 연 기록이 있음 |
 | **V** | Gemini에 영상을 보낸 사용 기록이 있음 |
 | **S** | Claude가 검색 요약만 봄. 원문은 열지 못함 |
+| **P** | GPT가 원문을 직접 열어 대조했다고 답함([Q-216-1](https://github.com/hansom81-art/AB-Management-Test/issues/216#issuecomment-8152629658), 2026-12-28) |
 | **추정** | 위의 사실로 내린 판단 |
 
-- Claude의 환경에서는 외부 사이트가 막혀 있어 **Claude는 어떤 원문도 직접 열지 못했고 영상도 보지 못했다.** G와 V도 Gemini의 답이며, GPT의 원문 대조는 #216에 요청했다.
+- Claude의 환경에서는 외부 사이트가 막혀 있어 **Claude는 어떤 원문도 직접 열지 못했고 영상도 보지 못했다.** G와 V도 Gemini의 답이며, GPT가 원문과 대조한 항목에만 P를 붙였다.
 - 이름이 같은 밴드, 음반과 다른 회사의 제품은 뺐다. 같은 Meta 제품인 **Muse Spark**(모델)와 **Muse Code**(코딩 도구)도 이 문서의 Muse(개인 에이전트)와 다르다.
 
 ## 확인한 사실
@@ -24,13 +25,13 @@ Google의 Deep Research 제품이 아니라 **일반 다중 출처 조사**이�
 |---|---|---|
 | 출시 | 2026-09-08 미국. 발표문은 12-18에 갱신됨 | G [Meta 발표](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) ([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037337401)) |
 | 한국 | 2026-12-10 정식 출시 | G [이랜서 후기](https://www.elancer.co.kr/blog/detail/1234)(2026-12, 정확한 날짜 없음, [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037539950)), S [Korea Times](https://www.koreatimes.co.kr/business/tech-science/20261210/metas-muse-enters-korea-as-ai-agent-race-heats-up) |
-| 독립 실행 | 사용자마다 브라우저가 있는 클라우드 컴퓨터(Muse Secure VM). 앱을 닫아도 계속 작업 | G Meta 발표 |
-| 승인 | 메일 발송, 구매 같은 민감한 작업 전에 확인. 별도 감시 에이전트(Sentinel)가 승인해야 외부와 통신 | G Meta 발표. Meta의 주장이며 독립 검증은 찾지 못함 |
-| 비용 | 무료(주간 한도). Power 월 20달러에 주 5억 토큰, Maximum 월 100달러에 주 30억 토큰 | G [Meta 도움말](https://www.meta.com/help/subscriptions/1021145227643680/)("2주 전 갱신", [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037413142)) |
+| 독립 실행 | 사용자마다 브라우저가 있는 클라우드 컴퓨터(Muse Secure VM). 앱을 닫아도 계속 작업 | G·P Meta 발표 |
+| 승인 | 메일 발송, 구매 같은 민감한 작업 전에 확인. 별도 감시 에이전트(Sentinel)가 승인해야 외부와 통신 | G·P Meta 발표. Meta의 주장이며 독립 검증은 찾지 못함 |
+| 비용 | 무료(주간 한도). Power 월 20달러에 주 5억 토큰, Maximum 월 100달러에 주 30억 토큰 | G·P [Meta 도움말](https://www.meta.com/help/subscriptions/1021145227643680/)("2주 전 갱신", [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037413142)) |
 | 무료 한도의 크기 | 공식 숫자를 찾지 못함. 후기는 주 약 1억 토큰(비공식) | G 이랜서 후기 |
-| 원화 요금 | **출처가 서로 다름.** 24,000원/119,000원(앱 화면을 보인 영상)과 29,000원/149,000원 | V [영상 구간](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52038025315), S [Retail News](https://retailnews.asia/meta-rolls-out-muse-ai-agent-in-korea-with-paid-tiers-from-29000-won) |
+| 원화 요금 | 제3자 글로는 **웹 24,000원/119,000원, 앱 29,000원/149,000원.** 실제 결제 화면은 미확인. 앞의 값이 나온 영상은 앱 화면으로 적혀 있어 이 구분과 맞지 않음 | P [웹](https://webdoumi.com/web/meta-muse-token-usage-wd/), P [앱](https://techers.kr/meta-muse-korea-signup-guide/), V [영상 구간](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52038025315), S [Retail News](https://retailnews.asia/meta-rolls-out-muse-ai-agent-in-korea-with-paid-tiers-from-29000-won) |
 | 학습 사용 | 기본으로 켜짐. 설정에서 끌 수 있음 | G [DataCamp](https://www.datacamp.com/tutorial/meta-muse-tutorial)(2026-10-26, [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037919247)), 이랜서 후기 |
-| 커넥터 | Gmail, Google Calendar 등. **Meta가 만든 YouTube 커넥터는 없음.** GitHub는 기본 제공이라는 글과 아직이라는 글이 엇갈림 | G [커넥터 목록](https://postfa.st/blog/meta-muse-connectors-list)(2026-12-13, [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52038325077)), 이랜서 후기, S 검색 |
+| 커넥터 | Gmail, Google Calendar 등. **Meta가 만든 YouTube 커넥터는 없음.** 제3자 글의 내용이며 직접 시험하지 않음. GitHub는 기본 제공이라는 글과 아직이라는 글이 엇갈리고 GPT도 확인하지 못함 | G·P [커넥터 목록](https://postfa.st/blog/meta-muse-connectors-list)(2026-12-13, [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52038325077)), 이랜서 후기, S 검색 |
 | 보안 사고 | 2026-09 Mac 앱의 결함으로 같은 PC의 악성코드가 Muse 세션을 빼앗을 수 있었음. 이후 수정됨 | G [Cybersecurity News](https://cybersecuritynews.com/metas-muse-ai-agent-0-day-vulnerability/)(2026-09-22, [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037576748)), 수정은 S [Gizmodo](https://gizmodo.com/meta-just-patched-a-major-zero-day-vulnerability-in-its-muse-ai-assistant-2000815429) |
 
 ### 실제 사용 사례
@@ -80,11 +81,14 @@ Google의 Deep Research 제품이 아니라 **일반 다중 출처 조사**이�
 
 1이 실패하면 Muse를 정기 업무에 쓰지 않는다. 2나 3이 실패하면 그 역할만 뺀다. 결과는 GPT가 원본과 대조한다.
 
+**시작 전에 바꿀 것(2026-12-28):** #292부터 Gemini 중계는 [정해진 시험 자료](gemini-relay.md)만 받는다. 그래서 1의 비교 대상은 Claude 검색과 GPT의 원문 대조로 바꾼다. 3은 `verify`로 채점할 수 없으므로 무료이고 안전한 채점 방법이 확인될 때까지 **보류**한다. 역할 순위는 그대로이다. GPT도 바꿀 근거가 부족하다고 답했다.
+
 ## Deep Research를 자동으로 돌릴 수 있는가
 
 기존 구독만으로 무인 실행하는 공식 경로는 **찾지 못했다.**
 
-- Google AI 구독에는 Deep Research 같은 에이전트의 API 사용량이 없고 유료 키가 필요하다: "Google AI plans do not include subscription quota for agents like Deep Research" (G [요금제와 API](https://aistudio.google.com/docs/google-ai-plans), [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037576914)).
+- Google AI 구독에는 Deep Research 같은 에이전트의 **전용 할당량**이 없고 유료 키가 필요하다: "Google AI plans do not include subscription quota for agents like Deep Research" (G [요금제와 API](https://aistudio.google.com/docs/google-ai-plans), [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037576914)).
+- **정정(2026-12-28):** 구독에 API 혜택이 아예 없는 것은 아니다. Pro·Ultra에는 월 API 크레딧이 있다(P, 같은 문서). 위 실행에서 Gemini가 크레딧 금액($10, $40/$100)을 구독 요금으로 적었는데 저장소의 기록과 대조하지 않아 빠졌다. 쓰려면 유료 결제를 연결해야 하고 먼저 충전하거나 추가 비용이 생길 수 있으므로 **사용자의 비용 승인 없이 켜지 않는다.** 조건은 [영상 아카이브 문서](video-archive.md)의 `Google AI 구독` 줄에 있다.
 - 앱의 Deep Research는 [사람이 시작한다](gemini-research-bridge.md).
 - **새 후보:** Gemini API의 Managed Agents는 예약 실행을 지원하고 결제 없는 프로젝트에서도 시험할 수 있다(G [Google 글](https://blog.google/innovation-and-ai/technology/developers-tools/expanding-managed-agents-gemini-api-3-6-flash-hooks/), 2026-07-28, [실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52038294904)). Deep Research에 적용된다는 말은 없다. 우리 무료 키의 Google 검색은 이번에도 429였으므로([실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52037877789)) 검색까지 되는지는 미검증이다.
 
