@@ -10,7 +10,7 @@
 
 | 화면 | 내용 |
 |---|---|
-| 홈 (#274) | PC는 왼쪽 약 1/3에 제목과 큰 메뉴 두 개, 오른쪽에 월간 달력. 휴대폰은 달력이 먼저이고 메뉴가 아래. 부제 `AI FACILITY CREW`는 [승인본](approved-assets.md)(#167) |
+| 홈 (#274, #277) | 맨 위에 큰 메뉴 두 개(`경영지원 업무현황`, `경영지원 통합관리`)를 나란히, 바로 아래에 전체 폭의 월간 달력. PC와 휴대폰이 같은 순서이다. 글자를 아주 크게 키우면 메뉴가 위아래로 놓인다. 부제 `AI FACILITY CREW`는 [승인본](approved-assets.md)(#167) |
 | 홈 › 달력 | [공동 일정](shared-schedule.md)의 예시. 날짜별 제목과 상태, 목록으로 보기, 등록, 고치기, 이력, 임박 일정. 안건의 후속 일정도 함께 보이며 안건에서만 고친다 |
 | 경영지원 업무현황 (`#status`) | 맨 위에 업무 대장, 대시보드, 원본 시트. 아래에 업무일지, 협조 요청, 안건, 프로젝트, 알림. 이전 주소 `#systems`도 여기로 온다 |
 | 경영지원 통합관리 (`#manage`) | 내선번호대장, 관리 앱, 대장·자료의 링크 등록(등록 전에는 `미등록`), AI Lab, 자료실 |
@@ -170,6 +170,6 @@ python3 -c "import sys, pathlib; sys.path.insert(0, 'scripts'); import dashboard
 
 ## 검증
 
-`tests/test_workspace.py`가 형식과 공개 범위를 검사하고, Playwright가 있으면 `tests/workspace.browser.cjs`로 화면, 설치 조건, 오프라인, 버전 교체, 다른 앱과의 분리를 확인한다. 화면은 [홈](screens/workspace-167.png)과 [업무 현황](screens/workspace-170.png), [업무 시스템](screens/workspace-264.png), [새 홈](screens/workspace-274.png)에 있다.
+`tests/test_workspace.py`가 형식과 공개 범위를 검사하고, Playwright가 있으면 `tests/workspace.browser.cjs`로 화면, 설치 조건, 오프라인, 버전 교체, 다른 앱과의 분리를 확인한다. 화면은 [홈](screens/workspace-167.png)과 [업무 현황](screens/workspace-170.png), [업무 시스템](screens/workspace-264.png), [지금 홈](screens/workspace-277.png)([이전](screens/workspace-274.png))에 있다.
 
 실제 휴대폰의 설치와 아이콘 모양은 확인하지 못했다. 아이콘이 다르게 보이면 이슈에 홈 화면 사진 한 장을 올리면 된다.

@@ -426,14 +426,21 @@ async function main() {
     await fits(page, `${name} home`);
     assert.equal(await page.textContent("h2.title"), "함께 만드는 더 나은 업무.");
     assert.equal(await page.textContent(".eyebrow"), SUBTITLE);
-    // The calendar is the largest thing and starts on the first screen. Beside it, or under it on a phone: two menus only.
-    const box = async s => page.locator(s).boundingBox(), cal = await box(".planner .month"), menus = await page.$$eval(".cards .item", all => all.map(b => { const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, right: r.right }; }));
+    // The two menus come first, side by side and whole on the first screen. The calendar is right below and as wide as both (#277).
+    const box = async s => page.locator(s).boundingBox(), cal = await box(".planner .month"), menus = await page.$$eval(".cards .item", all => all.map(b => { const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; }));
     assert.equal(menus.length, 2);
-    if (width >= 900) {
-      const share = cal.width / (cal.x + cal.width - menus[0].x);
-      assert.ok(share >= 0.62 && share <= 0.72 && menus.every(m => m.right < cal.x), `${name}: ${share}`);
-      if (height >= 800) assert.ok((await box(".planner table")).y + (await box(".planner table")).height <= height + (width < 1000 ? 80 : 0), `${name}: the month is on the first screen`);
-    } else assert.ok(cal.y < height / 2 && menus.every(m => m.y > cal.y), `${name}: the calendar first`);
+    const [left, right] = menus, bottom = Math.max(left.bottom, right.bottom);
+    if (name === "large") assert.ok(left.bottom < right.y, "200% text: one under the other, so that no name is broken");
+    else {
+      assert.ok(left.y === right.y && left.right < right.x && Math.abs((left.right - left.x) - (right.right - right.x)) < 1, `${name}: side by side and the same size`);
+      assert.ok(left.y < height / 4 && bottom < height / 2, `${name}: the menus are at the top, ${left.y} to ${bottom}`);
+      assert.ok(cal.y + 200 < height, `${name}: the calendar starts on the first screen`);
+    }
+    assert.ok(cal.y >= bottom && cal.y - bottom <= 24, `${name}: the calendar right below`);
+    assert.ok(Math.abs(cal.x - left.x) < 1 && Math.abs(cal.x + cal.width - (name === "large" ? left : right).right) < 1, `${name}: the calendar has the whole width`);
+    // Each name is large, and is broken only between its words.
+    const names = await page.$$eval(".cards strong", all => all.map(b => { const s = getComputedStyle(b), r = document.createRange(); r.selectNodeContents(b); return { size: parseFloat(s.fontSize), lines: new Set([...r.getClientRects()].map(c => Math.round(c.y))).size }; }));
+    assert.ok(names.every(n => n.size >= 20 && n.lines <= 2), `${name}: ${JSON.stringify(names)}`);
     const logo = await page.$eval(".brand img", i => [i.naturalWidth, i.naturalHeight, i.width, i.height]);
     assert.deepEqual(logo, [192, 192, 44, 44]);
     if (shots) await page.screenshot({ path: `${shots}/${name}-home.png` });
