@@ -56,6 +56,19 @@ class BrandAssets(unittest.TestCase):
             before = after
         self.assertEqual(json.loads((self.app / "manifest.webmanifest").read_text())["background_color"], "#ffffff")
 
+    def test_the_archive_wears_the_approved_logo(self):
+        """Cuts the current approved original again as docs/brand.md says and compares every pixel (#297)."""
+        item, = (i for i in brand_assets.approved.load() if i["id"].startswith("bch/logo@") and i["state"] == "approved")
+        source = ROOT / item["file"]
+        for app in brand_assets.with_original(ROOT / "docs/archive"):
+            brand_assets.check_source(source, ROOT / "docs/archive")
+            with Image.open(source) as opened:
+                art = brand_assets.symbol(opened, (300, 40, 1240, 990))
+            for key, size, share in (("48", 48, brand_assets.FULL), ("192", 192, brand_assets.FULL), ("512", 512, brand_assets.FULL),
+                                     ("maskable-192", 192, brand_assets.SAFE), ("maskable-512", 512, brand_assets.SAFE)):
+                with Image.open(app / "icons" / f"bch-1-{key}.png") as used:
+                    self.assertEqual(used.convert("RGB").tobytes(), brand_assets.icon(*art, size, share)[0].tobytes(), key)
+
     def test_pages_in_subfolders_follow_the_new_icon(self):
         app = self.app.parent / "workspace"
         shutil.copytree(ROOT / "docs/workspace", app)
