@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- connect-src 'none': this page cannot send anything. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>공동 일정 준비 · AB WORKSPACE</title>
+<link rel="icon" href="../icons/ab-3-48.png">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../style.css">
+<script type="module" src="plan.js"></script>
+</head>
+<body>
+<header><div class="brand"><img src="../icons/ab-3-192.png" alt="" width="44" height="44"><h1><a href="../">AB WORKSPACE</a></h1></div></header>
+<main>
+  <h2 class="title">실제 공동 일정</h2>
+  <p class="notice">아직 아무 자료도 연결되지 않았습니다. 일정은 본인의 Google Drive에 새로 만드는 비공개 시트 한 곳에만 저장됩니다. 기존 업무 협조 시트는 건드리지 않습니다. 비용은 없습니다.</p>
+  <div id="open"></div>
+  <section class="panel">
+    <h3>1. 관리자가 처음 한 번 (PC)</h3>
+    <ol>
+      <li><strong>script.new</strong>를 열고 편집기의 내용을 모두 지운 뒤 코드를 붙여 넣습니다. 업무 요청 알림의 스크립트가 아닌 새 프로젝트여야 합니다.<br><button type="button" data-copy="code">코드 복사</button><br><span id="version" class="soft"></span></li>
+      <li>톱니바퀴(프로젝트 설정)에서 ‘appsscript.json’ 매니페스트 파일 표시를 켜고, 편집기의 그 파일 내용도 바꾼 뒤 저장합니다.<br><button type="button" data-copy="manifest">설정 복사</button></li>
+      <li>함수 <strong>setup</strong>을 골라 ‘실행’을 누르고 권한을 허용합니다. 비공개 시트가 만들어집니다. 직접 만든 스크립트라 “확인하지 않은 앱” 안내가 나올 수 있습니다.</li>
+      <li>배포 → 새 배포 → 웹 앱. 실행 계정은 <strong>웹 앱에 액세스하는 사용자</strong>, 액세스 권한은 <strong>Google 계정이 있는 모든 사용자</strong>를 고릅니다. 이 설정에서도 시트를 공유받지 않은 사람은 일정을 읽거나 쓸 수 없습니다.</li>
+      <li>나온 주소를 위의 ‘링크 등록’에 붙여 넣습니다.</li>
+    </ol>
+  </section>
+  <section class="panel">
+    <h3>2. 시험한 뒤 팀원 추가</h3>
+    <p>실제 업무 일정을 적기 전에 직장의 자료 보관 규정을 확인하세요. 그 전에는 지어낸 일정으로만 시험합니다.</p>
+    <ol>
+      <li>시트의 ‘팀원’ 탭에서 본인 이름을 고치고, 팀원의 Google 계정, 이름, 역할(팀원)을 한 줄 적습니다.</li>
+      <li>시트의 ‘공유’에서 그 계정만 <strong>편집자</strong>로 추가합니다. 링크 공개는 켜지 않습니다.</li>
+      <li>팀원에게 웹 앱 주소를 직접 보냅니다. 팀원은 처음 열 때 한 번 권한을 허용합니다.</li>
+    </ol>
+  </section>
+  <section class="panel">
+    <h3>3. GPT로 등록</h3>
+    <p>GPT에게 “‘AB 공동 일정 (비공개)’ 시트의 GPT 안내 탭을 읽고 그대로 일정을 등록해 줘”라고 한 번 말합니다. 팀원은 자신의 GPT에 자신의 Google Drive를 연결해야 합니다.</p>
+  </section>
+  <p id="said" class="soft" role="status"></p>
+</main>
+<noscript>이 화면은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>

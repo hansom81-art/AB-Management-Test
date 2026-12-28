@@ -95,7 +95,7 @@ export function requests(shown) {
   const real = el("a", { class: "button", href: "#systems" }, "실제 업무 요청 열기");
   requestApp().then(app => { if (app) for (const [k, v] of Object.entries({ href: app, target: "_blank", rel: "noopener noreferrer" })) real.setAttribute(k, v); });
   return [views("requests"), real,
-    el("p", { class: "notice" }, "아래 목록은 요청과 안건을 잇는 시험용 예시이며 요청서와 연결되어 있지 않습니다. 실제 요청은 위 버튼으로 열고, 본인의 Google 로그인 뒤에만 보입니다. 이 기기에 주소가 없으면 업무 시스템에서 한 번 등록합니다."),
+    el("p", { class: "notice" }, "아래 목록은 요청과 안건을 잇는 시험용 예시이며 요청서와 연결되어 있지 않습니다. 실제 요청은 위 버튼으로 열고, 본인의 Google 로그인 뒤에만 보입니다. 이 기기에 주소가 없으면 업무현황에서 한 번 등록합니다."),
     el("a", { class: "button", href: "alert/" }, "알림 켜기·처음 설치"),
     el("p", { class: "soft", id: "total" }, `요청 ${shown.requests.length}건 · 연결된 안건 ${linked}건`),
     shown.requests.length ? el("ul", { class: "list" }, shown.requests.map(r => el("li", { class: "panel" },

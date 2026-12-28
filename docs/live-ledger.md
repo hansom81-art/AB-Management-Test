@@ -21,7 +21,7 @@
 
 ## 화면을 닫아도 확인하는 Google판 (#269)
 
-[업무 요청 알림](request-alert.md)의 Apps Script가 같은 모양의 대장을 연다. AB WORKSPACE의 `업무 시스템 → 업무 대장 (자동 확인)`이나 `업무 요청` 화면의 `업무 대장` 버튼으로 연다. 본인의 Google 계정만 열 수 있고, 새 권한, 새 트리거, 비용, AI 사용이 없다.
+[업무 요청 알림](request-alert.md)의 Apps Script가 같은 모양의 대장을 연다. AB WORKSPACE의 `업무현황 → 업무 대장 (자동 확인)`이나 `업무 요청` 화면의 `업무 대장` 버튼으로 연다. 본인의 Google 계정만 열 수 있고, 새 권한, 새 트리거, 비용, AI 사용이 없다.
 
 ![Google판 대장, 지어낸 자료](screens/live-ledger-269.png)
 

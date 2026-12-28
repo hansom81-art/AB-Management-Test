@@ -16,6 +16,10 @@ export const SYSTEMS = [
       path: /^\/(?:a\/[\w.-]+\/)?spreadsheets\/(?:u\/\d+\/)?d\/[\w-]{20,}(?:\/(?:edit|view|htmlview|preview)?)?$/ }] },
 ];
 
+/** The private shared schedule (#274): the owner's own web app, prototypes/shared-schedule. Registered on the page plan/. */
+export const PLAN = { id: "schedule", name: "실제 공동 일정", text: "승인된 팀원이 함께 쓰는 비공개 일정입니다. 본인의 Google 계정으로만 열립니다.", links: [
+  { id: "plan", name: "공동 일정 열기", what: "공동 일정 웹 앱", host: "script.google.com", path: SYSTEMS[0].links[0].path }] };
+
 /** The address to open, or null when it does not lead to this link's own service. */
 export function check(link, text) {
   let url;
@@ -46,6 +50,31 @@ export async function requestApp() {
   const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null));
   return found && found.slice(0, -link.page.length);
 }
+export const planApp = () => load(PLAN).plan;
+
+/** Links the person named (#274). Any https address: the screen shows its host, and the list is checked each time it is read. */
+export function checkMore(name, text) {
+  let url;
+  try { url = new URL(String(text).trim()); } catch { return null; }
+  const called = String(name).trim();
+  return url.protocol === "https:" && !url.username && !url.password && called && called.length <= 40 ? { name: called, url: url.href } : null;
+}
+export function loadMore() {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEEP))?.more;
+    return Array.isArray(list) ? list.map(l => checkMore(l?.name ?? "", l?.url ?? "")).filter(Boolean) : [];
+  } catch { return []; }
+}
+export function saveMore(list) {
+  try {
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem(KEEP)) ?? {}; } catch { /* unreadable: replaced */ }
+    const { more: _, ...others } = all, next = list.length ? { ...others, more: list } : others;
+    if (Object.keys(next).length) localStorage.setItem(KEEP, JSON.stringify(next));
+    else localStorage.removeItem(KEEP);
+    return true;
+  } catch { return false; }
+}
 function save(system, links) {
   try {
     let all = {};
@@ -58,7 +87,7 @@ function save(system, links) {
   } catch { return false; }
 }
 
-function card(system) {
+export function card(system) {
   const box = el("section", { class: "panel system", "aria-label": system.name });
   const said = el("p", { class: "soft", role: "status" });
   let known = {}; // what this phone's alerts remember

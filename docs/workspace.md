@@ -1,6 +1,6 @@
 # AB WORKSPACE
 
-경영지원팀이 업무, 프로젝트, AI 활용 사례, 자료를 함께 보는 앱이다(#162, #170). NEXUS와 다른 독립된 브랜드와 앱이다. 지금은 **지어낸 예시만 있는 공개 시험판**이며 로그인, 실제 자료의 입력과 저장, 팀 공유가 없다. 저장하는 것은 `업무 시스템`의 링크뿐이고, 등록한 기기에만 남는다.
+경영지원팀이 업무, 프로젝트, AI 활용 사례, 자료를 함께 보는 앱이다(#162, #170). NEXUS와 다른 독립된 브랜드와 앱이다. 지금은 **지어낸 예시만 있는 공개 시험판**이며 로그인, 실제 자료의 저장, 팀 공유가 없다. 홈 달력에서 등록한 일정은 새로 고치면 사라진다. 저장하는 것은 등록한 링크뿐이고, 등록한 기기에만 남는다. 두 사람이 실제로 쓰는 비공개 일정은 [공동 일정](shared-schedule.md)에 따로 있다.
 
 주소: `https://hansom81-art.github.io/AB-Management-Test/workspace/`
 
@@ -10,14 +10,16 @@
 
 | 화면 | 내용 |
 |---|---|
-| 홈 | 심벌과 이름, 부제 `AI FACILITY CREW`([승인본](approved-assets.md), #167), 제목, 2열 2행 카드와 그 아래 `업무 시스템`(#264) |
+| 홈 (#274) | PC는 왼쪽 약 1/3에 제목과 큰 메뉴 두 개, 오른쪽에 월간 달력. 휴대폰은 달력이 먼저이고 메뉴가 아래. 부제 `AI FACILITY CREW`는 [승인본](approved-assets.md)(#167) |
+| 홈 › 달력 | [공동 일정](shared-schedule.md)의 예시. 날짜별 제목과 상태, 목록으로 보기, 등록, 고치기, 이력, 임박 일정. 안건의 후속 일정도 함께 보이며 안건에서만 고친다 |
+| 경영지원 업무현황 (`#status`) | 맨 위에 업무 대장, 대시보드, 원본 시트. 아래에 업무일지, 협조 요청, 안건, 프로젝트, 알림. 이전 주소 `#systems`도 여기로 온다 |
+| 경영지원 통합관리 (`#manage`) | 내선번호대장, 관리 앱, 대장·자료의 링크 등록(등록 전에는 `미등록`), AI Lab, 자료실 |
 | 업무 현황 › 달력 | 월 전체의 발생, 진행, 완료, 예정 표시. 날짜를 누르면 그날의 기록과 예정 |
 | 업무 현황 › 안건 | 한 사건의 여러 날 기록을 발생부터 완료까지 이어서 보기. 후속 일정, 다음 조치, 추천, 업체 후보, 고친 이력 |
 | 업무 현황 › 협조 요청 | 다른 부서의 요청과 거기에 연결된 안건 |
 | 프로젝트 | 분류가 `개발`인 안건. 달력에도 함께 나온다 |
 | AI Lab | 공유가 승인된 사례만 |
 | 자료실 | 매뉴얼과 업무 지식 |
-| 업무 시스템 | 업무 대장(자동 확인), 관리 대시보드(Claude), 원본 업무 시트(Google Sheets)를 각각 새 탭으로 연다([설명](#업무-시스템-264)) |
 | 업무 요청 알림 (`alert/`) | 구글 시트의 새 협조 요청을 휴대폰에 알린다. 별도의 서비스 워커를 쓰고 `협조 요청` 화면의 버튼으로 연다([설명](request-alert.md), #172) |
 
 팀 약자는 `ASC`이다(#167). 지금 화면에는 팀 이름을 적는 곳이 없어 쓰지 않는다. 필요해지면 이 값을 쓴다.
@@ -30,7 +32,7 @@
 
 ## 업무 시스템 (#264)
 
-[메뉴 열기](https://hansom81-art.github.io/AB-Management-Test/workspace/#systems)
+[메뉴 열기](https://hansom81-art.github.io/AB-Management-Test/workspace/#status) · #274부터 `경영지원 업무현황`의 맨 위에 있다.
 
 ![홈, 등록 전, 잘못된 주소, 등록 후. 지어낸 주소로 찍음](screens/workspace-264.png)
 
@@ -50,6 +52,8 @@
 - `script.google.com`의 웹 앱, `claude.ai`의 아티팩트, `docs.google.com`의 시트 주소만 받는다. 저장된 값도 열 때마다 다시 검사한다.
 - 시트의 내용을 읽거나 복사하지 않고 화면 안에 넣지도 않는다.
 
+**통합관리의 링크(#274):** 이름과 https 주소를 사용자가 등록한다. 같은 저장 공간의 `more`에 있다. 주소의 종류를 제한하지 않는 대신 이름 옆에 사이트 이름을 보여 준다. 다른 `github.io` 앱이 값을 바꿀 수 있으므로 낯선 사이트 이름이면 열지 않는다.
+
 **시스템을 더할 때:** `systems.js`의 `SYSTEMS`에 항목을 더한다. 링크마다 허용할 주소 하나와 경로의 모양을 적는다.
 
 **알림에 연결된 시트 주소를 쓰지 않은 이유:** 업무 요청 스크립트는 시트를 알고 있지만 지금 코드에는 그 주소를 열어 주는 버튼이 없다. 넣으려면 사용자가 스크립트를 또 바꿔야 해서 기기에 등록하는 방식을 골랐다. 알림의 등록과 시트 연결은 그대로이다.
@@ -63,13 +67,17 @@
 | `model.js` | 자료의 규칙, 달력 계산, 기록을 안건에 넣는 `add()` |
 | `work.js` | 달력, 안건, 협조 요청 화면 |
 | `systems.js` | 업무 시스템의 목록, 링크 검사와 저장, 화면 |
+| `schedule.js`, `planner.js` | 공동 일정의 규칙과 달력 화면. 비공개 웹 앱도 같은 파일을 쓴다 |
+| `links.js` | 통합관리의 링크 등록 |
+| `plan/` | 비공개 공동 일정의 설치 안내와 코드 |
 | `app.js`, `ui.js`, `style.css` | 나머지 화면과 배치 |
 | `base.css` | [공통 디자인](app-design.md)의 복사본 |
 | `icons/` | 최종 승인본에서 자른 아이콘([설명](brand.md), #244) |
 
-파일을 고친 뒤 화면 버전을 다시 만든다.
+파일을 고친 뒤 설치용 코드와 화면 버전을 다시 만든다.
 
 ```
+python3 prototypes/shared-schedule/build.py
 python3 -c "import sys, pathlib; sys.path.insert(0, 'scripts'); import dashboard_version as d; d.main(pathlib.Path('docs/workspace'))"
 ```
 
@@ -162,6 +170,6 @@ python3 -c "import sys, pathlib; sys.path.insert(0, 'scripts'); import dashboard
 
 ## 검증
 
-`tests/test_workspace.py`가 형식과 공개 범위를 검사하고, Playwright가 있으면 `tests/workspace.browser.cjs`로 화면, 설치 조건, 오프라인, 버전 교체, 다른 앱과의 분리를 확인한다. 화면은 [홈](screens/workspace-167.png)과 [업무 현황](screens/workspace-170.png), [업무 시스템](screens/workspace-264.png)에 있다.
+`tests/test_workspace.py`가 형식과 공개 범위를 검사하고, Playwright가 있으면 `tests/workspace.browser.cjs`로 화면, 설치 조건, 오프라인, 버전 교체, 다른 앱과의 분리를 확인한다. 화면은 [홈](screens/workspace-167.png)과 [업무 현황](screens/workspace-170.png), [업무 시스템](screens/workspace-264.png), [새 홈](screens/workspace-274.png)에 있다.
 
 실제 휴대폰의 설치와 아이콘 모양은 확인하지 못했다. 아이콘이 다르게 보이면 이슈에 홈 화면 사진 한 장을 올리면 된다.

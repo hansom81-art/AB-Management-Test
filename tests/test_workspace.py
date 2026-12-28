@@ -43,7 +43,7 @@ console.log(JSON.stringify({ slow, journal, both, realJournal, joined: joined.re
   unapproved: more("lab", { approved: undefined }), half: more("lab", { approved: { by: "p1" } }), kept: more("lab", {}),
   hidden: { text: JSON.stringify(open(hidden)), request: open(hidden).requests.find(r => r.id === "r1").cases.map(c => c.id) },
   places: ["", "#home", "#nothing", "#constructor", "#lab", "#work", "#work/2026-12", "#work/2026-12-21", "#work/2026-02-30", "#work/2026-13",
-    "#work/cases", "#work/cases/w1", "#work/requests", "#projects/j1"].map(place),
+    "#work/cases", "#work/cases/w1", "#work/requests", "#projects/j1", "#systems", "#status", "#manage"].map(place),
   results, again, untouched: before === JSON.stringify(data), flat: flat(data), flatAfter: flat(after),
   tap: find(after, "w1"), form: find(after, "w4"), chairs: find(data, "w3"),
   append: put({ ...tap, text: "진행", stage: "done" }).case,
@@ -106,7 +106,8 @@ class Workspace(unittest.TestCase):
             {**calendar, "month": "2026-12", "day": None}, {**calendar, "month": "2026-12", "day": "2026-12-21"},
             {**calendar, "month": "2026-02", "day": None}, {**calendar, "month": None, "day": None},
             {"area": "work", "view": "cases"}, {"area": "work", "view": "case", "id": "w1"},
-            {"area": "work", "view": "requests"}, {"area": "projects", "view": "case", "id": "j1"}])
+            {"area": "work", "view": "requests"}, {"area": "projects", "view": "case", "id": "j1"},
+            {"area": "status"}, {"area": "status"}, {"area": "manage"}])
 
     def test_calendar(self):
         got = self.got
