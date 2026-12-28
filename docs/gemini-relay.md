@@ -118,6 +118,7 @@ python3 scripts/gemini-check/relay.py verify --url "https://www.youtube.com/watc
 
 - [공식 문서](https://aistudio.google.com/docs/google-search): 하루 1,500회 한도를 **유료 등급**의 것으로만 적고, 월 5,000회를 넘으면 1,000회당 14달러이다. 결제를 연결하지 않은 프로젝트에 대한 설명은 없다.
 - [Google 개발자 포럼](https://discuss.ai.google.dev/t/429-resource-exhausted-on-google-search-grounding-new-project-new-api-key-0-balance/183298)의 답변: "Grounding with Google Search requires an active paid billing tier." 답변자의 소속은 확인하지 못했다.
+- GPT가 [요금표](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)에서 무료 API의 Google 검색 미지원 표시를 [확인했다고 답했다](https://github.com/hansom81-art/AB-Management-Test/issues/103#issuecomment-8151974825)(2026-12-28). 같은 날 Gemini는 이 페이지를 열었지만 해당 모델의 항목을 [찾지 못해](https://github.com/hansom81-art/AB-Management-Test/actions/runs/52306167872) 교차 확인은 되지 않았다.
 
 그래서 검색과 원문 확인은 Claude나 GPT가 한다. 결제 연결은 비용 승인이 필요하므로 하지 않는다. `search`는 코드가 거부한다(#292).
 
@@ -139,6 +140,8 @@ python3 scripts/gemini-check/relay.py verify --url "https://www.youtube.com/watc
 위의 둘은 **일반 조사**이며 Deep Research 제품이 아니다. Deep Research는 스스로 조사 계획을 세우고 여러 단계로 검색해 보고서를 쓰는 별도 기능이다.
 
 클라우드 자동 실행을 쓰기 전에 지킬 것: 기본 권한이 **모든 명령을 묻지 않고 실행**이므로 `Request Review`로 바꾸고, AI 크레딧 초과 사용(`Enable AI credit overages`)을 끄고([요금](https://antigravity.google/docs/plans/). 끄면 한도를 다 썼을 때 과금 없이 회복을 기다린다), 이 공개 저장소만 연결한다.
+
+원격 세션(`--remote-agent`)에서는 CLI의 `--print`와 `GEMINI_API_KEY` 인증이 아직 되지 않고 Google 계정 로그인이 필요하다([Current limitations](https://antigravity.google/docs/remote-agents/), 2026-12-28 원문 확인). 로컬용 무인 명령을 원격에서 되풀이하지 말고 웹의 `/automation`만 검토한다. 항상 켜 둔 PC는 확인된 것이 없으므로(Q-103-1) PC에 설치하는 경로는 전제로 삼지 않는다.
 
 ## 테스트
 
