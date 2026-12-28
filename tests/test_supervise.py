@@ -235,6 +235,104 @@ class SuperviseTest(unittest.TestCase):
             self.assertEqual(ar.main(["--repo", "owner/repo", "sweep"]), 0)
             self.assertIn("| #7 | 등록만 됨 · 수신 기록 없음 | 없음 |", summary.read())
 
+    def old_issue(self, number, title="일", body="", **raw):
+        self.gh.issues[number] = {**self.gh.issue(number), "title": title, "body": body, "created_at": ago(9000), **raw}
+
+    def past(self, issue, reason, **extra):
+        """A stopped run as it was recorded before requests to the user had their own fields."""
+        return ar.Ledger(self.gh, issue).create("blocked", run_id=f"session_{issue}", attempt=1, reason=reason, **extra)
+
+    def conclude(self, issue, outcome="verified"):
+        made = self.write(f'{supervise.VERDICT}{{"outcome": "{outcome}", "evidence": "{URL}"}} -->', "claude", issue)
+        made["updated_at"] = ago(-5)
+        return made
+
+    def rows(self):
+        return {r["issue"]: r for r in supervise.audit(self.gh)}
+
+    def merge(self, *numbers, at="2026-12-25T01:59:24Z"):
+        for n in numbers:
+            self.gh.issues[n] = {**self.gh.issue(n), "state": "closed", "pull_request": {"merged_at": at}}
+
+    def test_a_request_that_github_shows_as_done_is_not_asked_again(self):  # regression: #14, #17, #23
+        self.old_issue(10, state="closed", state_reason="completed")
+        reasons = {14: "사용자 조작 2건 대기: PR #15 병합 승인(감시 활성화), Superpowers 계정 추가(#10). 독립 검증 통과: Actions 실행 1",
+                   17: "사용자 결정 3건 대기: PR #15 보완 또는 병합, PR #18 병합, Superpowers 계정 추가(#10)",
+                   23: "사용자 승인 대기: PR #24, 이어서 PR #25 병합. 독립 검증 통과: Actions 실행 2"}
+        for n, reason in reasons.items():
+            self.old_issue(n)
+            self.past(n, reason)
+        self.merge(15, 18, 24)
+        self.merge(25, at=None)  # closed or open without a merge
+        rows = self.rows()
+        self.assertTrue(all(rows[n]["attention"] and rows[n]["stage"].startswith("멈춤") for n in reasons))
+        self.merge(25)
+        self.assertEqual([self.rows()[n]["attention"] for n in reasons], [True, True, False])  # #10 has no result yet
+        self.conclude(10, "hold")
+        self.assertTrue(self.rows()[14]["attention"])  # held back is not "added"
+        self.conclude(10)
+        rows = self.rows()
+        self.assertEqual([rows[n]["attention"] for n in reasons], [False] * 3)
+        self.assertEqual(rows[17]["stage"], "요청했던 조치는 모두 끝남(PR #15 병합됨, PR #18 병합됨, #10 검증 완료) · 완료 기록 없음")
+        with mock.patch.dict("os.environ", {}, clear=True):
+            table, again = supervise.publish(list(rows.values())).split("####")
+        self.assertNotIn("| #17 |", table)
+        self.assertIn("| #17 | 요청했던", again)
+
+    def test_a_request_that_cannot_be_checked_stays(self):
+        self.merge(15)
+        for reason in ("키 인증은 성공. 무료 등급인지 사용자 확인이 필요해 미실행. PR #15",  # #87
+                       "사용자 조작 2건 대기: PR #15 병합, 휴대폰 등록", "PR #15 병합 뒤 휴대폰 확인", "PR #15 검토 결과 대기",
+                       "PR #16 병합 승인 대기", "PR #15", "계정 추가(#16)", "", None):
+            self.assertIsNone(supervise.met(reason, {15}, set()), reason)
+
+    def test_a_recorded_decision_to_merge_ends_with_the_merge_but_not_the_work(self):  # #205, #225
+        self.old_issue(8)
+        self.past(8, "쓰기 권한을 새로 주는 PR", needs="결정", action="PR #15 병합 여부 결정")
+        self.assertIn("조치 안내 보완 필요", self.rows()[8]["stage"])
+        self.merge(15)
+        self.assertEqual((self.rows()[8]["stage"], self.rows()[8]["attention"]),
+                         ("요청한 조치는 끝남(PR #15 병합됨) · 결과 검증 대기", True))
+
+    def test_a_follow_up_named_only_in_the_title_takes_over(self):  # regression: #87 and #89
+        self.old_issue(87)
+        self.past(87, "무료 등급인지 사용자 확인이 필요해 응답 생성은 미실행")
+        self.assertTrue(self.rows()[87]["attention"])
+        self.old_issue(89, title="#87 후속: 응답 시험", state="closed", state_reason="not_planned")
+        self.assertTrue(self.rows()[87]["attention"])
+        self.old_issue(89, title="#87 후속: 응답 시험")
+        rows = self.rows()  # its own run stays stopped: the success belongs to #89
+        self.assertEqual((rows[87]["stage"], rows[87]["attention"]), ("이전 세션은 멈춘 채 끝남 · 후속 #89에서 이어짐", False))
+        self.assertTrue(rows[89]["attention"])
+
+    def test_a_receipt_from_before_run_records_counts_only_with_evidence(self):  # regression: #16, #19, #26
+        self.old_issue(16)
+        text = "| 실행 세션 URL | https://claude.ai/code/session_old |"
+        self.write(text, ask.GPT, 16)
+        self.write("이전 세션 https://claude.ai/code/session_else 참고", "claude", 16)
+        self.write(f"{text}\n<!-- work-card:v1 W-16 -->", "claude", 16)
+        self.assertEqual((self.rows()[16]["stage"], self.rows()[16]["session"]), ("등록만 됨 · 수신 기록 없음", None))
+        for line in (text, "실행 세션: https://claude.ai/code/session_old (소유자만)", "| 세션 ID | `session_old` |"):
+            made = self.write(f"## 결과\n{line}", "claude", 16)
+            row = self.rows()[16]
+            self.assertEqual((row["stage"], row["session"], row["attention"]),
+                             ("세션 수신 확인 · 실행 기록과 결론 없음", "session_old", True), line)
+            self.gh.comments = [c for c in self.gh.comments if c["id"] != made["id"]]
+        self.write(text, "claude", 16)
+        self.conclude(16)
+        row = self.rows()[16]
+        self.assertEqual((row["stage"], row["session"], row["attention"]), ("결론 기록됨 · 검증 완료", "session_old", False))
+
+    def test_a_conclusion_hides_neither_open_criteria_nor_a_new_run(self):
+        self.begin()
+        self.finish([PASS, {"criterion": "휴대폰", "result": "left", "next": "사용자가 등록"}])
+        self.conclude(7)
+        self.assertEqual(self.rows()[7]["stage"], "세션 완료 · 남은 기준 1개")
+        self.old_issue(8)
+        self.conclude(8)["updated_at"] = ago(60)
+        ar.Ledger(self.gh, 8).create("queued")
+        self.assertEqual(self.rows()[8]["stage"], "시작 대기 · 아직 수신 안 됨")
+
 
 if __name__ == "__main__":
     unittest.main()
