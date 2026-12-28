@@ -23,7 +23,7 @@ GPT가 조사 요청을 정리해 Gemini Deep Research에 맡기고, 돌아온 �
 | 실행 순서 | 요청 → 조사 계획 → 시작 → 보고서. 보통 5~10분이며 화면을 떠나도 되고 끝나면 알림이 온다 | 검색: [도움말](https://support.google.com/gemini/answer/15719111) |
 | 내보내기 | 보고서 화면에서 Google Docs로 내보낸다. 수식과 코드는 깨질 수 있다는 글이 있다 | 검색: 같은 문서, [커뮤니티](https://support.google.com/gemini/thread/348490672/export-deep-research-report-without-loss?hl=en) |
 | 사용 한도 | 사용량 기준이며 5시간마다 회복되고 주간 한도가 있다. Pro와 Ultra가 더 많다. **요금제별 정확한 건수는 확인하지 못했다.** 앱의 설정에서 본다 | 검색: [요금제](https://one.google.com/about/google-ai-plans/), [한도](https://support.google.com/gemini/answer/16275805) |
-| 예약 실행 | Pro와 Ultra에 예약 기능이 있으나 Deep Research를 예약할 수 있다는 안내는 찾지 못했다 | 검색: [도움말](https://support.google.com/gemini/answer/16316416) |
+| 예약 실행 | 앱의 Tasks로 예약할 수 있다. Deep Research를 예약할 수 있다는 안내는 찾지 못했다([아래](#gemini-앱-tasks-예약-2026-12-28-확인)) | 검색: [도움말](https://support.google.com/gemini/answer/17094710?hl=en) |
 | 자동 조작 | 약관은 robots.txt 같은 지시를 어기는 자동 접근을 금지한다 | 검색: [약관](https://policies.google.com/terms?hl=en-US) |
 | 위 조항의 적용 | `gemini.google.com/robots.txt`가 `/app/`을 막고 있어 AI의 대리 조작은 허용된다고 볼 수 없다는 답변이 있다. 파일을 직접 열어 확인하지는 못했다 | 커뮤니티: [질문](https://support.google.com/gemini/thread/474750546/can-an-ai-agent-operate-the-gemini-web-app-on-my-behalf-terms-vs-robots-txt?hl=en) |
 | 자료 보관 | 활동 기록은 기본 18개월 뒤 삭제된다. 사람이 검토한 대화는 최대 3년 보관된다 | 검색: [개인정보 안내](https://support.google.com/gemini/answer/13594961) |
@@ -50,9 +50,43 @@ ChatGPT의 에이전트 모드는 종료됐고 클라우드 브라우저가 대�
 | 경로 | 추가 비용 | 자동화 | 판단 |
 |---|---|---|---|
 | ① 사용자가 앱에서 실행, 보고서 가져오기 | 0원(구독 한도 사용) | 반자동. 실행과 내보내기는 사용자 | **기본** |
+| ①-1 앱의 Tasks로 일반 조사 예약 | 0원(무료 또는 구독 한도) | 처음 한 번 설정하면 예약 실행. 결과를 GPT가 받는 부분은 미검증 | **후보, 실제 실행은 미검증.** Deep Research가 아님 |
 | ② GPT가 브라우저로 앱 조작 | 0원 | 로그인 만료와 화면 변경에 약함 | 보류. Google의 서면 확인이 있어야 검토 |
 | ③ 공식 API | 건당 약 1~7달러 | 가능 | 선택. 기본 꺼짐, 건별 승인 |
 | ④ 쿠키·토큰 추출, 내부 주소 호출 | - | - | 하지 않음 |
+
+## Gemini 앱 Tasks 예약 (2026-12-28 확인)
+
+GPT가 찾은 새 경로를 문서로만 대조했다([지시](https://github.com/hansom81-art/AB-Management-Test/issues/70#issuecomment-8157015594)). **실제 계정에서 실행하지 않았다.** `support.google.com`은 Claude의 네트워크 정책에 막혀 있어 `검색`은 검색 요약, `GPT`는 GPT가 원문을 봤다고 적은 것이다. 도움말이 언어와 시기별로 여러 판이라 서로 다른 내용이 있다. Antigravity의 `/automation`([설명](gemini-relay.md#클라우드-예약을-처음-시험할-때))과는 다른 기능이다.
+
+| 확인할 것 | 결과 | 근거 |
+|---|---|---|
+| 한국 개인 계정에서 무료로 되는가 | **될 것으로 보이나 판마다 다르다.** 한국을 포함하고 구독 없이 예약 10개(Pro·Ultra 50개)라는 판과, Pro·Ultra 구독을 요구하는 판이 함께 있다. 공통 조건은 18세 이상, 개인 계정, 활동 기록 켜짐 | GPT, 검색: [Tasks](https://support.google.com/gemini/answer/17094507?hl=en), [예약](https://support.google.com/gemini/answer/17094710?hl=en) |
+| 무료 예약의 범위 | 하루 최대 1회, 시간대로 지정. 정확한 시각이나 하루 여러 번은 Pro·Ultra | GPT. 뒷부분은 검색으로도 확인 |
+| Gmail 필터로 시작 | 있음. Pro·Ultra. **받은 메일을 읽는 기능이므로 쓰지 않는다** | GPT, 일부 검색 |
+| 한 번 시험하고 끄기 | 예약의 `More > Run now`로 시험, `Pause`와 `Delete`로 끔. 대화를 지우면 그 안의 예약도 지워짐 | GPT, 검색 |
+| 실행이 안 되는 때 | 사용 한도를 다 썼거나 이미 15개가 실행 중이면 건너뜀. 시각은 대략적임 | 검색 |
+| 결과를 Docs로 받기 | Tasks가 Docs를 만들고 파일을 작업 대화에 남긴다고 안내함. **예약된 실행이 Docs를 자동으로 만든다는 문장은 찾지 못함** | 검색 |
+| 결과를 Gmail로 보내기 | **지원 문장을 찾지 못함.** 되는 것으로 보지 않는다 | - |
+| Deep Research를 예약하기 | **지원 문장을 찾지 못함.** Tasks의 조사는 일반 조사로 본다. Deep Research는 계획을 확인하고 `Start research`를 누르는 별도 기능이고, 끝나면 `Share & export > Export to Docs`로 내보낸다 | 검색: [Deep Research](https://support.google.com/gemini/answer/15719111?hl=en) |
+
+### 처음 시험할 때
+
+사용자의 로그인과 연결 승인이 있어야 하므로 AI가 대신할 수 없다. 무료 시간대 예약으로 충분하며 구독 확인은 필요 없다. 결제나 업그레이드 화면, Gmail 연결 요청이 나오면 멈춘다.
+
+1. **사용자:** [Gemini](https://gemini.google.com)에 개인 계정으로 로그인해 `Scheduled` 화면에서 하루 1회 예약을 만들고 아래 글을 넣는다. 이 화면이 없으면 이 계정에서는 아직 안 되는 것이므로 끝낸다.
+2. **사용자:** 그 예약의 `More > Run now`를 한 번 누르고, 끝나면 바로 `Pause`한다.
+3. GPT나 Claude가 사용자가 알려 준 비공개 문서 하나만 열어 요청 ID, 출처 주소, `상태: 완료`를 대조한다. 공유 링크를 만들거나 결과를 이 저장소에 적지 않는다.
+
+```
+요청 ID: RQ-70-T1
+공개 주제: WCAG 2.1과 WCAG 2.2의 차이를 공식 W3C 문서로 비교해 줘.
+내 메일, 파일, 일정은 읽지 말고 공개 웹만 사용해.
+결과는 새 Google Docs 하나로 만들고 공유하지 마. 첫 줄에 요청 ID, 끝에 출처 주소 목록과 "상태: 완료"를 적어.
+Docs를 만들 수 없으면 이 대화에 같은 형식으로 적어.
+```
+
+이 글은 실제 Gemini에서 시험하지 않았다. "읽지 말라"는 문장은 부탁일 뿐 접근을 막는 장치가 아니다.
 
 ## 흐름
 
@@ -122,6 +156,7 @@ python3 bridge.py --store $S report RQ-번호
 | Gemini 앱에 요청 보내기와 결과 받기 | **미검증** |
 | Gemini가 요청한 JSON 블록을 실제로 붙이는지, Docs로 내보낸 모양 | **미검증** |
 | GPT의 Google Drive 연결로 보고서 읽기 | **미검증** |
+| Gemini 앱 Tasks 예약의 자격, 실행, 결과 받기 | **미검증.** 문서만 대조 |
 | Gemini API 실제 호출과 요금 | **미검증** |
 | GPT가 이 프로그램을 직접 실행하기 | **미검증.** 되지 않으면 GPT는 같은 규격과 검수 규칙을 따르고 기록은 PC에서 넣는다 |
 
