@@ -15,6 +15,7 @@ from agent_run import ACTIVE, Ledger, RunError, expired, for_muse, now, parent_o
 
 SKILL = pathlib.Path(__file__).parents[2] / ".claude/skills/proactive-collaboration/SKILL.md"
 CODE = re.compile(r"^적용 코드: `(\w+)`$", re.M)
+REVIEW = "<!-- work-review:v1 "  # written by work.py
 RUN = re.compile(r"/actions/runs/(\d+)")
 MAX_CRITERIA = 20
 
@@ -91,10 +92,21 @@ def gate(ledger, run_id, state, criteria=None):
     return check_criteria(ledger.gh, criteria, Mailbox(ledger.gh, ledger.issue).questions())
 
 
-def guided(rec, comments, owner):
-    """Whether the user has a device and exact steps for this request (#301), in the run record or a later review."""
-    return bool(rec.get("guide")) or any(
-        c["user"]["login"] == owner and "<!-- work-review:v1 " in (c["body"] or "") and '"guide": {' in c["body"] for c in comments)
+def user_turn(rec, comments, owner):
+    """Whether a recorded request really waits for the user: the newest review counts more than the run (#199, #301)."""
+    guide = rec.get("guide")
+    for c in comments:
+        body = c["body"] or ""
+        if c["user"]["login"] != owner or REVIEW not in body or c["updated_at"] < rec["created_at"]:
+            continue
+        try:
+            seen = json.loads(body.split(REVIEW, 1)[1].split(" -->", 1)[0])
+            user, guide = seen["user"], seen.get("guide")
+        except (ValueError, KeyError, TypeError):
+            continue
+        if not user:
+            return "사용자 조치 아님 · 검증 대기"
+    return f"사용자 조치 대기 · {rec['needs']}" if guide else "조치 안내 보완 필요 · 기기나 단계별 안내 없음"
 
 
 def left(rec):
@@ -122,8 +134,7 @@ def stage(issue, comments, owner, heirs=()):
                 else "수신 · 실행 증거 아직 없음") + (" · 이전 실패의 복구 확인 전" if again else "")
         bad = bool(why)
     elif rec["state"] == "blocked":
-        text = ("조치 안내 보완 필요 · 기기나 단계별 안내 없음" if rec.get("needs") and not guided(rec, comments, owner)
-                else f"사용자 조치 대기 · {rec['needs']}" if rec.get("needs")
+        text = (user_turn(rec, comments, owner) if rec.get("needs")
                 else f"GPT 답변 대기 · {rec['waits']}" if rec.get("waits") else f"멈춤 · {rec.get('reason')}"[:80])
         bad = True
     elif rec["state"] == "failed":
