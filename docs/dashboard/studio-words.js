@@ -1,11 +1,13 @@
 // Turns a spoken or typed sentence into numbers (#250). Only fixed rules: no AI, no cost, nothing leaves the phone.
 // What is not understood is asked about. A guess would change something that the user did not name.
+// Since #282 it follows a conversation: hesitation, "아니" in the middle, "나머지는 그대로", "조금 더", "색만 원래대로".
+// That is still a list of rules. The screen says so and must not call it an AI.
 
 const COLOR = [["red", "빨간|빨강|빨갛|붉은|붉게|붉은색|적색|레드"], ["navy", "네이비|남색|군청"], ["cyan", "청록|시안색|하늘색|하늘빛"], ["orange", "주황|오렌지"],
   ["yellow", "노란|노랑|노랗|금색|골드"], ["green", "초록|녹색|그린"], ["blue", "파란|파랑|파랗|푸른|푸르|블루"], ["purple", "보라"], ["pink", "분홍|핑크"],
   ["black", "검은|검정|까만|까맣|검게|블랙"], ["white", "흰|하얀|하얗|하양|화이트"], ["gray", "회색|은색|그레이"]];
 export const COLOR_NAME = { red: "빨강", navy: "네이비", cyan: "청록", orange: "주황", yellow: "노랑", green: "초록", blue: "파랑", purple: "보라", pink: "분홍", black: "검정", white: "흰색", gray: "회색" };
-const DIGIT = { 영: 0, 공: 0, 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 }, NATIVE = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
+const DIGIT = { 영: 0, 공: 0, 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 }, NATIVE = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 스무: 20, 서른: 30 };
 const UNIT = "픽셀|퍼센트|프로|포인트|배|칸|px|%";
 
 /** "이십오 픽셀" becomes "25 픽셀". Only in front of a unit: 이 and 일 are also ordinary words. */
@@ -17,7 +19,8 @@ export function numbers(text) {
       if (ten) { sum += (last || 1) * ten; last = 0; } else last = last * 10 + DIGIT[c];
     }
     return ` ${sum + last + (half ? .5 : 0)} `;
-  }).replace(new RegExp(`(다섯|여섯|일곱|여덟|아홉|한|두|세|네|열) ?(반 ?)?(?=${UNIT})`, "g"), (all, word, half) => ` ${NATIVE[word] + (half ? .5 : 0)} `)
+  }).replace(new RegExp(`(열|스물|서른)? ?(다섯|여섯|일곱|여덟|아홉|한|두|세|네) ?(반 ?)?(?=${UNIT})`, "g"), (all, ten, word, half) => ` ${({ 열: 10, 스물: 20, 서른: 30 }[ten] ?? 0) + NATIVE[word] + (half ? .5 : 0)} `)
+    .replace(new RegExp(`(열|스무|서른) ?(?=${UNIT})`, "g"), (all, word) => ` ${NATIVE[word]} `)
     .replace(/반 ?(?=픽셀|px)/g, " 0.5 ").replace(/반 ?으로(?= *(?:줄|작))/g, " 50 % 로 ");
 }
 
@@ -34,31 +37,180 @@ const ACTIONS = [
   { key: "dx", noun: "가로 위치", up: "오른쪽|우측", down: "왼쪽|좌측" },
 ];
 const USUAL = { space: 6, margin: 10, thick: 2, scale: 10, light: 15, sat: 20, dx: 10, dy: 10 };
-const FILLER = /^(더|좀|조금|약간|살짝|많이|훨씬|아주|정도|만큼|만|색|색깔|색상|색으로|컬러|부분|쪽|것|거|그|이|저|지금|여기|요소|로고|전체적으로|그리고|또|다시|해|줘|주세요|해줘|해주세요|바꿔|바꿔줘|변경|수정해|고쳐|옮겨|이동|으로|로|을|를|은|는|이|가|의|에서)$/;
-const START = { undo: /되돌|실행 ?취소|방금 (?:거|것)? ?취소|^취소/, redo: /다시 ?실행|되살/, compare: /비교/, reset: /처음(?:으로|부터)|원본으로|초기화|전부 ?취소/,
+const FILLER = /^(더|좀|조금|조금만|약간|약간만|살짝만|살짝|많이|훨씬|아주|정도|만큼|만|색|색깔|색상|색으로|컬러|부분|쪽|것|거|그|이|저|지금|여기|거기|이거|그거|저거|이것|그것|아까|방금|이번|이번엔|이번에는|이제|요소|로고|전체적으로|그리고|또|다시|해|줘|주세요|해줘|해주세요|바꿔|바꿔줘|변경|수정해|고쳐|옮겨|이동|으로|로|을|를|은|는|이|가|의|에서)$/;
+const START = { undo: /되돌|실행 ?취소|방금 (?:거|것)? ?취소|^취소/, redo: /다시 ?실행|되살/, compare: /비교/, reset: /처음(?:으로|부터)|원본으로|초기화|(?:전부|모두|전체|다) ?(?:취소|되돌|원래대로)/,
   approve: /^(?:이대로|이거|이걸로|이 ?시안)? ?(?:최종 ?)?(?:승인|확정|배포)/, save: /저장/ };
 
-/** { commands: ["undo"] } or { changes: [{part, key, by | to}] } or { ask: "..." }. `chosen` is the part selected on the screen. */
-export function understand(sentence, parts, chosen = null) {
-  const said = numbers(sentence.normalize("NFC").replace(/[.!?~]+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim());
-  if (!said) return { ask: "바꿀 내용을 말하거나 적어 주세요. 예: 글자를 10픽셀 아래로" };
-  if (/(?:하지 ?마|지 ?말|말고|빼고|제외)/.test(said)) return { ask: "바꾸지 않을 부분 대신 바꿀 부분만 말씀해 주세요. 말하지 않은 부분은 그대로 둡니다." };
-  const bare = strip(said, parts);
-  for (const [name, form] of Object.entries(START)) if (form.test(said) && (!/\d/.test(said) || name === "undo") && !COLOR.some(([, w]) => new RegExp(w).test(bare))) return { commands: [name] };
+// --- Spoken Korean, brought into the plain order that the rules below read ---------------------------------------------------
+
+const HEARD = [[/픽쎌|픽 셀|피셀|픽셀스/g, "픽셀"], [/퍼센(?!트)/g, "퍼센트"], [/글짜/g, "글자"], [/([가-힣])(?:주세여|주셔)/g, "$1주세요"]]; // how the recogniser writes some words
+const PAUSE = /^(음+|어+|흠+|으+음*|아+|에+|저기|저기요|그러니까|그니까|뭐랄까|뭐지|뭐냐|뭐냐면|있잖아|있잖아요|글쎄|일단|막|그냥|아하|네|예|응|자)$/;
+const TURN = /^(아니|아니다|아니야|아니요|아니오|아냐|아뇨|아니지|아니라|아니고|말고|정정)$/; // what follows replaces what came before
+const STAY = /^(그대로|놔두고|놔둬|놔두|냅두고|냅둬|유지|유지하고|유지해|유지해줘|빼고|제외하고|제외)$/, LEAVE = /^(건드리지|건들지|바꾸지|손대지|만지지|변경하지)$/;
+const AFTER = /^(두고|둬|둬줘|두|놔둬|놔두고|하고|해|해줘|해주세요|말고|말아줘|마|마세요|말아|주고|줘|주세요|있고|있게)$/, OTHERS = /^(나머지|다른|그외|이외|딴)/;
+const BACK = /원래|원상|되돌|되돌려|복원|복구|원본으로|취소/, ALL = /(?:^|\s)(?:전부|모두|전체|다)(?=\s|$)/, STOPS = /(?<![로말니])고$|^그리고$|^,$/;
+const NOUN = [["color", /^(색|색깔|색상|컬러|색감)/], ["thick", /^(굵기|두께)/], ["light", /^밝기/], ["sat", /^(진하기|채도)/], ["scale", /^(크기|사이즈)/], ["place", /^(위치|자리)/], ["space", /^(자간|간격)/]];
+const WISH = ["amount", "color", "way", "noun", "back"];
+const REVERSE = [["크|커", "작게"], ["작", "크게"], ["굵|두꺼|두껍", "얇게"], ["얇|가늘", "굵게"], ["밝", "어둡게"], ["어두|어둡", "밝게"], ["진하|진해", "연하게"], ["연하|연해|흐리|흐려", "진하게"],
+  ["아래|내려|내리", "위로"], ["위로|위쪽|올라|올려|올리", "아래로"], ["왼쪽", "오른쪽으로"], ["오른쪽", "왼쪽으로"], ["넓", "좁게"], ["좁", "넓게"]];
+
+const noun = token => NOUN.find(([, form]) => form.test(token))?.[0] ?? null;
+function kind(token, parts) {
+  if (mentioned(token, parts).hits.length) return "part";
+  if (/^\d/.test(token)) return "amount";
+  if (/^#[0-9a-f]{6}/i.test(token) || COLOR.some(([, w]) => new RegExp(`^(?:${w})`).test(token))) return "color";
+  if (BACK.test(token)) return "back";
+  if (noun(token)) return "noun";
+  return ACTIONS.some(a => a.up && new RegExp(`^(?:${a.up}|${a.down})`).test(token)) || new RegExp(`^(?:${MORE}|${LESS})`).test(token) ? "way" : null;
+}
+
+/** The words, without hesitation and without words said twice. */
+function words(sentence, parts) {
+  let text = sentence.normalize("NFC").replace(/[.!?~…]+(?=\s|$)/g, " ").replace(/,/g, " , ").replace(/\s+/g, " ").trim();
+  for (const [wrong, right] of HEARD) text = text.replace(wrong, right);
+  for (const name of parts.flatMap(p => p.names).filter(n => /\s/.test(n)).sort((a, b) => b.length - a.length)) text = text.replace(new RegExp(escaped(name).replace(/\s+/g, "\\s*"), "gi"), name.replace(/\s+/g, ""));
+  text = numbers(text).replace(/\s+/g, " ").replace(new RegExp(`(\\d) (?=${UNIT})`, "g"), "$1");
+  for (const [stem, other] of REVERSE) text = text.replace(new RegExp(`(?:^|(?<=\\s))(?:너무|덜) ?(?:${stem})[가-힣]*(?: ?(?:갔|됐|간|된)[가-힣]*)?`, "g"), `조금 ${other}`);
+  return text.trim().split(" ").filter((w, i, all) => w && !PAUSE.test(w) && w !== all[i - 1]);
+}
+
+/** "글자를 10픽셀 아니 5픽셀 아래로": the word after 아니 takes the place of the last word of its own kind. */
+function corrected(tokens, parts) {
+  for (let turns = 0; turns < 6; turns++) {
+    const at = tokens.findLastIndex((t, i) => TURN.test(t) && !(i && /지$/.test(tokens[i - 1])));
+    if (at < 0) return { tokens };
+    let from = at + 1;
+    while (from < tokens.length && (TURN.test(tokens[from]) || FILLER.test(tokens[from]) || /^(그게|그건|그거|취소하고|다시)$/.test(tokens[from]))) from++;
+    let end = from;
+    while (end < tokens.length && !STOPS.test(tokens[end])) end++;
+    if (end < tokens.length && tokens[end] !== "," && tokens[end] !== "그리고") end++;
+    const idle = t => TURN.test(t) || /^(그게|그건|그거|그)$/.test(t), before = tokens.slice(0, at), now = tokens.slice(from, end), after = tokens.slice(end), type = now.length ? kind(now[0], parts) : null;
+    if (!type) return { ask: "‘아니’ 다음에 어떻게 바꿀지 알아듣지 못했습니다. 바꿀 내용을 처음부터 말씀해 주세요." };
+    while (before.length && idle(before.at(-1))) before.pop(); // "아니 그게 아니라"
+    let spot = before.findLastIndex(t => kind(t, parts) === type), tail = [];
+    if (spot >= 0) { if (!now.slice(1).some(t => kind(t, parts) || STAY.test(t))) tail = before.slice(spot + 1); }
+    else if (type === "part") { // "붉게 아니 글자를": the wish stays and gets its part
+      spot = before.findLastIndex(t => STOPS.test(t)) + 1;
+      if (now.length === 1) tail = before.slice(spot);
+    } else { // another kind of wish for the same part
+      spot = before.length;
+      while (spot > 0 && kind(before[spot - 1], parts) !== "part" && !STOPS.test(before[spot - 1])) spot--;
+    }
+    tokens = [...before.slice(0, spot), ...now, ...tail, ...after];
+  }
+  return { ask: "고쳐 말씀하신 곳이 많아 알아듣지 못했습니다. 바꿀 내용만 다시 말씀해 주세요." };
+}
+
+/** Takes out what shall stay as it is, and remembers it: a wish against it is asked about. */
+function kept(tokens, parts) {
+  const stay = new Set();
+  for (let at; (at = tokens.findIndex(t => STAY.test(t) || LEAVE.test(t))) >= 0;) {
+    let end = at + 1, from = at, same = false;
+    while (end < tokens.length && AFTER.test(tokens[end])) end++;
+    let first = at;
+    while (first > 0 && !STOPS.test(tokens[first - 1])) first--;
+    const other = tokens.slice(first, at).findLastIndex(t => OTHERS.test(t));
+    if (other >= 0) from = first + other;
+    else {
+      if (at > first && noun(tokens[at - 1])) { from = at - 1; same = true; } // "크기는 그대로 두고 색만": the part is still meant
+      else {
+        const named = tokens.slice(first, at).findLastIndex(t => kind(t, parts) === "part");
+        if (named >= 0) {
+          from = first + named;
+          while (from > first && kind(tokens[from - 1], parts) === "part") from--;
+          for (const t of tokens.slice(from, at)) for (const p of mentioned(t, parts).hits) stay.add(p.name);
+        }
+      }
+    }
+    tokens = [...tokens.slice(0, from), ...(from > 0 && end < tokens.length && !same ? [","] : []), ...tokens.slice(end)];
+  }
+  return { tokens, stay };
+}
+
+/** "조금 더", "한 번 더", "반대로", "너무 많이": counted from the change before. */
+function again(tokens, last) {
+  if (!tokens.length || !tokens.every(t => FILLER.test(t) || /^(더|덜|너무|많아|커|과해|심해|반대로|반대쪽으로|한번|한|번|똑같이|한번만|번만|그렇게|그만큼|만큼|갔어|됐어)$/.test(t))) return null;
+  const has = form => tokens.some(t => form.test(t)), back = has(/^(덜|너무|과해|심해)$/), turn = has(/^반대/);
+  if (!back && !turn && !has(/^(더|한번|번|번만|한번만|똑같이|그렇게|그만큼)$/)) return null;
+  const steps = last?.changes?.filter(c => c.by) ?? [];
+  if (!steps.length || steps.length !== last.changes.length) return { ask: "무엇을 더 바꿀지 말씀해 주세요. 예: 조금 더 크게, 5픽셀 더 아래로" };
+  const by = turn ? -1 : (back ? -.5 : 1) * (has(/^(조금|좀|약간|살짝)만?$/) ? .5 : has(/^(많이|훨씬)$/) ? 2 : 1) * (back && has(/^(조금|좀|약간|살짝)만?$/) ? 2 : 1);
+  const sized = (key, v) => { const unit = key === "thick" ? .5 : 1; return Math.sign(v) * Math.max(unit, Math.round(Math.abs(v) / unit) * unit); };
+  return { changes: steps.map(c => ({ part: c.part, key: c.key, by: sized(c.key, c.by * by) })), ...(turn ? { revise: true } : {}) };
+}
+
+/** { commands: ["undo"], times } or { changes: [{part, key, by | to | restore}], revise } or { select } or { ask: "..." }.
+ *  `chosen` is the part selected on the screen. `past` is { recipe, last: { text, changes, chosen } }: what the screen shows now and the
+ *  sentence before this one. With `revise` this sentence corrects that one, so its change is taken back first. */
+export function understand(sentence, parts, chosen = null, past = {}) {
+  const plain = parts.map(p => ({ ...p, names: [...new Set(p.names.map(n => n.replace(/\s+/g, "")))] }));
+  let tokens = words(sentence, parts), revise = false;
+  if (!tokens.length) return { ask: "바꿀 내용을 말하거나 적어 주세요. 예: 글자를 10픽셀 아래로" };
+  if (/제안|추천|어때|어떻게 생각|아이디어/.test(tokens.join(" "))) return { ask: "이 화면은 정해진 말만 알아듣고 디자인을 제안하지는 못합니다. 바꿀 부분과 방법을 말씀해 주세요. 예: 글자를 네이비로" };
+  if (TURN.test(tokens[0]) || (FILLER.test(tokens[0]) && TURN.test(tokens[1] ?? ""))) { // "아니 5픽셀": corrects the sentence before
+    const rest = tokens.slice(Math.max(0, tokens.findIndex(t => !TURN.test(t) && !FILLER.test(t)) >>> 0));
+    if (rest.some(t => /^(취소|되돌)/.test(t)) && !rest.some(t => ["part", "noun"].includes(kind(t, plain)))) return { commands: ["undo"] };
+    if (past.last) { tokens = [...words(past.last.text, parts), "아니", ...rest]; chosen = past.last.chosen; revise = true; }
+    else tokens = rest;
+    if (!rest.length) return { ask: "마지막 변경을 취소하려면 ‘되돌려’라고 말씀해 주세요." };
+  }
+  tokens = tokens.filter((t, i, all) => !(t === "," && i && all[i + 1] && kind(all[i - 1], plain) === "part" && kind(all[i + 1], plain) === "part")); // "수정, 띠 붉게"
+  const fixed = corrected(tokens, plain);
+  if (fixed.ask) return fixed;
+  const more = again(fixed.tokens, past.last);
+  if (more) return more;
+  const { tokens: rest, stay } = kept(fixed.tokens, plain), said = rest.join(" ").replace(/^[ ,]+|[ ,]+$/g, "").replace(/(?: ,)+ /g, " , ");
+  if (!said) return { ask: stay.size ? `${parts.filter(p => stay.has(p.name)).map(p => p.label).join(", ")} 부분은 그대로 둡니다. 바꿀 부분을 말씀해 주세요.` : "그대로 두었습니다. 바꿀 부분을 말씀해 주세요." };
+  if (/(?:하지 ?마|하지 ?말|지 ?말)/.test(said)) return { ask: "하지 말라고 하신 것은 바꾸지 않습니다. 바꿀 부분만 말씀해 주세요. 말하지 않은 부분은 그대로 둡니다." };
+  const found = plainly(said, plain, chosen, past.recipe ?? {});
+  const against = found.changes?.find(c => stay.has(c.part));
+  if (against) return { ask: `${parts.find(p => p.name === against.part).label} 부분은 그대로 두라고도 하셨습니다. 어느 쪽인지 다시 말씀해 주세요.` };
+  return revise && found.changes ? { ...found, revise, text: fixed.tokens.join(" ") } : found;
+}
+
+/** What goes back to the original: "글자 색만 원래대로". The rest of the changes stays. */
+function restored(clause, hits, part, parts, recipe) {
+  const keys = clause.split(" ").map(noun).filter(Boolean).flatMap(k => (k === "place" ? ["dx", "dy"] : [k]));
+  if (!hits.length && !keys.length) return null;
+  let targets = hits;
+  if (!targets.length) {
+    const having = parts.filter(p => keys.some(k => recipe[p.name]?.[k] !== undefined));
+    targets = part && having.includes(part) ? [part] : having.length === 1 ? having : [];
+    if (!targets.length) return { ask: having.length ? `어느 부분을 원래대로 할까요? ${having.map(p => p.label).join(", ")}` : "그 값은 바꾼 적이 없습니다. 이미 원본 그대로입니다." };
+  }
+  return { targets, list: (keys.length ? keys : ["all"]).map(key => ({ key, restore: true })) };
+}
+
+function plainly(said, parts, chosen, recipe) {
+  const bare = strip(said, parts), tokens = said.split(" ");
+  const aimed = mentioned(said, parts).hits.length > 0 || tokens.some(noun), times = /(\d+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열) ?(?:번|단계|개)/.exec(said)?.[1];
+  for (const [name, form] of Object.entries(START)) {
+    if (!form.test(said) || (["undo", "reset"].includes(name) && aimed)) continue;
+    if ((!/\d/.test(said) || name === "undo") && !COLOR.some(([, w]) => new RegExp(w).test(bare))) return { commands: [name], ...(name === "undo" && times ? { times: Math.min(40, NATIVE[times] ?? +times) } : {}) };
+  }
   const changes = [];
   let part = parts.find(p => p.name === chosen) ?? null;
-  for (const clause of said.split(/(?<!로)고(?=\s)|,|그리고|(?<=[가-힣])\s*(?:다음에|그다음)\s/).flatMap(c => apart(c.trim(), parts)).filter(Boolean)) {
+  for (const clause of said.split(/(?<![로말니])고(?=\s)|,|그리고|(?<=[가-힣])\s*(?:다음에|그다음)\s/).flatMap(c => apart(c.trim(), parts)).filter(Boolean)) {
     const { hits, rest } = mentioned(clause, parts);
-    if (/그대로|유지/.test(clause)) continue;
+    if (BACK.test(rest)) {
+      const back = restored(rest, hits, part, parts, recipe);
+      if (!back) return { ask: "무엇을 원래대로 할지 말씀해 주세요. 마지막 변경만이면 ‘되돌려’, 전부이면 ‘전부 원래대로’입니다." };
+      if (back.ask) return back;
+      for (const target of back.targets) for (const one of back.list) changes.push({ part: target.name, ...one });
+      part = back.targets.at(-1);
+      continue;
+    }
     if (/배경|바탕/.test(rest)) return { ask: "바탕은 바꿀 수 없습니다. 바꿀 수 있는 부분: " + parts.map(p => p.label).join(", ") };
     const found = settings(rest);
     if (found.ask) return found;
     const odd = found.rest.match(/([가-힣A-Za-z]{1,})(?:을|를|은|는|만|의|이랑|이|가)(?=\s|$)/g)?.map(w => w.trim()).filter(w => !FILLER.test(w) && !FILLER.test(w.replace(/(?:이랑|[을를은는만의이가])$/, ""))) ?? [];
-    if (odd.length) return { ask: `'${odd[0]}'이 어디인지 모르겠습니다. 바꿀 수 있는 부분: ${parts.map(p => p.label).join(", ")}` };
+    if (odd.length) return { ask: `'${odd[0]}'이 어디인지 모르겠습니다. ${parts.length ? `바꿀 수 있는 부분: ${parts.map(p => p.label).join(", ")}` : "먼저 그림에서 고칠 곳을 지정해 주세요."}` };
+    if (!parts.length) return { ask: "먼저 그림에서 고칠 곳을 지정해 주세요." };
+    if (found.list.length && !hits.length && ALL.test(` ${rest}`)) return { ask: "한꺼번에 바꾸지 않습니다. 바꿀 부분을 나란히 말씀해 주세요. 예: " + parts.slice(0, 2).map(p => p.label).join(", ") + " 붉게" };
     const targets = hits.length ? hits : part ? [part] : [];
     if (!found.list.length) {
       if (hits.length) { part = hits.at(-1); if (!rest.split(" ").some(w => w && !FILLER.test(w)) && said === clause) return { select: part.name }; }
-      return { ask: `'${clause}'에서 무엇을 바꿀지 알아듣지 못했습니다. 예: ${(hits[0] ?? parts[0]).label} 붉게, ${parts.at(-1).label} 10퍼센트 작게` };
+      return { ask: `'${clause}'에서 무엇을 바꿀지 알아듣지 못했습니다. 예: ${(hits[0] ?? parts[0]).label} 붉게, ${parts.at(-1).label} ${parts.at(-1).free ? "10퍼센트 작게" : "밝게"}` };
     }
     if (!targets.length) return { ask: "어느 부분인지 말하거나 그림에서 눌러 주세요: " + parts.map(p => p.label).join(", ") };
     for (const target of targets) for (const one of found.list) changes.push({ part: target.name, ...one });
@@ -137,7 +289,8 @@ function settings(text) {
 /** The new numbers. A relative change of size counts from the size it has now. */
 export function apply(recipe, changes) {
   const next = structuredClone(recipe);
-  for (const { part, key, by, to } of changes) {
+  for (const { part, key, by, to, restore } of changes) {
+    if (restore) { if (key === "all") delete next[part]; else if (next[part]) delete next[part][key]; continue; }
     const set = next[part] ??= {};
     if (to !== undefined) set[key] = to;
     else if (key === "scale") set.scale = Math.round((set.scale ?? 100) * (1 + by / 100));

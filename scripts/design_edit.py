@@ -114,7 +114,7 @@ def encode(picture):
 
 def chosen(book, sha, words):
     """The regions of exactly this original, by name or by the user's own word for them."""
-    known = next((entry for entry in book.values() if entry["sha256"] == sha), None)
+    known = next((entry for entry in book.values() if sha in (entry["sha256"], entry.get("pixels", {}).get("sha256"))), None)
     if not known:
         raise Refused("이 원본의 영역이 등록되지 않았습니다. 승인본이 맞는지 approved.py verify로 먼저 확인하세요")
     found = []

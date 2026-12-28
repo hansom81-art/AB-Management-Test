@@ -21,13 +21,16 @@
 </header>
 <main>
   <section id="source" class="card">
-    <label for="pick">고칠 원본</label>
-    <select id="pick" disabled></select>
-    <details>
-      <summary>내 파일 열기</summary>
-      <label for="file">PNG나 레이어가 있는 SVG. 파일은 이 기기 밖으로 나가지 않습니다.</label>
-      <input id="file" type="file" accept="image/png,image/svg+xml,.svg">
-    </details>
+    <h2>최종 승인 디자인</h2>
+    <div id="originals" role="group" aria-label="최종 승인 디자인"></div>
+    <h2>내 사진이나 시안</h2>
+    <div class="actions">
+      <button id="photo" type="button">사진첩에서 고르기</button>
+      <button id="browse" type="button">파일에서 고르기</button>
+    </div>
+    <input id="photo-file" type="file" accept="image/*" hidden>
+    <input id="file" type="file" hidden>
+    <p class="small">JPG, PNG, WebP, 레이어가 있는 SVG. 파일은 이 기기 밖으로 나가지 않습니다.</p>
     <p id="state" class="small" role="status">승인본 목록을 불러오는 중입니다.</p>
   </section>
   <section id="work" hidden>
@@ -40,7 +43,28 @@
       <figure id="before"><div class="frame"></div><figcaption>원본</figcaption></figure>
       <figure id="after"><div class="frame"></div><figcaption>결과 · 승인 전</figcaption></figure>
     </div>
+    <button id="zoom" type="button" aria-pressed="false">크게 보기</button>
+    <section id="marking" class="card">
+      <h2>고칠 곳 직접 지정</h2>
+      <p id="why" class="small"></p>
+      <div class="actions" role="group" aria-label="지정하는 방법">
+        <button id="mark-touch" type="button" aria-pressed="false">눌러서 고르기</button>
+        <button id="mark-draw" type="button" aria-pressed="false">둘러서 그리기</button>
+      </div>
+      <div id="marker" hidden>
+        <p id="mark-help" class="small" role="status"></p>
+        <label id="reach-line" for="reach">비슷한 색을 고르는 범위<input id="reach" type="range" min="4" max="140" value="40"></label>
+        <label for="area-name">부르는 이름</label>
+        <input id="area-name" type="text" maxlength="12" autocomplete="off">
+        <div class="actions">
+          <button id="mark-keep" class="main" type="button" disabled>이 영역 쓰기</button>
+          <button id="mark-clear" type="button" disabled>다시 지정</button>
+          <button id="mark-stop" type="button">그만두기</button>
+        </div>
+      </div>
+    </section>
     <form id="ask">
+      <ol id="talk" aria-label="지금까지 한 말"></ol>
       <label for="words">어디를 어떻게 바꿀까요?</label>
       <div class="line">
         <input id="words" type="text" autocomplete="off" enterkeyhint="done" placeholder="예: 가운데 수정만 붉게">
@@ -52,6 +76,8 @@
         <p class="actions"><button id="consent-yes" type="button">동의하고 말하기</button><button id="consent-no" type="button">쓰지 않기</button></p>
       </div>
       <p id="said" role="status"></p>
+      <div id="maybe" class="actions"></div>
+      <p class="small">정해진 규칙으로 알아듣습니다. AI와의 대화가 아닙니다. "조금 더", "아니 5픽셀", "글자 색만 원래대로"처럼 이어서 말할 수 있습니다.</p>
     </form>
     <div class="actions" id="steps">
       <button id="undo" type="button">되돌리기</button>

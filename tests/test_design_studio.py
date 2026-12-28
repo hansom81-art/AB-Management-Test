@@ -63,6 +63,9 @@ class Screen(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             wish = studio.order(asked["body"])
             made = studio.make(editable(approved.load()), wish["parent"], wish["recipe"], pathlib.Path(folder) / "x.png")[1]
+            marked = studio.order(asked["marked"])  # a part marked by finger comes with its outline
+            again = studio.make(editable(approved.load()), marked["parent"], marked["recipe"], pathlib.Path(folder) / "y.png", areas=marked["areas"])[1]
+        self.assertEqual((again["sha256"], again["outside"]), (marked["sha256"], 0))
         self.assertEqual((made["sha256"], made["outside"]), (asked["sha"], 0))
         day = re.search(r"승인 날짜: (\S+)", asked["body"])[1]
         item = {"sha256": asked["sha"], "value": None, "source": "", "approved_on": day, "evidence": f"https://github.com/{approved.REPO}/issues/999"}
@@ -132,6 +135,36 @@ class Take(unittest.TestCase):
         for page in ("index.html", "studio.html", "sw.js", "manifest.webmanifest"):
             for icon in re.findall(r"icons/[\w.-]+\.png", (app / page).read_text()):
                 self.assertTrue((app / icon).is_file(), f"{page}: {icon}")
+
+    def test_a_logo_that_came_as_webp_reaches_its_app_too(self):
+        """AB WORKSPACE and BCH (#282): approved on the screen with a part marked by finger, taken, cut and put into the app."""
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow가 없습니다")
+        for name in ("docs/workspace", "docs/archive", "docs/install", "prototypes/video-knowledge-archive/web"):
+            shutil.copytree(ROOT / name, self.root / name)
+        marks = {"area1": {"label": "영역 1", "line": "700.300.760.300.760.360.700.360"}}
+        for name, app in (("ab-workspace/logo@3", "workspace"), ("bch/logo@1", "archive")):
+            with self.subTest(name):
+                item = next(i for i in self.items if i["id"] == name)
+                entry = json.loads((self.root / "design" / "regions.json").read_text(encoding="utf-8"))[name]
+                with Image.open(self.root / item["file"]) as original, Image.open(self.root / entry["pixels"]["file"]) as copy:
+                    self.assertEqual(original.convert("RGB").tobytes(), copy.tobytes(), "the copy has the pixels of the original")
+                recipe = {"letters": {"color": "purple"}, "area1": {"light": -10}}
+                sha = studio.make(self.items, name, recipe, self.root / f"{app}.png", self.root, marks)[1]["sha256"]
+                wish = {"v": 1, "parent": name, "parent_sha256": item["sha256"], "recipe": recipe, "sha256": sha, "areas": marks}
+                text = f"이 결과를 최종 승인했다. SHA-256: {sha}\n\n```json\n{json.dumps(wish)}\n```\n"
+                new, made = studio.take(self.items, 999, self.root, written(text))
+                approved.save(self.items, self.root, self.root / "design" / "approved.json")
+                self.assertEqual((new["state"], new["edit"]["areas"], made["outside"]), ("approved", marks, 0))
+                self.assertEqual(approved.problems(self.items, self.root), [])
+                studio.register(made["entry"], new["id"], self.root / "design" / "regions.json")
+                studio.replace_icons(studio.icons(new, made, self.root))
+                for page in ("index.html", "manifest.webmanifest"):
+                    for icon in re.findall(r"icons/[\w.-]+\.png", (self.root / "docs" / app / page).read_text()):
+                        self.assertTrue((self.root / "docs" / app / icon).is_file(), icon)
+                studio.make(self.items, new["id"], {"letters": {"light": 20}}, self.root / f"{app}-next.png", self.root)  # and it can be edited again
 
 
 if __name__ == "__main__":
