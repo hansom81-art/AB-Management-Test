@@ -249,5 +249,14 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   w.tabs["기록"].push(["gpt-20261221-here", "2026-12-21", "채팅에서 저장", "2026-12-21 18:00", JSON.stringify(said)]);
   w.as(OWNER).sync();
   assert.ok([...S.replay(S.opsOf(shared.tabs["기록"])).events.values()].some(e => e.title === "가상 전등 점검" && e.start === "2026-12-31 14:00"));
+  // Two rows that ChatGPT really wrote to a real private sheet on 2026-12-28, from made-up words (Q-302-1): to the calendar and the tasks, once.
+  const real = require("../prototypes/work-records/synthetic/gpt-rows.json");
+  for (const again of [1, 2]) {
+    w.tabs["기록"].push(...real); w.as(OWNER).sync();
+    const found = [...S.replay(S.opsOf(shared.tabs["기록"])).events.values()].filter(e => e.title === "가상 전기업체 점검 방문");
+    assert.deepEqual(found.map(e => [e.start, e.end, e.state]), [["2026-12-29 14:00", "2026-12-29 15:00", "plan"]], `pass ${again}`);
+  }
+  const wrote = R.replayDays(R.recOps([Object.values(R.REC_COLUMNS), ...real])), theirs = wrote.days.get("2026-12-28");
+  assert.deepEqual([wrote.odd, theirs.result, theirs.calls, theirs.runs[0].excluded.personal, R.searchDays(wrote.days, { left: "1" }).map(i => i.type).sort()], [[], "ok", "ok", 1, ["next", "todo"]]);
   console.log("work records checks passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });
