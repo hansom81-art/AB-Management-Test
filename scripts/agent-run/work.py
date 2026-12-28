@@ -11,6 +11,7 @@ import re
 import sys
 
 from agent_run import BOT, GitHub, Ledger, RunError, check_target, default_repo, user_task
+from supervise import left
 
 CARD = "<!-- work-card:v1 {} -->"
 VERDICT = "<!-- work-verdict:v1 "        # how an issue ended; read by docs/dashboard/model.js
@@ -100,7 +101,8 @@ class Works:
             return f"{state} ({ENDED[verdict['outcome']]})"
         if state == "blocked" and pr and self.gh.call(f"pulls/{pr}")["merged_at"]:
             return "blocked (PR 병합됨)"
-        return state
+        rest = left(self.run(number)) if state == "succeeded" else ()
+        return f"{state} (남은 기준 {len(rest)}개)" if rest else state
 
     def verdict(self, number):
         """The recorded ending, unless a session took the issue up again afterwards."""
@@ -158,14 +160,15 @@ class Works:
         verdict, run = self.verdict(number), self.run(number)
         if not verdict and run.get("state") != "succeeded":
             raise RunError(f"#{number}은 아직 끝난 결과가 없습니다")
-        words = ENDED[verdict["outcome"]] if verdict else "완료"
+        rest = left(run)  # a session that succeeded may leave criteria open: the parent must not read "done" (#302)
+        words = ENDED[verdict["outcome"]] if verdict else f"세션 완료 · 남은 기준 {len(rest)}개" if rest else "완료"
         url = verdict["evidence"] if verdict else run.get("evidence_url")
         told, at = [], self.issue(number)["parent"]
         while at:
             mark = RESULT.format(number)
             self.put(at, mark, f"후속 #{number} 결과: **{words}**\n{url}\n\n{mark}")
             told.append(at)
-            if self.run(at).get("state") == "succeeded":
+            if self.run(at).get("state") == "succeeded" and not left(self.run(at)):
                 break
             at = self.issue(at)["parent"]
         return told

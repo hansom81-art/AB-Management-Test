@@ -89,6 +89,15 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   x = day(op(1), op(2, {}, { room: room("2026-12-21", { ref: "another-room" }), items: [item({ title: "다른 방" })] }));
   assert.match(x.runs[1].doubts[0], /ID가 다름/); assert.deepEqual(R.itemsOf(x).map(i => i.sure), ["yes", "no"]);
   assert.equal(only(op(1, {}, { room: room("2026-12-21", { only: false }) }), op(2)).sure, "yes", "proved later");
+  // Saved by GPT inside the chat itself (#302): nothing was searched, so there is no chat to prove. Its own title and id are not known there.
+  const here = (n, items, more, body) => op(n, { how: "chat", at: "2026-12-21T09:00:00Z", ...more }, { room: undefined, items, ...body });
+  x = day(here(1, [item()]));
+  assert.deepEqual([R.itemsOf(x)[0].sure, x.result, x.runs[0].doubts], ["yes", "part", []], "sure, but the day was not over");
+  assert.equal(day(here(1, [item()]), here(2, [item({ title: "늦은 말" })], { at: "2026-12-22T01:00:00Z" })).result, "ok");
+  assert.equal(day(here(1, [item()], { at: "2026-12-22T01:00:00Z" }, { scope: reach({ files: "no" }) })).result, "part");
+  assert.match(run(here(1, [item()], {}, { room: { title: "12/20" } })).odd[0].why, /제목이/, "a title that is known has to be this day");
+  assert.equal(day(here(1, [item()], {}, { room: { title: "12/21" } })).runs[0].doubts.length, 0);
+  assert.equal(only(op(1, {}, { room: undefined })), undefined, "a search from outside still has to prove its chat");
   // A new year: the title of 31 December, collected on 1 January.
   assert.equal(run(op(1, { day: "2026-12-31", at: "2026-12-31T22:00:00Z" })).days.get("2026-12-31").result, "ok");
 
@@ -119,6 +128,10 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   book.length = 0;
   sync(on(21, visit())); sync(on(21, visit()), on(22, visit({ state: "off", due: "" }))); assert.deepEqual(ev(), [["2026-12-29 14:00", "off"]]);
   assert.match(sync(on(21, visit()), on(22, visit({ state: "off", due: "" })))[0], /^취소/); assert.equal(book.length, 2);
+  // The same words saved inside the chat reach the calendar, and a later correction there moves them.
+  book.length = 0;
+  assert.match(sync(here(1, [visit()]))[0], /^등록/); assert.deepEqual(ev(), [["2026-12-29 14:00", "plan"]]);
+  sync(here(1, [visit()]), here(2, [visit({ due: "2026-12-30", was: "2026-12-29" })])); assert.deepEqual(ev(), [["2026-12-30 14:00", "plan"]]);
   // Not settled: never on the calendar.
   book.length = 0;
   for (const [why, more] of [[/미확인/, { sure: "no" }], [/날짜 미정/, { due: "" }], [/참고로만/, { state: "info" }], [/취소할/, { state: "off", due: "" }], [/미확인/, { from: "" }]]) { assert.match(sync(on(21, visit(more)))[0], why); assert.equal(book.length, 0); }
@@ -229,5 +242,12 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   const manual = require("node:fs").readFileSync("prototypes/work-records/manual.txt", "utf8"), sample = JSON.parse(/^6\. (\{.*\})$/m.exec(manual)[1]);
   const told = R.replayDays([{ id: "manual-1", day: "2026-12-21", how: "manual", at: "2026-12-21T22:00:00Z", body: JSON.stringify(sample) }], true);
   assert.deepEqual([told.odd, told.days.get("2026-12-21").result, R.itemsOf(told.days.get("2026-12-21")).map(i => i.sure)], [[], "part", ["yes", "yes"]]);
+  assert.match(manual, /^17\. .*채팅에서 저장/m);
+  // A row as GPT writes it inside the chat goes from the sheet to the shared calendar, without any proof of the chat.
+  w.shared.add(OWNER);
+  const { room: _, ...said } = JSON.parse(on(21, visit({ title: "가상 전등 점검", due: "2026-12-31" })).body);
+  w.tabs["기록"].push(["gpt-20261221-here", "2026-12-21", "채팅에서 저장", "2026-12-21 18:00", JSON.stringify(said)]);
+  w.as(OWNER).sync();
+  assert.ok([...S.replay(S.opsOf(shared.tabs["기록"])).events.values()].some(e => e.title === "가상 전등 점검" && e.start === "2026-12-31 14:00"));
   console.log("work records checks passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });
