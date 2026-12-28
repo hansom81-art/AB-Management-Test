@@ -1,0 +1,118 @@
+// The work systems: opens the owner's own sheet and artifact. This public app holds no real address (#264).
+// The addresses are kept in this browser only and sent nowhere. Other apps on the same github.io address could read them,
+// so nothing but the addresses is kept: Google and Claude still decide who may open them.
+import { el, soft } from "./ui.js";
+
+const KEEP = "ab-workspace.links";
+/** To add a system, add an entry. A link needs the one host it may lead to and the shape of its path. */
+export const SYSTEMS = [
+  { id: "requests", name: "업무 협조 관리", text: "대시보드로 현황을 보고, 고칠 때는 원본 시트를 엽니다.", links: [
+    { id: "dashboard", name: "관리 대시보드 (Claude)", what: "Claude 아티팩트", host: "claude.ai", path: /^\/(?:[\w-]+\/)*artifacts?\/[\w-]{8,}\/?$/ },
+    { id: "sheet", name: "원본 업무 시트 (Google Sheets)", what: "Google Sheets", host: "docs.google.com",
+      path: /^\/(?:a\/[\w.-]+\/)?spreadsheets\/(?:u\/\d+\/)?d\/[\w-]{20,}(?:\/(?:edit|view|htmlview|preview)?)?$/ }] },
+];
+
+/** The address to open, or null when it does not lead to this link's own service. */
+export function check(link, text) {
+  let url;
+  try { url = new URL(String(text).trim()); } catch { return null; }
+  const good = url.protocol === "https:" && url.hostname === link.host && !url.port && !url.username && !url.password && link.path.test(url.pathname);
+  return good ? url.href : null;
+}
+/** Finds each link's address in a pasted message, in any order. Two different addresses for one link are left to the person. */
+export function find(system, text) {
+  const parts = String(text).split(/[\s<>"'()[\]]+|(?=https:)/).map(p => p.replace(/[.,;]+$/, ""));
+  const out = {};
+  for (const link of system.links) {
+    const all = [...new Set(parts.map(p => check(link, p)).filter(Boolean))];
+    if (all.length === 1) out[link.id] = all[0];
+  }
+  return out;
+}
+
+// What was kept is checked again each time, because another app on this address could have changed it.
+function load(system) {
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(KEEP))?.[system.id] ?? {}; } catch { /* unreadable: shown as not set */ }
+  return Object.fromEntries(system.links.map(l => [l.id, check(l, all[l.id] ?? "")]));
+}
+function save(system, links) {
+  try {
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem(KEEP)) ?? {}; } catch { /* unreadable: replaced */ }
+    const kept = Object.fromEntries(Object.entries(links).filter(([, url]) => url));
+    const { [system.id]: _, ...others } = all, next = Object.keys(kept).length ? { ...others, [system.id]: kept } : others;
+    if (Object.keys(next).length) localStorage.setItem(KEEP, JSON.stringify(next));
+    else localStorage.removeItem(KEEP);
+    return true;
+  } catch { return false; }
+}
+
+function card(system) {
+  const box = el("section", { class: "panel system", "aria-label": system.name });
+  const said = el("p", { class: "soft", role: "status" });
+
+  function show(message = "", focus = false) {
+    const links = load(system), missing = system.links.filter(l => !links[l.id]);
+    const set = el("button", { type: "button" }, missing.length === system.links.length ? "링크 등록" : "링크 수정·삭제");
+    set.addEventListener("click", () => edit(links));
+    said.textContent = message;
+    box.replaceChildren(el("h3", {}, system.name), soft(system.text),
+      el("div", { class: "launch" }, system.links.map(l => (links[l.id]
+        ? el("a", { class: "button", href: links[l.id], target: "_blank", rel: "noopener noreferrer" }, l.name)
+        : el("button", { type: "button", disabled: "" }, l.name)))),
+      ...(missing.length ? [el("p", { class: "notice" }, `이 기기에 등록하지 않은 링크: ${missing.map(l => l.name).join(", ")}. 아래 버튼에서 한 번 등록하면 바로 열 수 있습니다.`)] : []),
+      set, said);
+    if (focus) set.focus();
+  }
+
+  function edit(links) {
+    const plain = { autocomplete: "off", autocapitalize: "off", spellcheck: "false" };
+    const paste = el("textarea", { ...plain, rows: "3", placeholder: "두 주소가 들어 있는 글을 그대로 붙여 넣으세요" });
+    const fields = system.links.map(l => {
+      const input = el("input", { ...plain, type: "text", inputmode: "url", "data-link": l.id }), wrong = el("p", { class: "wrong", id: `wrong-${l.id}`, hidden: "" });
+      input.setAttribute("aria-describedby", wrong.id);
+      input.value = links[l.id] ?? "";
+      const clear = el("button", { type: "button", class: "danger", "aria-label": `${l.name} 주소 지우기` }, "지우기");
+      clear.addEventListener("click", () => { input.value = ""; input.focus(); });
+      return { l, input, wrong, row: el("div", { class: "field" }, el("label", {}, l.name, input), clear, wrong) };
+    });
+    paste.addEventListener("input", () => {
+      const found = find(system, paste.value);
+      for (const { l, input, wrong } of fields) if (found[l.id]) { input.value = found[l.id]; wrong.hidden = true; }
+      const names = system.links.filter(l => found[l.id]).map(l => l.name);
+      said.textContent = names.length ? `찾은 주소: ${names.join(", ")}. 저장을 누르세요.` : paste.value.trim() ? "쓸 수 있는 주소를 찾지 못했습니다." : "";
+    });
+    const cancel = el("button", { type: "button" }, "취소");
+    cancel.addEventListener("click", () => show("", true));
+    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "두 주소를 한 번에 붙여 넣기", paste), fields.map(f => f.row),
+      el("p", { class: "soft" }, "칸을 비우고 저장하면 그 링크가 삭제됩니다."),
+      el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장"), cancel));
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const next = {};
+      let first = null;
+      for (const { l, input, wrong } of fields) {
+        const text = input.value.trim();
+        next[l.id] = text ? check(l, text) : null;
+        const bad = Boolean(text) && !next[l.id];
+        wrong.hidden = !bad;
+        wrong.textContent = bad ? `${l.what} 주소가 아닙니다. ${l.host}의 https 주소를 넣어 주세요.` : "";
+        input.setAttribute("aria-invalid", String(bad));
+        if (bad) first ??= input;
+      }
+      if (first) { said.textContent = "저장하지 않았습니다. 주소를 확인해 주세요."; return first.focus(); }
+      if (!save(system, next)) { said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요."; return; }
+      show(Object.values(next).some(Boolean) ? "이 기기에 저장했습니다." : "이 기기에서 링크를 지웠습니다.", true);
+    });
+    said.textContent = "";
+    box.replaceChildren(el("h3", {}, system.name), form, said);
+    paste.focus();
+  }
+  show();
+  return box;
+}
+
+export const systems = () => [...SYSTEMS.map(card),
+  el("p", { class: "soft" }, "링크는 이 기기의 이 브라우저에만 저장되고 어디로도 보내지 않습니다. 열 때는 원래의 Google·Claude 로그인과 공유 권한이 그대로 적용됩니다."),
+  el("p", { class: "soft" }, "같은 주소(github.io)를 쓰는 다른 앱도 저장된 링크를 읽을 수 있습니다. 여럿이 쓰는 PC에는 등록하지 말고, 비밀번호나 업무 내용은 넣지 마세요.")];
