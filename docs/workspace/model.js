@@ -4,6 +4,7 @@ export const AREAS = {
   projects: { name: "프로젝트", text: "프로그램 개발 및 개선 과정", none: "등록된 프로젝트가 없습니다." },
   lab: { name: "AI Lab", text: "AI 활용 사례와 연구", none: "공유가 승인된 사례가 없습니다." },
   library: { name: "자료실", text: "매뉴얼 및 업무 지식", none: "등록된 자료가 없습니다." },
+  systems: { name: "업무 시스템", text: "관리 대시보드와 원본 시트 바로 열기" },
 };
 /** Stage of a case: the word people read, the colour class that repeats it, and its mark on the calendar. */
 export const STAGES = {
