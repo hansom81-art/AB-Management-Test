@@ -771,6 +771,80 @@
     "done": "010-1234-5678로 연락",
     "checked": "합성"
    }
+  },
+  {
+   "name": "GitHub 토큰",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "ghp_abcdefgh12345",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "GitHub 세부 토큰",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "github_pat_abcdefgh12345",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
   }
  ]
 }

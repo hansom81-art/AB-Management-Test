@@ -10,7 +10,8 @@ export const DEVICES = {
 const LINKS = /^https:\/\/(github\.com\/hansom81-art\/AB-Management-Test\/|hansom81-art\.github\.io\/AB-Management-Test\/|(claude\.ai|chatgpt\.com|script\.google\.com|drive\.google\.com|aistudio\.google\.com|ai\.meta\.com)\/)\S*$/;
 const TEXTS = { device_why: 200, result: 1500, good: 300, done: 300, checked: 300 };
 const ITEM = 300, COPY = 3000, TOTAL = 12000;
-const SECRET = /(?:비밀번호|암호|토큰|password|token|api[ _-]?key)\s*[:=]\s*[^\s<]|\b(?:gh[pousr]_|github_pat_|sk-|AIza|xox[bp]-)[\w-]{8,}|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![0-9A-Za-z])(?:\d{6}[- ]?[1-8]\d{6}|01\d[- ]?\d{3,4}[- ]?\d{4})(?![0-9A-Za-z])/i;
+// Refuses text that looks like a secret. "[_]": the test that no token is in this app must not find the pattern itself.
+const SECRET = /(?:비밀번호|암호|토큰|password|token|api[ _-]?key)\s*[:=]\s*[^\s<]|\b(?:gh[pousr]_|github[_]pat_|sk-|AIza|xox[bp]-)[\w-]{8,}|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![0-9A-Za-z])(?:\d{6}[- ]?[1-8]\d{6}|01\d[- ]?\d{3,4}[- ]?\d{4})(?![0-9A-Za-z])/i;
 const NEEDS_COPY = /명령(?! 창)|붙여/;
 
 const text = (value, limit) => typeof value === "string" && value.trim() !== "" && [...value].length <= limit;
