@@ -233,6 +233,29 @@ async function opens(browser, url) {
     }
     assert.match(await page.textContent(".notice"), /등록하지 않은 링크: 관리 대시보드 \(Claude\), 원본/);
     await shot("phone");
+    // The phone hands its address to the PC, where one paste is enough. No installation page on the way.
+    const real = async () => { await page.goto(`${url}#work/requests`); await page.waitForSelector("text=실제 업무 요청 열기"); await page.evaluate(() => self.requestDoor.get()); return page.getAttribute("text=실제 업무 요청 열기", "href"); };
+    assert.equal(await real(), APP);
+    await page.goto(`${url}#systems`);
+    await page.evaluate(() => { Object.defineProperty(navigator, "share", { configurable: true, value: async d => { self.sent = d.text; } }); });
+    await page.click("text=다른 기기로 주소 보내기");
+    await page.waitForFunction(() => /보냈습니다/.test(document.querySelector(".system [role=status]").textContent));
+    const sent = await page.evaluate(() => self.sent);
+    assert.equal(sent, `업무 대장 (자동 확인): ${LEDGER}`);
+    await page.evaluate(() => self.requestDoor.set("")); // from here on a PC, which got no alert
+    assert.equal(await real(), "#systems");
+    await page.click("text=실제 업무 요청 열기");
+    await page.waitForSelector(".system");
+    await page.reload();
+    await page.click("text=링크 등록");
+    await page.fill("textarea", sent);
+    await page.click("button[type=submit]");
+    assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [LEDGER]);
+    assert.equal(await real(), APP);
+    await page.goto(`${url}#systems`);
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.waitForSelector(".system");
     // A browser that refuses to keep anything says so.
     await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("full"); }; });
     await page.click("text=링크 등록");
