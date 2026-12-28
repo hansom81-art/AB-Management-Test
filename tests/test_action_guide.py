@@ -55,7 +55,10 @@ class ActionGuide(unittest.TestCase):
         comment = {"id": 1, "user": {"login": "me"}, "body": ar.render(bare), "created_at": at, "updated_at": at}
         self.assertIn("조치 안내 보완 필요", supervise.stage(None, [comment], "me")[0])
         self.assertIn("사용자 조치 대기", supervise.stage(None, [{**comment, "body": body}], "me")[0])
-        self.assertIn("사용자 조치 대기", supervise.stage(None, [comment, {**comment, "id": 2, "body": '<!-- work-review:v1 {"user": true, "guide": {} -->'}], "me")[0])
+        for data, words, who in (({"user": True, "guide": rec["guide"]}, "사용자 조치 대기", "me"), ({"user": True}, "조치 안내 보완 필요", "me"),
+                                 ({"user": False}, "사용자 조치 아님", "me"), ({"user": False}, "조치 안내 보완 필요", "someone-else")):
+            seen = {**comment, "id": 2, "user": {"login": who}, "body": f"<!-- work-review:v1 {json.dumps(data).replace('>', chr(92) + 'u003e')} -->"}
+            self.assertIn(words, supervise.stage(None, [comment, seen], "me")[0])
 
 
 if __name__ == "__main__":
