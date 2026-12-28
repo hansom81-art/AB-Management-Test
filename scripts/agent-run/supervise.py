@@ -91,6 +91,12 @@ def gate(ledger, run_id, state, criteria=None):
     return check_criteria(ledger.gh, criteria, Mailbox(ledger.gh, ledger.issue).questions())
 
 
+def guided(rec, comments, owner):
+    """Whether the user has a device and exact steps for this request (#301), in the run record or a later review."""
+    return bool(rec.get("guide")) or any(
+        c["user"]["login"] == owner and "<!-- work-review:v1 " in (c["body"] or "") and '"guide": {' in c["body"] for c in comments)
+
+
 def left(rec):
     return [c for c in rec.get("criteria") or [] if c["result"] == "left"]
 
@@ -116,7 +122,8 @@ def stage(issue, comments, owner, heirs=()):
                 else "수신 · 실행 증거 아직 없음") + (" · 이전 실패의 복구 확인 전" if again else "")
         bad = bool(why)
     elif rec["state"] == "blocked":
-        text = (f"사용자 조치 대기 · {rec['needs']}" if rec.get("needs")
+        text = ("조치 안내 보완 필요 · 기기나 단계별 안내 없음" if rec.get("needs") and not guided(rec, comments, owner)
+                else f"사용자 조치 대기 · {rec['needs']}" if rec.get("needs")
                 else f"GPT 답변 대기 · {rec['waits']}" if rec.get("waits") else f"멈춤 · {rec.get('reason')}"[:80])
         bad = True
     elif rec["state"] == "failed":

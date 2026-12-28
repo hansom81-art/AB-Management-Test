@@ -4,7 +4,8 @@ import test from "node:test";
 import { brief, build, kindOf, KINDS, evidenceLink, readCheck, readComment, readIssue, REPO, sessionLink } from "../docs/dashboard/model.js";
 import { Feed, SHARED, slim } from "../docs/dashboard/feed.js";
 import { readOnce, Share } from "../docs/dashboard/share.js";
-import { demo } from "../docs/dashboard/demo.js";
+import { demo, GUIDE } from "../docs/dashboard/demo.js";
+import { DEVICES, readGuide } from "../docs/dashboard/guide-data.js";
 import { snapshot } from "../scripts/nexus_snapshot.mjs";
 import { deliveries, entries, mask, message, requestOf } from "../docs/dashboard/help.js";
 import { chart, place, readRuns, ROUTE, track } from "../docs/dashboard/map.js";
@@ -985,7 +986,7 @@ test("a device that refuses to store anything, or a window that hangs, still rea
 test("a merge does not hide what is still open", () => {
   const with_ = extra => card(910, d => { const c = d.comments.find(x => x.body.includes('"AB-910"'));
     c.body = c.body.replace('"reason"', `${extra}, "reason"`); });
-  assert.equal(with_('"needs": "권한", "action": "저장소 설정에서 스위치를 켠다"').status.label, "내 조치 필요 · 권한");
+  assert.equal(with_('"needs": "권한", "action": "저장소 설정에서 스위치를 켠다", "guide": ' + JSON.stringify(GUIDE)).status.label, "내 조치 필요 · 권한");
   assert.equal(with_('"needs": "결정", "action": "PR #911의 병합 여부를 정한다"').status.tab, "done");
 });
 
@@ -1219,11 +1220,11 @@ test("a request to the user can be judged again, and only by the owner (#191)", 
   const spared = card(907, d => review(d, { user: false, why: "설정 없이도 같은 결과를 확인함" }));
   assert.deepEqual([spared.status.label, spared.ask, kindOf(spared.status)], ["사용자 조치 아님 · 검증 대기", null, "wait"]);
   assert.notEqual(spared.status.tab, "done"); // it never claims a result
-  const short = card(907, d => review(d, { user: true, why: "이전 코드 실행 중", action: "알림 코드 교체", purpose: "알림 수신 복구",
+  const short = card(907, d => review(d, { user: true, why: "이전 코드 실행 중", action: "알림 코드 교체", purpose: "알림 수신 복구", guide: GUIDE,
     link: "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/#update" }));
   assert.deepEqual(brief(short).map(f => f[1]), ["이전 코드 실행 중", "알림 코드 교체", "알림 수신 복구"]);
   assert.match(short.ask.place, /#update$/);
-  assert.equal(card(907, d => review(d, { user: true, why: "가나다", action: "가", purpose: "나", link: "https://evil.example/" })).ask.place, null);
+  assert.equal(card(907, d => review(d, { user: true, why: "가나다", action: "가", purpose: "나", guide: GUIDE, link: "https://evil.example/" })).ask.place, null);
   assert.equal(card(907, d => review(d, { user: false, why: "위조된 판정" }, "someone-else")).status.tab, "decide");
 });
 
@@ -1301,7 +1302,7 @@ test("GPT has received a request only when its own app says so (#199)", () => {
 });
 
 test("a request that ended at the user is not sent again until the user has acted (#230)", () => {
-  const needs = { needs: "권한", action: "설정 글 붙여 넣기", purpose: "합성", reason: "본인만 가능", link: null };
+  const needs = { needs: "권한", action: "설정 글 붙여 넣기", purpose: "합성", reason: "본인만 가능", link: null, guide: GUIDE };
   const chain = d => { press(d, "Claude", 990); runOf(d, 990, "blocked", needs); };
   const c = card(990, chain);
   assert.equal(c.status.tab, "decide");
@@ -1324,7 +1325,7 @@ test("a request that ended at the user is not sent again until the user has acte
 
 test("work that its own later run found to need the user again is not asked about either (#239)", () => {
   // #214: GPT's answers restarted it, and each run ended at the same action of the user. No button was involved.
-  const needs = { needs: "권한", action: "합성 키 등록", purpose: "합성", reason: "본인만 가능", link: null };
+  const needs = { needs: "권한", action: "합성 키 등록", purpose: "합성", reason: "본인만 가능", link: null, guide: GUIDE };
   const runs = (...list) => deliveries(card(907, d => list.forEach((extra, i) => runOf(d, 907, "blocked", { ...needs, attempt: i + 1, ...extra })))).map(w => w.settled);
   assert.deepEqual(runs({}), [false, false]); // looked at once: one check is still useful
   assert.deepEqual(runs({}, {}), [true, true]);
@@ -1500,4 +1501,28 @@ test("the job never publishes a failed or half read, and tells the time at which
     let calls = 0;
     await assert.rejects(snapshot({ now: () => w.now, fetch: async (...args) => ++calls === n ? new Response("", { status: 502 }) : w.fetch(...args) }));
   }
+});
+
+test("a request names its device and exact steps, or it stays with the AIs (#301)", () => {
+  assert.deepEqual([card(907).ask.guide.device, card(907).ask.guide.steps.length], ["laptop", 2]);
+  // What #298 asked: "run the ping command once", without the command.
+  const vague = card(907, d => { for (const c of d.comments) c.body = c.body.replace(/,"guide":\{.*?"checked":"[^"]*"\}/, ""); });
+  assert.deepEqual([vague.status.tab, vague.status.label, vague.ask, vague.next.who], ["trouble", "조치 안내 보완 필요 · AI 처리 대상", null, "Claude"]);
+  assert.deepEqual(brief(vague).at(-1), ["다음 조치", "AI가 조치 안내 보완"]);
+  assert.equal(kindOf(vague.status), "check"); // never the red of the user's turn
+  assert.match(deliveries(vague)[1].url, /action-guide\.md/);
+  // An old request gets its guide with a second look, and loses it with one that has none.
+  const link = "https://claude.ai/code/routines", again = { user: true, why: "안내를 채움", action: "합성 조치", purpose: "합성", link };
+  assert.equal(card(907, d => review(d, { ...again, guide: { ...GUIDE, device: "phone" } })).ask.guide.device, "phone");
+  assert.equal(card(907, d => review(d, again)).status.tab, "trouble");
+  // Merging a PR is always the same steps, with the address of that PR.
+  const merge = card(908).ask.guide;
+  assert.deepEqual([merge.device, merge.steps[0].link], ["any", `https://github.com/${REPO}/pull/909`]);
+  assert.ok(readGuide(merge, card(908).ask.action));
+  // Work that is not shown here gives away its device only.
+  const hidden = card(918, d => { const c = d.comments.find(x => x.body.includes('"AB-918"'));
+    c.body = c.body.replace('"reason"', `"needs":"권한","action":"비공개 조치","guide":${JSON.stringify(GUIDE)},"reason"`); });
+  assert.equal(hidden.ask.guide.device, "laptop");
+  assert.doesNotMatch(JSON.stringify(hidden.ask.guide), /합성/);
+  assert.ok(view().cards.filter(c => c.status.tab === "decide").every(c => DEVICES[c.ask.guide.device]));
 });

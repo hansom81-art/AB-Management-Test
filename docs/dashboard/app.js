@@ -10,6 +10,7 @@ import { MapView } from "./map-view.js";
 import { HomeMap } from "./home-map.js";
 import { Vault } from "./vault.js";
 import { Installs } from "./installs.js";
+import { device, Guide } from "./guide.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
 const TABS = [["active", "진행 중", "run"], ["done", "완료", "done"], ["decide", "조치 필요", "act"], ["verify", "검증 중", "check"]];
@@ -107,8 +108,10 @@ async function verified(c, opened = false) {
   const now = cards().cards.find(x => x.number === c.number);
   if (now?.ask?.key === c.ask.key) return true;
   render();
-  say(problemText(Date.now()) ? "최신 상태를 확인하지 못했습니다. 아직 조치하지 마세요. 연결되면 다시 확인합니다."
-    : `#${c.number}의 상태가 바뀌었습니다. 이전 요청은 더 유효하지 않습니다.`);
+  const words = problemText(Date.now()) ? "최신 상태를 확인하지 못했습니다. 아직 조치하지 마세요. 연결되면 다시 확인합니다."
+    : `#${c.number}의 상태가 바뀌었습니다. 이전 요청은 더 유효하지 않습니다.`;
+  if (guide.card?.number === c.number) guide.stop(words); // the notice below is behind the open guide
+  say(words);
   return false;
 }
 
@@ -205,9 +208,34 @@ function summary(c, now) {
 /** The one place where the user can act, if it is their turn. */
 function doNow(c) {
   if (c.status.tab !== "decide" || !c.ask) return null;
-  const a = link(c.ask.place ?? c.ask.link, c.ask.place ? "바로 조치하기" : "이슈에서 조치하기");
-  a.className = "main";
-  return el("p", { className: "actions" }, guarded(a, c));
+  const button = el("button", { type: "button", className: "main" }, "바로 조치하기");
+  button.addEventListener("click", () => explain(c));
+  return el("p", { className: "actions" }, button);
+}
+
+/** Where it can be done, seen before anything is opened. A press shows the steps. */
+function deviceOf(c, id) {
+  if (c.status.tab !== "decide" || !c.ask) return null;
+  const button = el("button", { type: "button", id, className: `device d-${c.ask.guide.device}` }, ...device(c.ask.guide),
+    el("span", { className: "device-more" }, "순서 보기"));
+  button.addEventListener("click", () => explain(c));
+  return button;
+}
+
+function explain(c) {
+  guide.open(c);
+  verified(c, true);
+}
+
+/** A copied address of a guide opens it on the other device, once the newest state is known. */
+function linked() {
+  const number = Number(/^#guide-(\d+)$/.exec(location.hash)?.[1]);
+  if (!number || !feed.readAt || guide.card) return;
+  const c = cards().cards.find(x => x.number === number);
+  if (c?.status.tab === "decide" && c.ask) return explain(c);
+  if (busy) return; // still reading: it may appear
+  history.replaceState(history.state, "", location.pathname + location.search);
+  say(problemText(Date.now()) ? `#${number}의 최신 상태를 확인하지 못해 안내를 열지 않았습니다.` : `#${number}에는 지금 할 조치가 없습니다.`);
 }
 
 const folds = new Set();
@@ -316,7 +344,7 @@ function card(c, now) {
     render();
     if (box.open && c.ask) verified(c, true);
   });
-  return el("article", { className: `card k-${kindOf(c.status)}` }, box);
+  return el("article", { className: `card k-${kindOf(c.status)}` }, deviceOf(c, `device-${c.number}`), box);
 }
 
 const code = () => feed.error?.kind === "saving" ? "초기화 대기" : feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
@@ -463,6 +491,7 @@ function load(options) {
     if (options?.manual && !asked && !feed.error) say("방금 조회한 정보입니다.");
     plan();
     render();
+    linked();
   });
   render();
   return busy;
@@ -471,7 +500,10 @@ function load(options) {
 const map = new MapView({ saved: saved.map, keep: state => keep({ map: state }), opened: () => {
   if (feed.runsDue() && !(feed.error?.until > Date.now())) load({ gap: FRESH, runs: true });
 } });
-const home = new HomeMap({ saved: saved.spot, summary, keep: spot => keep({ spot }), open: reach,
+const guide = new Guide({ guarded, closed: render, mark: c => canMark(c)
+  ? { on: marked.has(c.ask.key), button: markButton(c, "guide-mark") } : null });
+window.addEventListener("hashchange", linked);
+const home = new HomeMap({ saved: saved.spot, summary: (c, now) => [deviceOf(c, `where-device-${c.number}`), ...summary(c, now)].filter(Boolean), keep: spot => keep({ spot }), open: reach,
   flow: number => map.show("flow", String(number)), all: name => { go(name); $("list-title").scrollIntoView(); } });
 new Vault();
 const installs = new Installs({ own: () => { const offer = prompt; prompt = null; $("install").hidden = true; return offer; } });

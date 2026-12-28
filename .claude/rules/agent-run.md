@@ -8,4 +8,4 @@
 4. 변경할 파일이 없어 PR을 만들지 않은 작업은 결과와 출처를 이슈 댓글로 남긴 뒤 `... finish --issue N succeeded --result-comment 댓글ID --criteria 파일`로 끝낸다. PR의 검증 실패를 피하려고 쓰지 않는다.
    - 검증은 끝났지만 쓰지 않기로 한 작업은 `--hold`를 붙인다(도입 보류). 검증 자체를 못 했으면 `failed`이다.
    - `succeeded`로 끝내면 결과 링크가 이전 이슈에 자동으로 남는다. 직접 다시 적지 않는다.
-5. 정보가 부족하거나 실패하거나 막히면, 또는 `claim`의 `attempt`가 2 이상이면 `proactive-collaboration` 스킬을 쓴다. GPT의 답을 기다리며 끝낼 때는 `finish --issue N blocked --question Q-번호 --reason "..."`, 사용자만 할 수 있는 일이면 `blocked --needs 로그인|권한|비용|결정 --action "할 일 한 가지" --purpose "목적" --link 조치할주소 --tried "AI가 할 수 없는 증거" --reason "..."`, 안전한 방법을 모두 써도 안 되면 `failed --reason "..."`로 끝낸다. 완료 기준을 채우지 못했으면 `succeeded`로 기록하지 않는다.
+5. 정보가 부족하거나 실패하거나 막히면, 또는 `claim`의 `attempt`가 2 이상이면 `proactive-collaboration` 스킬을 쓴다. GPT의 답을 기다리며 끝낼 때는 `finish --issue N blocked --question Q-번호 --reason "..."`, 사용자만 할 수 있는 일이면 `blocked --needs 로그인|권한|비용|결정 --action "할 일 한 가지" --purpose "목적" --link 조치할주소 --tried "AI가 할 수 없는 증거" --guide 안내파일(`docs/action-guide.md`) --reason "..."`, 안전한 방법을 모두 써도 안 되면 `failed --reason "..."`로 끝낸다. 완료 기준을 채우지 못했으면 `succeeded`로 기록하지 않는다.

@@ -596,7 +596,8 @@ async function main() {
 
     // Copying, the fallback without a clipboard, both entries and the unverified "done" mark.
     for (const [name, width, height] of [["folded", 344, 882], ["pc", 1280, 800]]) {
-      const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
+      const phone = name === "folded", context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR",
+        ...(phone ? { userAgent: "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36" } : {}),
         deviceScaleFactor: shots ? 2 : 1, permissions: ["clipboard-read", "clipboard-write"] });
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
@@ -605,7 +606,47 @@ async function main() {
       await page.goto(`${url}?demo=1`);
       await page.click("#tab-decide");
       const card = page.locator(".card:has(#more-907)");
+      // The device is on the folded card, and a press shows every step (#301).
+      assert.match(await page.textContent("#device-907"), /💻노트북에서만 가능/);
+      assert.match(await page.textContent("#device-908"), /💻📱둘 다 가능/);
+      if (shots) await page.locator("#cards").screenshot({ path: `${shots}/${name}-devices.png` });
+      await page.click("#device-907");
+      await page.waitForSelector("#guide[open]");
+      assert.equal(await page.textContent("#guide-title"), "저장소 설정에서 합성 스위치를 켜세요.");
+      assert.deepEqual(await page.locator("#guide h3").allTextContents(), ["준비물", "순서", "이렇게 나오면 정상", "다르게 나오면", "다 했으면"]);
+      assert.equal(await page.locator("#guide .guide-steps > li").count(), 2);
+      assert.equal(await page.isVisible("#guide-wrong"), phone); // a phone may read it and is told where to do it
+      await page.locator("#guide .copybox:has(#guide-copy-1-0) button").click();
+      await page.waitForSelector("#guide-said:has-text('복사했습니다')");
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'echo "합성 스위치" && echo 켜짐');
+      const [place] = await Promise.all([context.waitForEvent("page"), page.locator("#guide .place a").click()]);
+      await place.waitForURL("https://claude.ai/code/routines");
+      await place.close();
+      const narrow = await page.evaluate(() => [...document.querySelectorAll("#guide button, #guide .actions a")].filter(b => b.offsetParent && b.getBoundingClientRect().height < 43.5).map(b => b.textContent)
+        .concat(document.querySelector("#guide").scrollWidth > document.querySelector("#guide").clientWidth ? ["too wide"] : []));
+      assert.deepEqual(narrow, []);
+      if (shots) {
+        await page.locator("#guide").evaluate(d => { d.scrollTop = 0; });
+        await page.screenshot({ path: `${shots}/${name}-guide.png` });
+      }
+      // Marking is offered here too. It opens the request for a check and finishes nothing.
+      await page.click("#guide-mark");
+      assert.match(await page.textContent("#guide-end"), /아직 확인 전입니다/);
+      await page.click("#guide-mark");
+      await page.click("#guide-back");
+      assert.equal(await page.locator("#guide[open]").count(), 0);
+      // The address that the phone gives leads to the same guide on another device.
+      await page.waitForTimeout(100); // the close event comes a moment after the press
+      await page.evaluate(() => { location.hash = "#guide-907"; });
+      await page.waitForSelector("#guide[open]");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !location.hash && !document.querySelector("#guide").open);
+      await page.evaluate(() => { location.hash = "#guide-904"; });
+      await page.waitForSelector("#said:has-text('지금 할 조치가 없습니다')");
       await page.click("#more-907");
+      await card.getByText("바로 조치하기", { exact: true }).click();
+      await page.waitForSelector("#guide[open]");
+      await page.click("#guide-close");
       // Both requests open filled in, and stay unproven until a record says otherwise (#199).
       await context.route(/github\.com\/.*issues\/new/, route => route.fulfill({ body: "form" }));
       for (const [ai, host, words] of [["GPT", "chatgpt.com", /전송을 눌러야/], ["Claude", "github.com", /이슈 등록을 눌러야/]]) {
@@ -663,7 +704,7 @@ async function main() {
 
     // A request that ended at the user again: no button until the user says it is done (#230).
     site.change = (name, body) => name === "demo.js" ? body.replace("  issue(908,", `  issue(990, "다시 확인한 요청 — 조치 요청", 40, "후속: #907\\n요청: N-907-claude-0000000\\n구분: 시험");
-  record(990, "blocked", [[39, "accepted"], [30, "blocked"]], 30, { reason: "본인만 가능", needs: "권한", action: "설정 글 붙여 넣기", purpose: "합성" });
+  record(990, "blocked", [[39, "accepted"], [30, "blocked"]], 30, { reason: "본인만 가능", needs: "권한", action: "설정 글 붙여 넣기", purpose: "합성", guide: { ...GUIDE, device: "phone" } });
   issue(908,`) : body;
     for (const width of [344, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: 882 }, locale: "ko-KR", serviceWorkers: "block", deviceScaleFactor: shots ? 2 : 1 });
@@ -818,19 +859,21 @@ async function main() {
       if (shots) await app.locator("#overview").screenshot({ path: `${shots}/old-overview.png` });
       await app.close();
     }
-    for (const press of ["#copy-908", ".card:has(#more-908) .actions a.main"]) {
+    for (const press of ["#copy-908", ".card:has(#more-908) .actions .main"]) {
       const app = await phone();
       await app.evaluate(() => navigator.clipboard.writeText("before"));
       state.merged = true;
       await app.click(press);
       await app.waitForSelector("#said:has-text('더 유효하지 않습니다')");
+      if (press !== "#copy-908") assert.match(await app.innerText("#guide-stop"), /더 유효하지 않습니다/); // the open guide says so too (#301)
       await gone(app);
       assert.equal(await app.evaluate(() => navigator.clipboard.readText()), "before", press);
       assert.equal(github.pages().length, 1, press);
       await app.close();
     }
     const still = await phone(); // nothing changed: the action goes on
-    const [popup] = await Promise.all([github.waitForEvent("page"), still.click(".card:has(#more-908) .actions a.main")]);
+    await still.click(".card:has(#more-908) .actions .main");
+    const [popup] = await Promise.all([github.waitForEvent("page"), still.click("#guide .place a")]);
     await popup.waitForURL(/\/pull\/909$/);
     await popup.close();
     // Coming back from GitHub right after merging must not show the old request.

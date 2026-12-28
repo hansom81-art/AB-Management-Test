@@ -1,0 +1,776 @@
+{
+ "good": [
+  {
+   "name": "완전한 안내",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "붙여 넣기는 앞 단계의 것",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     },
+     {
+      "do": "다시 붙여 넣기",
+      "where": "같은 창",
+      "same": "2번에서 복사한 명령"
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "긴 해시와 주소는 비밀값이 아님",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "9bfe4333495c467bf88756ae7f30c5c6e91ff03ca24df5b50dadca711e0adabe 92ae415c22d292712d9f6e5ea521d1a7cc860b62",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  }
+ ],
+ "bad": [
+  {
+   "name": "없음",
+   "guide": null
+  },
+  {
+   "name": "모르는 기기",
+   "guide": {
+    "device": "확인 안 됨",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "객체의 기본 속성",
+   "guide": {
+    "device": "constructor",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "기기의 근거 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": " ",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "준비물 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "단계 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "위치 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "link": "https://claude.ai/code/routines"
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "명령이라고만 적음 (#298)",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "ping 명령 1회 실행",
+      "where": "로그인된 Codex"
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "조치에 명령이 있는데 복사할 것이 없음",
+   "action": "ping 명령 1회 실행",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "주소도 복사할 것도 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 켜기",
+      "where": "설정"
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "허용되지 않은 주소",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai.evil.example/"
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "주소에 줄바꿈",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/\nx"
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "실행되는 주소",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "javascript:alert(1)"
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "정상 판정 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "결과 예시 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": null,
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "오류 대응 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "검증 근거 없음",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": ""
+   }
+  },
+  {
+   "name": "너무 긴 글",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "메일 주소",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "someone@example.com으로 보냄",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "키로 보이는 글",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "sk-abcdefgh12345",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "b를 확인",
+    "checked": "합성"
+   }
+  },
+  {
+   "name": "전화번호",
+   "guide": {
+    "device": "laptop",
+    "device_why": "합성 설정은 노트북에서만 바꿀 수 있음",
+    "prepare": [
+     "합성 계정"
+    ],
+    "steps": [
+     {
+      "do": "설정 열기",
+      "where": "아래 주소",
+      "link": "https://claude.ai/code/routines"
+     },
+     {
+      "do": "명령 실행",
+      "where": "명령 창",
+      "copy": [
+       {
+        "name": "명령",
+        "text": "echo a && echo \"b\"\necho c > d"
+       }
+      ]
+     }
+    ],
+    "result": "a --> b",
+    "good": "b가 나옴",
+    "trouble": [
+     {
+      "see": "오류",
+      "fix": "다시 연다"
+     }
+    ],
+    "done": "010-1234-5678로 연락",
+    "checked": "합성"
+   }
+  }
+ ]
+}

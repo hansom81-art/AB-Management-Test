@@ -2,6 +2,7 @@
 // It uses the same cards and the same evidence as the lists and the Map. It judges nothing by itself.
 import { ago, kindOf, KINDS } from "./model.js";
 import { clock, el, heading, link, tile } from "./dom.js";
+import { DEVICES } from "./guide-data.js";
 import { place, track } from "./map.js";
 
 const CHIPS = 3, ROWS = 8; // work numbers in one box, and lines in the panel, before "모두 보기"
@@ -121,7 +122,8 @@ export class HomeMap {
     all.addEventListener("click", () => this.all("done"));
     const rows = list.slice(0, at === "done" ? ROWS : Infinity).map(c => {
       const button = el("button", { type: "button", id: `row-${c.number}` }, el("span", {}, heading(c)),
-        el("span", { className: `small k-${this.kind(c)}` }, `#${c.number} · `, el("strong", { className: "badge" }, this.label(c))));
+        el("span", { className: `small k-${this.kind(c)}` }, `#${c.number} · `, el("strong", { className: "badge" }, this.label(c)),
+          c.ask?.guide ? ` · ${DEVICES[c.ask.guide.device].icon} ${DEVICES[c.ask.guide.device].label}` : null));
       button.addEventListener("click", () => this.pick({ task: c.number }));
       return el("li", {}, button);
     });
