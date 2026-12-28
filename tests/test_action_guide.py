@@ -1,7 +1,9 @@
 import json
+import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).parents[1]
@@ -42,6 +44,57 @@ class ActionGuide(unittest.TestCase):
     def test_the_muse_text_is_the_one_in_its_document(self):
         text = json.loads((ROOT / "docs/guides/muse-setup.json").read_text(encoding="utf-8"))["steps"][1]["copy"][0]["text"]
         self.assertIn(text, (ROOT / "docs/muse-mailbox.md").read_text(encoding="utf-8"))
+
+    def test_the_codex_check_names_the_way_of_login_and_shows_nothing_else(self):
+        """#316: a fake Codex answers as the real one does (codex-rs/cli/src/login.rs, 0.180.0). No model, no raw output."""
+        text = json.loads((ROOT / "docs/guides/codex-login-check.json").read_text(encoding="utf-8"))["steps"][1]["copy"][0]["text"]
+        command = text[text.index("(\n"):text.rindex("\n)") + 2]
+        fake = """#!/bin/sh
+echo "$*" >> "$CALLS"
+[ "$1" = --version ] && { echo "codex-cli 0.180.0"; exit 0; }
+[ "$*" = "login status" ] || exit 99
+[ -n "$CODEX_ACCESS_TOKEN" ] && { echo "$WITH_KEY" >&2; exit "$WITH_CODE"; }
+echo "WARNING: hidden-warning" >&2; printf "%b\\n" "$SAYS" >&2; exit "$CODE"
+"""
+        cases = [("Logged in using ChatGPT", 0, "ChatGPT 로그인"), ("Logged in using ChatGPT (Plus) hidden@example", 0, "ChatGPT 로그인"),
+                 ("API key configured - hidden***00000\\nAuthentication is checked when you send a request.", 0, "API 키"),
+                 ("Logged in using an API key - hidden***00000", 0, "API 키"), ("Not logged in", 1, "로그인 안 됨"),
+                 ("Logged in using personal access token", 0, "그 밖의 로그인"), ("Logged in using Amazon Bedrock API key", 0, "그 밖의 로그인"),
+                 ("Logged in using workload identity\\nAccount email: hidden@example", 0, "그 밖의 로그인"),
+                 ("Signed in: hidden", 0, "로그인됨, 방식 문구가 바뀜"), ("Logged in using ChatGPT", 1, "확인 중 오류"),
+                 ("Error checking login status: hidden", 1, "확인 중 오류"), ("", 124, "시간 초과")]
+        with tempfile.TemporaryDirectory() as d:
+            calls, codex = pathlib.Path(d, "calls"), pathlib.Path(d, "codex")
+
+            def run(says, code, **more):
+                calls.write_text("")
+                env = {"PATH": f"{d}:/usr/bin:/bin", "HOME": d, "CALLS": str(calls), "SAYS": says, "CODE": str(code), **more}
+                done = [subprocess.run([shell, "-c", command], env=env, capture_output=True, text=True, timeout=60) for shell in ("bash", "sh")]
+                self.assertEqual(done[0].stdout, done[1].stdout)
+                for one in done:
+                    self.assertEqual((one.returncode, one.stderr), (0, ""))
+                return done[0].stdout
+
+            self.assertEqual(run("", 0), "진단 끝: Codex를 찾지 못함\n")
+            codex.write_text(fake)
+            os.chmod(codex, 0o755)
+            for says, code, kind in cases:
+                self.assertEqual(run(says, code), f"버전: 0.180.0\n그대로: {kind} (종료 코드 {code})\n키 설정을 빼고: {kind} (종료 코드 {code})\n진단 끝\n", says)
+                self.assertEqual(set(calls.read_text().splitlines()), {"--version", "login status"})
+            # A key in the environment hides the kept login. The check that stopped at #298 could not tell this apart.
+            seen = run("Logged in using ChatGPT", 0, CODEX_ACCESS_TOKEN="hidden", WITH_KEY="Error checking login status: hidden", WITH_CODE="1")
+            self.assertIn("그대로: 확인 중 오류 (종료 코드 1)\n키 설정을 빼고: ChatGPT 로그인 (종료 코드 0)", seen)
+
+    def test_a_guide_does_not_ask_again_for_what_was_done(self):
+        """#316: the sheet of #302 exists and the ping of #298 was tried."""
+        read = lambda name: (ROOT / "docs/guides" / name).read_text(encoding="utf-8")
+        steps = json.dumps(json.loads(read("records-install.json"))["steps"], ensure_ascii=False)
+        self.assertNotIn("script.new", steps)
+        self.assertNotIn("setup", steps)
+        self.assertLess(steps.index("배포 관리"), steps.index("새 배포"))
+        self.assertNotIn("codex exec", read("codex-login-check.json"))
+        page = (ROOT / "docs/workspace/records/index.html").read_text(encoding="utf-8")
+        self.assertLess(page.index("배포 관리"), page.index("https://script.new"))
 
     def test_the_record_shows_the_device_and_the_way_to_the_steps(self):
         at = "2026-12-28T00:00:00Z"

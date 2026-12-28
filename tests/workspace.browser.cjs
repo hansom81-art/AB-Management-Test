@@ -402,6 +402,7 @@ async function manages(browser, url) {
     await page.goto(`${url}records/`);
     await page.waitForSelector(".system");
     assert.match(await page.textContent("main"), /노트북\(PC\)에서만/);
+    assert.match(await page.textContent("main h3 >> nth=1"), /하던 설치가 있는지/); // before the steps that make a new script (#316)
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await fits(page, `${name} records setup`);
     if (shots) await page.screenshot({ path: `${shots}/${name}-records-setup.png`, fullPage: true });

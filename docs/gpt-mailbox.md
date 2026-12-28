@@ -61,9 +61,25 @@ Codex와 ChatGPT 대화는 다르다. Codex는 저장소를 읽는 별도 실행
 
 로그인 파일(`auth.json`)을 이 저장소, Actions, Claude 세션으로 옮기지 않는다. OpenAI도 비밀번호처럼 다루고 공개 환경에서 쓰지 말라고 안내한다([안내](https://learn.chatgpt.com/docs/auth/ci-cd-auth), 검색 결과로 확인). API 키는 별도 요금이 나오므로 쓰지 않는다.
 
-**안전한 대안:** Codex가 로그인된 것으로 기록된 곳은 Muse의 클라우드 컴퓨터이다(2026-12-26 기록, [Q-301-1](https://github.com/hansom81-art/AB-Management-Test/issues/301#issuecomment-8154571646)). 노트북에 로그인됐다는 근거는 없다. 계정 주인이 Muse 대화창에 시험 글을 한 번 붙여 넣는다. 글, 순서, 오류별 할 일은 [NEXUS의 안내](https://hansom81-art.github.io/AB-Management-Test/dashboard/#guide-298)에 있고 원본은 [codex-ping.json](guides/codex-ping.json)이다(#301). ChatGPT 로그인이 아니면 모델을 부르지 않고 멈추며, 두 번째 실행도 멈춘다. 저장소와 개인 자료를 읽지 않는 빈 폴더에서 실행한다.
+**사용자 시도(2026-12-29 00:33 KST):** Codex가 로그인된 것으로 기록된 곳은 Muse의 클라우드 컴퓨터이다([Q-301-1](https://github.com/hansom81-art/AB-Management-Test/issues/301#issuecomment-8154571646)). 그곳에서 시험 명령을 실행했고 `중단 2: ChatGPT 로그인이 아닙니다`로 멈췄다([기록](https://github.com/hansom81-art/AB-Management-Test/issues/283#issuecomment-8155344036)). 모델은 부르지 않았다. **이 결과만으로 로그인이 없다고 정하지 않는다.** 그 명령은 문구가 한 줄 전체와 같은지만 보았고, 종료 코드와 다른 로그인 방식을 구별하지 않았다. 같은 ping을 다시 부탁하지 않는다.
 
-- `thread.started`의 `thread_id`와 `pong N-283-1`이 함께 나오면 Codex의 수신과 응답이 확인된 것이다. 이 출력에는 로그인 정보가 없다.
+**다음 단계는 모델을 부르지 않는 진단이다(#316).** 글과 순서는 [NEXUS의 안내](https://hansom81-art.github.io/AB-Management-Test/dashboard/#guide-298)에 있고 원본은 [codex-login-check.json](guides/codex-login-check.json)이다. `codex --version`과 `codex login status`만 부르고 버전, 종료 코드, 방식의 종류만 보여 준다. `login status`의 원문은 가린 키의 일부나 메일 주소를 포함할 수 있어 보여 주지 않는다([공식 코드](https://github.com/openai/codex/blob/main/codex-rs/cli/src/login.rs)).
+
+#### 진단 결과별 다음 할 일
+
+| `그대로` | `키 설정을 빼고` | 뜻 | 다음 |
+|---|---|---|---|
+| ChatGPT 로그인 | ChatGPT 로그인 | 로그인은 있음. 지난 검사가 문구나 일시적 차이로 멈춘 것 | AI가 종료 코드와 종류로 판단하도록 시험 명령을 고친 뒤 한 번만 요청 |
+| 그 밖의 로그인, API 키 | 로그인 안 됨 | 환경에 넣어 둔 키로만 로그인됨. 지난 시험은 그 키를 뺐으므로 멈춤 | API 키면 요금이 생기므로 쓰지 않음. 접근 토큰이면 어느 요금으로 계산되는지 먼저 확인 |
+| 오류 | ChatGPT 로그인 | 환경의 키가 잘못됨. 저장된 로그인은 있음 | 키를 뺀 상태로 시험하면 됨 |
+| API 키 | API 키 | API 요금 방식 | 쓰지 않음. ChatGPT 로그인이 꼭 필요한지 판단 |
+| 로그인 안 됨 | 로그인 안 됨 | 저장된 로그인이 없음 | 자동 왕복이 꼭 필요할 때만 공식 로그인 절차를 검증해 한 번 요청 |
+| 로그인됨, 방식 문구가 바뀜 | 같음 | 새 버전의 문구 | 버전에 맞는 공식 코드에서 문구를 찾아 진단을 고침 |
+| 확인 중 오류, 시간 초과 | 같음 | 로그인 파일이나 설정을 읽지 못함 | 로그인 파일을 열지 않고 버전별 공식 문서에서 원인을 찾음 |
+
+표에 없는 조합은 추측하지 않고 이슈에 적는다. 왕복 시험에 성공했다고 하려면 다음이 필요하다.
+
+- 실제 `thread_id`와 정해진 응답이 함께 나와야 Codex의 수신과 응답이 확인된 것이다.
 - 성공해도 자동 왕복은 아니다. 다음 단계는 그 컴퓨터의 [수신기](muse-mailbox.md)가 댓글 ID로 중복을 막으며 Codex를 부르는 것이고, 결과를 GitHub에 쓰려면 별도의 쓰기 권한을 사용자가 승인해야 한다.
 - 답한 것은 Codex이다. ChatGPT 개인 대화의 답이라고 표시하지 않는다.
 

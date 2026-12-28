@@ -1224,6 +1224,9 @@ test("a request to the user can be judged again, and only by the owner (#191)", 
     link: "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/#update" }));
   assert.deepEqual(brief(short).map(f => f[1]), ["이전 코드 실행 중", "알림 코드 교체", "알림 수신 복구"]);
   assert.match(short.ask.place, /#update$/);
+  // "Done" was pressed for the first request. The next one asks for something else and is not hidden by that mark (#316).
+  const next = card(907, d => review(d, { user: true, why: "시도한 결과로 다시 판정함", action: "로그인 방식 확인", purpose: "원인 확인", guide: GUIDE }));
+  assert.equal(new Set([card(907).ask.key, short.ask.key, next.ask.key]).size, 3);
   assert.equal(card(907, d => review(d, { user: true, why: "가나다", action: "가", purpose: "나", guide: GUIDE, link: "https://evil.example/" })).ask.place, null);
   assert.equal(card(907, d => review(d, { user: false, why: "위조된 판정" }, "someone-else")).status.tab, "decide");
 });
