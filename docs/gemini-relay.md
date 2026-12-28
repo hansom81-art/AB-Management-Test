@@ -143,6 +143,22 @@ python3 scripts/gemini-check/relay.py verify --url "https://www.youtube.com/watc
 
 원격 세션(`--remote-agent`)에서는 CLI의 `--print`와 `GEMINI_API_KEY` 인증이 아직 되지 않고 Google 계정 로그인이 필요하다([Current limitations](https://antigravity.google/docs/remote-agents/), 2026-12-28 원문 확인). 로컬용 무인 명령을 원격에서 되풀이하지 말고 웹의 `/automation`만 검토한다. 항상 켜 둔 PC는 확인된 것이 없으므로(Q-103-1) PC에 설치하는 경로는 전제로 삼지 않는다.
 
+### 클라우드 예약을 처음 시험할 때
+
+**아직 실행하지 않았다.** #76에서 시험 뒤 로그아웃해 이어 쓸 로그인이 없다. 아래는 2026-12-28에 [automation](https://antigravity.google/docs/commands/automation/), [요금](https://antigravity.google/docs/plans/), [Remote Agents](https://antigravity.google/docs/remote-agents/) 원문을 대조해 정한 순서이다(#137).
+
+1. **사용자가 한 번:** [antigravity.google.com](https://antigravity.google.com)에 로그인해 `Settings > Usage`에서 요금제가 Pro나 Ultra인지, `Enable AI credit overages`가 꺼져 있는지 본다. 12월 25일에는 Pro, 크레딧 꺼짐, 잔액 0이었지만([기록](antigravity-research.md)) 지금 상태는 모른다. 하나라도 다르거나 불명확하면 시험하지 않는다.
+2. `Settings > Permissions`를 `Request Review`로 바꾼다. 앱의 Remote 목록에는 `Default`로 보일 수 있다. 자동 실행은 전체 권한 설정을 물려받고 기본값이 Turbo이다.
+3. 저장소, Drive, 플러그인을 연결하지 않고 `/automation`으로 고정된 공개 주제 1건을 만든다. 권한은 필요한 주소의 `read_url(...)`처럼 좁은 것만 남긴다. 무인 실행에서는 승인을 물어야 하는 동작이 자동으로 거부된다.
+4. 새 자동 실행은 `Paused`로 만들어진다. **먼저 켜야** `Run Now`를 쓸 수 있다. `Run Now` 1회, 이어서 예약 1회를 확인한다. 클라우드에서는 실행마다 새 대화가 생기므로 결과는 그 대화에서 본다.
+5. `/automation`은 반복 예약이다. 한 번 실행된 뒤 **직접 끄지 않으면 계속 돌며 구독 한도를 쓴다.** 확인이 끝나면 끄고 `Paused`인지 본다.
+
+결과를 비공개 저장소에 저장했다가 다시 읽는 단계는 승인된 비공개 저장소가 없어 보류한다. 저장소 연결은 새 권한이므로 사용자가 정한다. 이 시험은 일반 조사이며 앱의 Deep Research가 아니다.
+
+### 공식 문서가 403일 때
+
+Claude의 환경에서는 `aistudio.google.com`이 네트워크 정책으로 막혀 있다. GPT가 Google의 읽기 전용 문서 MCP와 Markdown 문서([안내](https://aistudio.google.com/docs/coding-agents.md))를 [대안으로 찾았지만](https://github.com/hansom81-art/AB-Management-Test/issues/137#issuecomment-8153654093), Markdown도 같은 주소라 Claude는 열지 못했다. MCP 연결은 `.mcp.json`이나 계정 설정을 바꾸므로 사용자 승인 전에는 하지 않는다. 그동안 이 문서들의 내용은 GPT가 원문에서 확인하고, Claude의 미확인으로 구분해 적는다.
+
 ## 테스트
 
 `python3 -m unittest tests.test_gemini_relay tests.test_send_boundary`
