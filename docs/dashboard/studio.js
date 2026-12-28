@@ -1,8 +1,9 @@
 // DESIGN STUDIO (#250): say or type what to change, see it next to the original, undo it, keep versions, approve it.
 // The original is taken from the DESIGN VAULT and only used after its bytes gave the registered SHA-256.
-import { COLORS, LIMITS, PAINT, Refused, WORDS, clean, decode, digest, finish, mark as marked, nameable, open, outline, render, guard, valueOf } from "./studio-engine.js";
-import { COLOR_NAME, apply, describe, understand } from "./studio-words.js";
+import { LIMITS, Refused, WORDS, clean, decode, digest, finish, mark as marked, nameable, open, outline, render, guard, sketch, valueOf } from "./studio-engine.js";
+import { apply, describe, understand } from "./studio-words.js";
 import { SVG_KEYS, finishSvg, openSvg } from "./studio-svg.js";
+import { isColor, picker } from "./studio-color.js";
 import { el, svg } from "./dom.js";
 
 const REPO = "hansom81-art/AB-Management-Test", RAW = `https://raw.githubusercontent.com/${REPO}/main/`;
@@ -16,10 +17,12 @@ let items = [], book = {}; // the registered originals and their parts
 let now = null; // { id, sha256, picture, entry, areas, design, isSvg, name, bytes }
 let past = [{}], at = 0, chosen = null, made = null, turn = 0, last = null; // last: the sentence before, for "조금 더" and "아니"
 
+const RECENT = 12, LOVED = 24;
+const colors = list => (Array.isArray(list) ? list.filter(isColor) : []);
 // --- What stays on this device: the numbers only, never a picture --------------------------------------------------------
 
 function kept() {
-  try { const all = JSON.parse(localStorage.getItem(KEEP)); return { work: all?.work ?? {}, areas: all?.areas ?? {}, versions: Array.isArray(all?.versions) ? all.versions : [], voice: all?.voice === true }; } catch { return { work: {}, areas: {}, versions: [], voice: false }; }
+  try { const all = JSON.parse(localStorage.getItem(KEEP)); return { work: all?.work ?? {}, areas: all?.areas ?? {}, versions: Array.isArray(all?.versions) ? all.versions : [], voice: all?.voice === true, recent: colors(all?.recent), loved: colors(all?.loved) }; } catch { return { work: {}, areas: {}, versions: [], voice: false, recent: [], loved: [] }; }
 }
 function keep(change) {
   const all = kept();
@@ -194,10 +197,7 @@ async function draw() {
   }
   if (mine !== turn) return true;
   made = result;
-  const picture = now.isSvg ? shown(result.bytes) : canvas(result.picture);
-  picture.setAttribute("aria-label", "결과");
-  $("after").querySelector(".frame").replaceChildren(picture);
-  frame();
+  show(result);
   const lines = describe(result.recipe, now.design.parts), changed = lines.length > 0;
   $("summary").replaceChildren(...(changed ? lines : ["아직 바꾼 것이 없습니다."]).map(l => el("li", {}, l)));
   $("proof").textContent = !changed ? "" : now.isSvg ? `바뀐 요소 ${result.check.inside}개 · 다른 레이어의 변화 0개`
@@ -210,6 +210,57 @@ async function draw() {
   buttons();
   return true;
 }
+/** `early`: a colour under the finger. It is only looked at; saving and approval use `made`. */
+function show(result, early = false) {
+  const picture = now.isSvg ? shown(result.bytes) : canvas(result.picture), small = $("pick-view"), box = chosen && made?.boxes?.[chosen];
+  picture.setAttribute("aria-label", early ? "미리보기" : "결과");
+  $("after").querySelector(".frame").replaceChildren(picture);
+  $("after").querySelector("figcaption").textContent = early ? "미리보기 · 아직 적용 전" : "결과 · 승인 전";
+  // Next to the wheel as well: on a phone the large picture is out of sight there.
+  if (now.isSvg) small.replaceChildren(picture.cloneNode());
+  else if (box) {
+    const { width, height } = now.design.picture, size = result.picture.width / width, by = Math.max(8, Math.round(Math.max(box[2] - box[0], box[3] - box[1]) * .08)), x = Math.max(0, box[0] - by), y = Math.max(0, box[1] - by);
+    const w = Math.min(width, box[2] + by) - x, h = Math.min(height, box[3] + by) - y, less = Math.min(1, 360 / Math.max(w, h)), node = el("canvas", { width: Math.max(1, Math.round(w * less)), height: Math.max(1, Math.round(h * less)) });
+    node.getContext("2d").drawImage(picture, x * size, y * size, w * size, h * size, 0, 0, node.width, node.height);
+    small.replaceChildren(node);
+  } else small.replaceChildren();
+  frame();
+}
+let wanted = null, looking = false;
+/** Only the newest colour is drawn: a slow phone skips the ones in between. */
+async function preview(color) {
+  wanted = color;
+  if (looking) return;
+  looking = true;
+  while (wanted) {
+    await new Promise(done => setTimeout(done, 0));
+    const one = wanted, mine = turn, part = chosen;
+    wanted = null;
+    if (!one || !part) continue;
+    try {
+      const recipe = apply(past[at], [{ part, key: "color", to: one }]), result = now.isSvg ? await finishSvg(now.design, recipe) : sketch(now.design, recipe, part);
+      if (mine === turn && part === chosen && !ended) show(result, true);
+    } catch (error) { if (!ended) say(error instanceof Refused ? `${error.message}.` : "미리보기를 만들지 못했습니다.", true); }
+  }
+  looking = false;
+}
+let ended = true; // no finger on a colour: a preview that comes late is not shown
+const endPreview = () => { wanted = null; ended = true; };
+function setColor(color) {
+  const part = now.design.parts.find(p => p.name === chosen);
+  endPreview();
+  return change(recipe => apply(recipe, [{ part: part.name, key: "color", to: color }]), next => `적용했습니다. ${describe(next, [part]).join("") || `${part.label}: 원본 그대로`}`);
+}
+const showColor = picker({
+  preview: color => { ended = false; preview(color); }, pick: setColor,
+  cancel: () => { endPreview(); show(made); buttons(); }, wrong: text => say(`${text}.`, true),
+  love: color => {
+    const had = kept().loved.includes(color), done = keep(all => { all.loved = had ? all.loved.filter(c => c !== color) : [color, ...all.loved].slice(0, LOVED); });
+    buttons();
+    say(!done ? "이 기기에 저장하지 못했습니다." : had ? "즐겨찾기에서 뺐습니다." : "즐겨찾기에 넣었습니다.", !done);
+  },
+});
+
 /** What is selected, or what is being marked, drawn over the result. */
 function frame() {
   $("after").querySelector(".frame svg")?.remove();
@@ -299,6 +350,12 @@ function buttons() {
   }));
   const part = now.design.parts.find(p => p.name === chosen);
   $("controls").replaceChildren(...(part ? controls(part, recipe) : []));
+  $("picker").hidden = !part;
+  if (part) {
+    $("pick-title").textContent = `${part.label}의 색`;
+    $("pick-note").textContent = part.free ? "" : "명암은 남습니다. 기본 팔레트의 빨강부터 분홍까지는 색조만 바꾸고, 그 밖의 색은 진하기와 밝기까지 맞춥니다.";
+    showColor(valueOf(recipe, part.name, "color"), kept());
+  }
   const mine = kept().versions.filter(v => v.sha256 === now.sha256);
   $("no-versions").hidden = mine.length > 0;
   $("versions").replaceChildren(...mine.slice().reverse().map(v => {
@@ -314,22 +371,12 @@ function buttons() {
 
 function controls(part, recipe) {
   const keys = now.isSvg ? SVG_KEYS : Object.keys(LIMITS).filter(k => (part.free || ["light", "sat"].includes(k)) && (k !== "space" || part.pieces?.length > 1));
-  const color = valueOf(recipe, part.name, "color"), text = next => `적용했습니다. ${describe(next, [part]).join("") || `${part.label}: 원본 그대로`}`;
+  const text = next => `적용했습니다. ${describe(next, [part]).join("") || `${part.label}: 원본 그대로`}`;
   const set = (key, value) => change(last => apply(last, [{ part: part.name, key, to: value }]), text);
   const nudge = (key, by) => change(last => apply(last, [{ part: part.name, key, to: Math.min(LIMITS[key][1], Math.max(LIMITS[key][0], valueOf(last, part.name, key) + by)) }]), text);
-  const dots = Object.keys(PAINT).filter(n => part.free || n in COLORS).map(n => {
-    const dot = el("button", { type: "button", className: "dot" }, svg("svg", { viewBox: "0 0 30 30", "aria-hidden": "true" }, svg("circle", { cx: 15, cy: 15, r: 13, fill: PAINT[n] })));
-    dot.setAttribute("aria-label", COLOR_NAME[n]);
-    dot.setAttribute("aria-pressed", String(color === n));
-    dot.addEventListener("click", () => set("color", color === n ? null : n));
-    return dot;
-  });
-  const own = el("input", { type: "color", value: /^#/.test(color ?? "") ? color : PAINT[color] ?? "#c81e1e" });
-  own.setAttribute("aria-label", "색 직접 고르기");
-  own.addEventListener("change", () => set("color", own.value.toLowerCase()));
   const gone = now.areas[part.name] ? el("button", { type: "button" }, "이 영역 지우기") : null;
   gone?.addEventListener("click", () => dropArea(part.name));
-  return [el("div", { className: "colors" }, el("span", {}, part.free ? "색" : "색 (명암은 그대로)"), ...dots, own), ...keys.map(key => {
+  return [...keys.map(key => {
     const value = valueOf(recipe, part.name, key), [low, high] = LIMITS[key];
     const field = el("input", { type: "number", id: `set-${key}`, value, min: low, max: high, step: key === "thick" ? .5 : 1 }), less = el("button", { type: "button" }, "−"), more = el("button", { type: "button" }, "+");
     less.setAttribute("aria-label", `${WORDS[key]} 줄이기`);
@@ -340,7 +387,7 @@ function controls(part, recipe) {
     return el("div", { className: "row" }, el("label", { htmlFor: field.id }, `${WORDS[key]} (${UNIT[key]})`), less, field, more);
   }), ...(gone ? [gone] : [])];
 }
-function choose(name) { chosen = name; frame(); buttons(); }
+function choose(name) { endPreview(); chosen = name; show(made); buttons(); }
 
 // --- Changing ------------------------------------------------------------------------------------------------------------
 
@@ -351,7 +398,7 @@ function change(wish, text, revise = false) {
     const mine = turn, from = revise && at ? at - 1 : at; // a corrected sentence counts from before the one it corrects
     let next;
     try { next = clean(typeof wish === "function" ? wish(past[from]) : wish, now.design.parts); } catch (error) { say(`${error.message}.`, true); buttons(); return false; }
-    if (JSON.stringify(next) === JSON.stringify(made.recipe)) { say("바뀐 것이 없습니다. 이미 그 상태입니다."); buttons(); return false; }
+    if (JSON.stringify(next) === JSON.stringify(made.recipe)) { show(made); say("바뀐 것이 없습니다. 이미 그 상태입니다."); buttons(); return false; }
     say("적용하는 중입니다.");
     await new Promise(done => setTimeout(done, 30)); // lets the words appear before the work begins
     if (mine !== turn) return false;
@@ -359,14 +406,20 @@ function change(wish, text, revise = false) {
     past = [...past.slice(0, from + 1), next].slice(-MOST);
     last = null; // set again by a sentence
     at = past.length - 1;
-    if (await draw()) { say(typeof text === "function" ? text(next) : text); if ($("stage").dataset.view === "before") view("after"); return true; }
-    [past, at] = before; buttons();
+    if (await draw()) { remember(before[0][from], next); buttons(); say(typeof text === "function" ? text(next) : text); if ($("stage").dataset.view === "before") view("after"); return true; }
+    [past, at] = before; show(made); buttons();
     return false;
   });
   return busy;
 }
+/** The colours that were just given, newest first. */
+function remember(old, next) {
+  const fresh = Object.keys(next).filter(n => next[n].color && next[n].color !== old[n]?.color).map(n => next[n].color);
+  if (fresh.length) keep(all => { all.recent = [...new Set([...fresh, ...all.recent])].slice(0, RECENT); });
+}
 function step(by) {
   busy = busy.then(async () => {
+    endPreview();
     const to = Math.max(0, Math.min(past.length - 1, at + by)), count = Math.abs(to - at);
     if (!count) return say(by < 0 ? "되돌릴 것이 없습니다." : "다시 할 것이 없습니다.");
     at = to; last = null;
@@ -418,7 +471,7 @@ async function command(sentence, others = []) {
   const back = wish.changes.filter(c => c.restore).map(c => `${now.design.parts.find(p => p.name === c.part).label} ${WORDS[c.key] ?? "전체"}`);
   const text = next => [wish.revise ? "앞의 변경을 고쳤습니다." : "적용했습니다.", back.length ? `원래대로: ${back.join(", ")}.` : "", describe(next, now.design.parts.filter(p => names.has(p.name))).join(" / ") || (back.length ? "" : "지금은 원본 그대로입니다.")].filter(Boolean).join(" ");
   const done = await change(recipe => apply(recipe, wish.changes), text, wish.revise);
-  if (!done) { chosen = chosenBefore; frame(); buttons(); return answered(); }
+  if (!done) { chosen = chosenBefore; show(made); buttons(); return answered(); }
   last = { text: wish.text ?? sentence, changes: wish.changes, chosen: chosenBefore };
   const mine = [turn, at];
   return note(sentence, $("said").textContent, async () => {
