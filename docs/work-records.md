@@ -82,3 +82,5 @@ GPT의 보고를 그대로 믿지 않고 프로그램이 낮춘다. 올리는 �
 | 통화 기록(`call-batch/1`)에서 바꾸기 | `prototypes/work-records/from_calls.py` |
 
 고친 뒤 [workspace.md](workspace.md#구조)의 명령을 실행한다. 시험은 `tests/test_work_records.py`이다. 10년 치(3,650일, 7만 3천 항목)의 계산은 약 2초였다. 그보다 먼저 느려지면 지난 해의 기록을 다른 시트로 옮긴다.
+
+시험 시트: 지어낸 자료를 실제 Google 시트에 넣고 다시 읽어 모든 칸이 같음을 확인했다(2026-12-28, 본인만 접근). GPT가 쓴 것이나 Apps Script가 쓴 것은 아니다.
