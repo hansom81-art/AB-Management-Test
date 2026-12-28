@@ -12,6 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 KEY = "fake-secret-key"
 VIDEO = "https://www.youtube.com/watch?v=WP6g1zump_o"
+FIXED = "화면에 나온 점수는 몇 점인가요?"
 
 
 def load():
@@ -119,16 +120,16 @@ class GeminiRelay(unittest.TestCase):
     def test_answer_reports_a_refused_call_once(self):
         def quota(*_, **__):
             raise self.relay.gemini._fail("quota", f"HTTP 429 {KEY}", KEY)
-        code, calls, out = self.run_answer(self.relay.request("search", "q"), quota)
+        code, calls, out = self.run_answer(self.relay.request("video", FIXED, VIDEO), quota)
         self.assertEqual((code, calls), (1, 1))
         self.assertIn("HTTP 429", out)
 
     def test_answer_rejects_a_changed_request(self):
-        req = {**self.relay.request("search", "q"), "question": "바꾼 질문"}
+        req = {**self.relay.request("video", FIXED, VIDEO), "question": "바꾼 질문"}
         self.assertEqual(self.run_answer(req, None)[:2], (2, 0))
 
     def test_finished_request_is_not_sent_again(self):
-        req = self.relay.request("search", "q")
+        req = self.relay.request("video", FIXED, VIDEO)
         row = self.relay.line({"request": req, "state": "answered", "text": "답"}, KEY)
         run = {"id": 5, "display_title": f"gemini relay {req['id']}", "conclusion": "success",
                "status": "completed", "html_url": "u"}

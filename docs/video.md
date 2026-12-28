@@ -12,8 +12,8 @@
 |---|---|
 | 링크 받기, 중복 확인 | 사용 가능 |
 | 영상 파일 보기 | 화면과 자막만 가능. 파일은 외부로 보내지 않음. 자막 없는 음성은 알 수 없음 |
-| YouTube 영상 전체 보기 | **Gemini 연결이 필요함.** 클라우드 환경에서 YouTube는 차단되지만 Gemini 서버에는 접속된다. 쇼츠 1개 분석 성공(아래) |
-| 연결 전의 대안 | 웹 검색으로 일부만 확인. #85에서 5개 중 3개 확인 |
+| YouTube 링크로 영상 전체 보기 | **안 됨(#292).** 받은 링크와 질문은 무료 Gemini로 보내지 않는다. 내용까지 보려면 영상 파일이 필요하다 |
+| 링크만 있을 때 | 공개 영상이라고 적혀 있으면 웹 검색으로 일부만 확인(#85에서 5개 중 3개). 아니면 보류 |
 | 검증, 실행, 브리핑 | 기존 저장소 규칙을 사용 |
 
 ## Gemini 연결 (처음 한 번)
@@ -32,23 +32,21 @@
 | Prefix | 비움 |
 | Value | 만든 키 |
 
-연결하면 **공개 YouTube 주소와 질문이 Google로 전송된다.** 무료 등급에서는 입력과 결과가 제품 개선에 쓰이고 사람이 읽을 수 있다. 조건은 [video-archive.md](video-archive.md#확인한-조건)에 있다. 중단하려면 시크릿을 지운다.
+연결해도 **정해진 공개 시험 영상과 시험 질문만 Google로 전송된다.** `.claude/skills/watch/scripts/boundary.py`가 전송 직전에 막으며 동의로 풀리지 않는다(#292). 무료 등급에서는 입력과 결과가 제품 개선에 쓰이고 사람이 읽을 수 있다. 조건은 [video-archive.md](video-archive.md#확인한-조건)에 있다. 중단하려면 시크릿을 지운다.
 
 ## GitHub Actions에 등록한 키 확인 (#87)
 
 저장소 시크릿 `GEMINI_API_KEY`는 GitHub Actions에서만 쓰인다. **Claude 세션에는 전달되지 않으므로** 위의 Network secrets 연결을 대신하지 않는다. 세션에서 확인 명령이 `400`이고 내용이 `API_KEY_INVALID`이면 세션 쪽에 유효한 키가 연결되지 않은 것이다.
 
-`.github/workflows/gemini-check.yml`은 모델 목록, 토큰 계산, 짧은 텍스트 응답 1회를 호출한다. 사용자가 AI Studio에서 이 키의 프로젝트가 무료 등급이라고 확인했으므로(#89) `--free-tier-confirmed`를 붙였다. 이 프로젝트에 결제를 연결하면 과금될 수 있으니 **먼저 이 옵션을 지운다.** `gemini-3.5-flash-lite`가 정해진 문장에 맞게 답하는 것을 확인했다. 영상 분석은 `--skip-video`로 생략한다.
+`.github/workflows/gemini-check.yml`은 모델 목록, 토큰 계산, 짧은 텍스트 응답 1회를 호출한다. 사용자가 AI Studio에서 이 키의 프로젝트가 무료 등급이라고 확인했으므로(#89) `--free-tier-confirmed`를 붙였다. 이 프로젝트에 결제를 연결하면 과금될 수 있으니 **먼저 이 옵션을 지운다.** `gemini-3.5-flash-lite`가 정해진 문장에 맞게 답하는 것을 확인했다. 영상 분석은 `--skip-video`로 생략한다. PR에서는 Gemini를 호출하지 않으므로(#292) 키를 확인하려면 Actions에서 이 workflow를 직접 실행한다.
 
 ## 실제 분석 기록
 
-2026-12-25, #85의 49초 쇼츠를 이 스킬의 명령 그대로 분석했다. 세션에 키가 없어 GitHub Actions의 시크릿으로 [한 번 실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51792789416)했고, 쓰고 난 workflow는 지웠다.
+2026-12-25, #85의 49초 쇼츠를 당시 스킬의 명령으로 분석했다. 그 명령은 #292에서 없앴다. 세션에 키가 없어 GitHub Actions의 시크릿으로 [한 번 실행](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51792789416)했고, 쓰고 난 workflow는 지웠다.
 
 - `gemini-3.7-flash`는 두 번 모두 서버 과부하(503)로 실패했다. `gemini-3.5-flash-lite`가 바로 성공했다(5,026 토큰). 그래서 스킬에 모델 전환을 넣었다.
 - 소개한 항목 5개를 모두 찾았다. 웹 검색으로는 3개까지만 알 수 있었다.
-- 이 저장소의 Actions 기록은 공개된다. 계속 쓰는 방법으로는 위의 Network secrets를 쓴다.
-
-세션에 키가 없을 때 계속 쓰는 방법은 [Gemini 중계](gemini-relay.md)이다(#103).
+- 이 저장소의 Actions 기록은 공개된다. [Gemini 중계](gemini-relay.md)도 시험 자료만 보낸다.
 
 2026-12-27, 사용자가 Network secret을 등록한 뒤 새 세션에서 자리표시 키로 확인했다(#241). 모델 목록, 토큰 계산, 텍스트 응답, 공개 쇼츠 분석이 모두 HTTP 200이었다. 실제 키는 세션에 보이지 않는다. 다시 확인하는 명령:
 

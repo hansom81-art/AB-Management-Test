@@ -18,6 +18,7 @@ SCRIPT_DIR = Path(__file__).parent.resolve()
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from config import ConfigError, frame_cap, get_config, load_gemini_key, resolve_engine  # noqa: E402
+import boundary  # noqa: E402
 import gemini  # noqa: E402
 from download import download, fetch_captions, is_url, auth_args  # noqa: E402
 from frames import MAX_FPS, auto_fps, auto_fps_focus, extract_at_timestamps, extract_keyframes, extract_scene_or_uniform, format_time, get_metadata, merge_frames, parse_time, parse_timestamps, validate_controls  # noqa: E402
@@ -35,10 +36,13 @@ def run_gemini(args, config, key, start_sec, end_sec, auth) -> int:
     ignored = [flag for flag, name in LOCAL_ONLY_FLAGS if getattr(args, name) is not None]
     ignored += [flag for flag, on in (("--no-whisper", args.no_whisper), ("--no-dedup", args.no_dedup)) if on]
     clip = (start_sec, end_sec) if start_sec is not None or end_sec is not None else None
-    uploaded, warning, result, error, sent, work = None, None, None, None, "URL sent to Google", None
+    uploaded, warning, result, error, sent, work = None, None, None, None, "not sent to Google", None
     try:
+        boundary.video(args.source)  # Before anything is downloaded or uploaded (#292).
+        boundary.question((args.question or "").strip() or gemini.DEFAULT_QUESTION)
         if gemini.is_youtube(args.source):
             video = {"uri": args.source}
+            sent = "URL sent to Google"
         else:
             parent = Path(args.out_dir).expanduser().resolve() if args.out_dir else None
             if parent:

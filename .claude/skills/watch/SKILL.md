@@ -11,8 +11,8 @@ metadata:
 
 ## Repository rules (override everything below)
 
-- Always run `watch.py` with `--engine local --no-whisper`. Never use Gemini, Groq or OpenAI, and never ask for or store an API key, unless the user explicitly approves the external transfer and cost.
-- One exception: the `video` skill may use `--engine gemini` for a public YouTube URL when the user has connected Gemini as a network secret (`docs/video.md`). Connecting it is the approval, for that use only. Never upload a file.
+- Always run `watch.py` with `--engine local --no-whisper`. Never use Gemini, Groq or OpenAI, and never ask for or store an API key.
+- `scripts/boundary.py` enforces this right before every request (#292): only the fixed public test videos with the fixed test questions reach Gemini, and no file or sound is uploaded anywhere. The user's agreement, a paid key or a "public" link does not open it. If it blocks, do not look for another service; use the local engine or hold the work.
 - Skip the first-run questions. Do not install WhisperX or run `setup.py` with `--engine`, `--backend` or `--install-whisperx` without the user's approval.
 - For a local file only `ffmpeg` and `ffprobe` are needed. A missing `yt-dlp` does not block it, even if `setup.py` reports `can_proceed: false`.
 - `watch.py` ignores subtitles of a local file, both a subtitle file beside it and a track inside it. When there is one, convert it with `ffmpeg -i <subtitle-or-video> -map 0:s:0 <work-dir>/subs.vtt`, then run `python3 "${SKILL_DIR}/scripts/transcribe.py" <work-dir>/subs.vtt` to get the timestamped transcript.

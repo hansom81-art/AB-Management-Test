@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/watch/scripts"))
+import boundary  # noqa: E402
 import gemini  # noqa: E402
 
 REPO = "hansom81-art/AB-Management-Test"
@@ -57,6 +58,14 @@ def request(kind, question, url="", model=MODELS[0]):
     return {"id": f"GR-{digest[:12]}", **body}
 
 
+def allowed(req):
+    """Only fixed public test material may reach the public log or Google (#292)."""
+    try:
+        boundary.request(req)
+    except boundary.Blocked as err:
+        raise Refused(str(err)) from None
+
+
 def payload(req):
     text = req["question"]
     body = {"model": req["model"], "store": False}
@@ -67,11 +76,11 @@ def payload(req):
             how = {"type": "static", "start_offset": f"{int(clip[1])}s", "end_offset": f"{int(clip[2])}s"}
         elif req["kind"] == "sound":  # Without the frames, on-screen text cannot pass for speech.
             how = {"type": "static", "content_layers": ["audio"]}
-            text += "\n\nYou received only the sound, no picture. Never describe the screen; say it was not received."
+            text += boundary.SOUND_NOTE
         body["input"] = [{"type": "video", "uri": req["url"], "processing": how},
                          {"type": "text", "text": text + gemini.PROMPT_SUFFIX}]
     elif req["kind"] == "page":
-        body["input"] = [{"type": "text", "text": f"{text}\n\nRead this page and answer only from it: {req['url']}"}]
+        body["input"] = [{"type": "text", "text": text + boundary.PAGE_LEAD + req["url"]}]
         body["tools"] = [{"type": "url_context"}]
     else:
         body["input"] = [{"type": "text", "text": text}]
@@ -156,6 +165,7 @@ def find(req):
 
 
 def send(req, ref, wait=900, every=5):
+    allowed(req)
     run, reused = find(req), True
     if run is None:
         reused = False
@@ -242,6 +252,7 @@ def main(argv=None):
             req = request(env["KIND"], env["QUESTION"], env.get("URL", ""), env["MODEL"])
             if env["REQUEST_ID"] != req["id"]:
                 raise Refused("요청 번호가 내용과 맞지 않음")
+            allowed(req)  # Before the result line, which repeats the question.
             result = answer(req, key)
             print(line(result, key))
     except Refused as err:

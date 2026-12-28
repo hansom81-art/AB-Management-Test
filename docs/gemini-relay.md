@@ -2,14 +2,21 @@
 
 Claude 세션에는 Gemini 키가 없다. 키를 가진 GitHub Actions에 질문 하나를 보내고 답을 받아 온다(#103). 사용자의 키 연결이나 로그인이 필요 없다.
 
+**정해진 공개 시험 자료만 보낸다(#292).** 저장소가 공개 상태라 주소, 질문, 답을 Actions 기록에서 누구나 볼 수 있고, 무료 등급은 [약관](https://aistudio.google.com/docs/terms)에 따라 개인·민감·기밀 자료를 받지 않는다. 사용자의 영상, 질문, 소장 목록은 공개 주소라도 보내지 않는다. 동의나 옵션으로 여는 방법은 없다.
+
+| 보낼 수 있는 것 | 정해진 곳 |
+|---|---|
+| 공개 시험 영상 2개와 시험 질문 | `.claude/skills/watch/scripts/boundary.py`의 `VIDEOS`, `QUESTIONS` |
+| 공식 문서 5개를 원문 그대로 옮겨 적는 요청 | 같은 파일의 `PAGES`, `PAGE_QUESTION` |
+
+주소는 글자까지 같아야 한다. 짧은 주소, 덧붙은 값, 다른 곳으로 넘기는 주소는 거부한다. `search`는 모두 거부한다. 검사는 공개 기록을 만들기 전에 한 번, Google로 보내기 직전에 실제 전송 내용으로 한 번 더 한다. Google이 다른 주소로 넘겨도 따라가지 않는다. 목록을 늘리는 것은 새로운 외부 전송이므로 사용자 승인을 받는다.
+
 ```
-python3 scripts/gemini-check/relay.py send video --url "공개 YouTube 주소" --question "질문"
-python3 scripts/gemini-check/relay.py send sound --url "공개 YouTube 주소" --question "들리는 말을 시각과 함께 그대로 옮겨 적어라"
-python3 scripts/gemini-check/relay.py verify     --url "공개 YouTube 주소" --at 00:48 --text "확인할 문구"
-python3 scripts/gemini-check/relay.py send page  --url "https://공개 페이지" --question "질문"
+python3 scripts/gemini-check/relay.py send video --url "https://www.youtube.com/watch?v=WP6g1zump_o" --question "화면에 나온 점수는 몇 점인가요?"
+python3 scripts/gemini-check/relay.py verify --url "https://www.youtube.com/watch?v=WP6g1zump_o" --at 00:48 --text "확인할 문구"
 ```
 
-**주소, 질문, 답이 모두 공개된다.** 저장소가 공개 상태라 Actions 기록을 누구나 볼 수 있고, 무료 등급의 입력은 Google의 제품 개선에 쓰일 수 있다. 개인·병원 자료와 비공개 주소를 넣지 않는다.
+아래의 시험 기록은 이 제한이 생기기 전의 것도 있어 지금은 거부되는 질문이 섞여 있다.
 
 `main`의 `.github/workflows/gemini-check.yml`이 요청을 받는다(PR #105로 2026-12-25 반영, #137에서 실제 확인). 이 파일의 변경은 사용자의 승인이 필요하다.
 
@@ -58,9 +65,7 @@ python3 scripts/gemini-check/relay.py send page  --url "https://공개 페이지
 
 `video`로 묻지 않고 **`clip`과 `gemini-3.7-flash`를 쓴다.** `video`(agentic)는 자막부터 읽으므로 자동 자막의 오류를 그대로 번역한다. 10분이 넘으면 구간을 나눈다. 소리 받아쓰기(`sound`)로 원어를 한 번 더 대조한다.
 
-```
-python3 scripts/gemini-check/relay.py send "clip:0-19" --model gemini-3.7-flash --url "공개 YouTube 주소" --question "영상을 직접 보고 들어라. 제목이나 기억으로 채우지 마라. 1) 원어: 들리는 말을 원래 언어 그대로, 시각과 함께 2) 번역: 자연스러운 한국어 3) 화면: 글자와 장면 4) 핵심 요약 5) 맥락: 영상에 근거가 있는 해석만, 추측은 '추측' 표시 6) 불확실: 안 들린 말, 뜻이 여러 가지인 표현"
-```
+지금은 시험 영상에만 쓸 수 있다. 정해진 질문은 `prototypes/video-knowledge-archive/evidence.py`의 `SPEECH`이다.
 
 영어 공개 영상 `jNQXAC9IVRw`(19초)를 [Wikisource 대본](https://en.wikisource.org/wiki/Me_at_the_zoo)과 대조했다(#137, 2026-12-26). 대본은 Gemini가 [읽어 온 것](https://github.com/hansom81-art/AB-Management-Test/actions/runs/51874217480)이고 Claude의 환경에서는 원문이 열리지 않는다.
 
@@ -76,7 +81,7 @@ python3 scripts/gemini-check/relay.py send "clip:0-19" --model gemini-3.7-flash 
 
 ## GPT가 맡기는 방법
 
-새 연결을 만들지 않고 이슈로 주고받는다. GPT가 공개 주소와 알고 싶은 것을 평소 말로 적어 이슈를 등록하면, Claude가 위 명령을 실행해 답과 실행 링크를 댓글로 남기고 `ask.py`로 검수를 요청한다. GPT는 `답변: Q-번호`로 항목마다 일치, 불일치, 미확인을 적는다. #137에서 문서 1건으로 끝까지 확인했다. 개인 영상은 이 경로로 보내지 않고 [보관함](video-archive-app.md)에서 처리한다.
+영상이나 페이지 분석을 이 경로로 맡기지 않는다. 이슈와 Actions는 공개되므로 사용자의 링크와 질문을 적지 않는다. 공개 문서를 읽는 일은 Claude나 GPT가 원문을 직접 열어 하고, 개인 영상은 [보관함](video-archive-app.md)에 보관만 하거나 파일로 받아 이 환경에서 분석한다. #137의 문서 왕복 확인은 제한 전의 기록이다.
 
 ## 실제 시험 (2026-12-25)
 
@@ -114,7 +119,7 @@ python3 scripts/gemini-check/relay.py send "clip:0-19" --model gemini-3.7-flash 
 - [공식 문서](https://aistudio.google.com/docs/google-search): 하루 1,500회 한도를 **유료 등급**의 것으로만 적고, 월 5,000회를 넘으면 1,000회당 14달러이다. 결제를 연결하지 않은 프로젝트에 대한 설명은 없다.
 - [Google 개발자 포럼](https://discuss.ai.google.dev/t/429-resource-exhausted-on-google-search-grounding-new-project-new-api-key-0-balance/183298)의 답변: "Grounding with Google Search requires an active paid billing tier." 답변자의 소속은 확인하지 못했다.
 
-그래서 검색은 Claude나 GPT가 하고, 찾은 주소를 `page`로 보낸다. 결제 연결은 비용 승인이 필요하므로 하지 않는다. `search`는 다시 확인할 때만 쓴다.
+그래서 검색과 원문 확인은 Claude나 GPT가 한다. 결제 연결은 비용 승인이 필요하므로 하지 않는다. `search`는 코드가 거부한다(#292).
 
 ## 조사 경로 비교 (#76의 로그인 문제)
 
@@ -137,4 +142,4 @@ python3 scripts/gemini-check/relay.py send "clip:0-19" --model gemini-3.7-flash 
 
 ## 테스트
 
-`python3 -m unittest tests.test_gemini_relay`
+`python3 -m unittest tests.test_gemini_relay tests.test_send_boundary`
