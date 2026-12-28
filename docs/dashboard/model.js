@@ -97,7 +97,8 @@ function readReview(raw, body) {
 function reviewed(rec, reviews) {
   const last = reviews?.findLast(r => r.at >= rec?.created);
   if (!last || rec.state !== "blocked" || !rec.needs) return rec;
-  return last.user ? { ...rec, reason: last.why, action: last.action, purpose: last.purpose, place: last.place, guide: last.guide }
+  return last.user ? { ...rec, reason: last.why, action: last.action, purpose: last.purpose, place: last.place, guide: last.guide,
+    asked: last.action === rec.action ? null : last.action }
     : { ...rec, needs: null, action: null, reason: last.why, spared: true };
 }
 
@@ -368,8 +369,8 @@ function askOf(issue, status, rec, pull, next, asked, hidden, ended) {
       : hidden ? hiddenGuide(rec.guide.device, `${WEB}/issues/${issue.number}`) : rec.guide,
     link: merge ? `${WEB}/pull/${pull.number}` : rec?.url ?? `${WEB}/issues/${issue.number}`,
     waiting: ["open", "acked", "expired"].includes(asked?.state),
-    // A new attempt, step or PR state makes a new key, so an old "done" mark stops counting.
-    key: [issue.number, rec?.id, rec?.history.length, pull?.number].join(":"),
+    // A new attempt, step, PR state or a review that asks for something else (#316) makes a new key, so an old "done" mark stops counting.
+    key: [issue.number, rec?.id, rec?.history.length, pull?.number, ...(rec?.asked ? [rec.asked] : [])].join(":"),
     same: merge ? `pr:${pull.number}` : decide && !hidden ? `${rec.needs}:${rec.action}` : null,
     also: [],
   };
