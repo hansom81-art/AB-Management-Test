@@ -1,9 +1,9 @@
 // Opens the installed app without a connection. VERSION is written by scripts/dashboard_version.py.
 // NEXUS and other apps share this origin, so only this app's folder and cache names are touched.
-const VERSION = "20261228-07de58b5";
+const VERSION = "20261228-b95602d6";
 const PREFIX = "ab-workspace-";
 const CACHE = PREFIX + VERSION;
-const SHELL = ["./", "base.css", "style.css", "app.js", "model.js", "demo.js", "journal.js", "systems.js", "ui.js", "work.js",
+const SHELL = ["./", "base.css", "style.css", "app.js", "model.js", "demo.js", "journal.js", "systems.js", "ui.js", "work.js", "alert/door.js",
   "manifest.webmanifest", "icons/ab-3-48.png", "icons/ab-3-192.png"].map(p => new URL(p, self.location).href);
 
 // No skipWaiting: a new version starts after the app is closed, so one screen never mixes versions.

@@ -66,13 +66,14 @@ console.log(JSON.stringify({ slow, journal, both, realJournal, joined: joined.re
 
 LINKS = """
 import { SYSTEMS, check, find } from "./docs/workspace/systems.js";
-const [system] = SYSTEMS, [board, sheet] = system.links, id = "SYNTHETIC".repeat(4);
+const [system] = SYSTEMS, [ledger, board, sheet] = system.links, id = "SYNTHETIC".repeat(4);
 const B = "https://claude.ai/artifact/SYNTHETIC123", S = `https://docs.google.com/spreadsheets/d/${id}/edit?usp=sharing#gid=0`;
-const D = "https://docs.google.com";
+const D = "https://docs.google.com", A = "https://script.google.com/macros/s/SYNTHETIC/exec";
 console.log(JSON.stringify({
+  page: [A, `${A}?v=ledger`, `${A}?r=1#x`, A.replace("/macros", "/a/macros/example.com")].map(u => check(ledger, u)),
   good: [[board, B], [board, ` ${B} `], [board, "https://claude.ai/public/artifacts/SYNTHETIC123"], [board, "https://claude.ai/code/artifact/SYNTHETIC123"],
     [sheet, S], [sheet, `${D}/spreadsheets/d/${id}`], [sheet, `${D}/spreadsheets/u/1/d/${id}/edit`], [sheet, `${D}/a/example.com/spreadsheets/d/${id}/edit`]].map(([l, u]) => Boolean(check(l, u))),
-  bad: [[board, S], [sheet, B], [board, "http://claude.ai/artifact/SYNTHETIC123"], [board, "https://claude.ai.example.com/artifact/SYNTHETIC123"],
+  bad: [[board, S], [sheet, B], [ledger, B], [ledger, A.replace("exec", "dev")], [ledger, A.replace("script.", "script.google.com.")], [board, "http://claude.ai/artifact/SYNTHETIC123"], [board, "https://claude.ai.example.com/artifact/SYNTHETIC123"],
     [board, "https://claude.ai@example.com/artifact/SYNTHETIC123"], [board, "https://user:x@claude.ai/artifact/SYNTHETIC123"], [board, "https://claude.ai:8443/artifact/SYNTHETIC123"],
     [board, "https://claude.ai/logout"], [board, "javascript:alert(1)//claude.ai/artifact/SYNTHETIC123"], [board, ""], [board, null], [board, {}],
     [sheet, `${D}/document/d/${id}/edit`], [sheet, `${D}/spreadsheets/d/${id}/export`], [sheet, `${D}/spreadsheets/d/${id}/copy`], [sheet, `${D}/spreadsheets/d/${id}/../../../forms`]].map(([l, u]) => check(l, u)),
@@ -219,6 +220,8 @@ class Workspace(unittest.TestCase):
         done = subprocess.run(["node", "--input-type=module", "-e", LINKS], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         got = json.loads(done.stdout)
+        ledger = "https://script.google.com/macros/s/SYNTHETIC/exec?v=ledger"  # always the ledger, never one request (#271)
+        self.assertEqual(got["page"], [ledger] * 3 + [ledger.replace("/macros", "/a/macros/example.com")])
         self.assertEqual(got["good"], [True] * len(got["good"]))
         self.assertEqual(got["bad"], [None] * len(got["bad"]))
         self.assertEqual(got["both"], ["dashboard", "sheet"])
