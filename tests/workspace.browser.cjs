@@ -135,6 +135,102 @@ async function works(browser, url) {
   await page.context().close();
 }
 
+/** The work systems (#264), with made-up addresses only. */
+async function opens(browser, url) {
+  const SHEET = `https://docs.google.com/spreadsheets/d/${"SYNTHETIC".repeat(4)}/edit?gid=7#gid=7`, BOARD = "https://claude.ai/artifact/SYNTHETICsynthetic1234";
+  for (const [name, width, extra] of [["344", 344], ["690", 690], ["1280", 1280], ["dark", 344, { colorScheme: "dark" }], ["large", 344]]) {
+    const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, ...extra });
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    const kept = () => page.evaluate(() => localStorage.getItem("ab-workspace.links"));
+    const shot = async state => { await fits(page, `${name} systems ${state}`); if (shots) await page.screenshot({ path: `${shots}/${name}-systems-${state}.png`, fullPage: true }); };
+    const ready = page.locator(".launch a");
+    await page.click('.cards a[href="#systems"]');
+    await page.waitForSelector(".system");
+    assert.equal(await page.textContent(".tabs [aria-current]"), "업무 시스템");
+    assert.equal(await page.locator("#sample").isHidden(), true);
+    assert.equal(await page.locator(".launch button:disabled").count(), 2);
+    assert.match(await page.textContent(".notice"), /등록하지 않은 링크: 관리 대시보드 \(Claude\), 원본 업무 시트/);
+    await shot("unset");
+    if (width < 900) { // the tabs never cover the end of the page
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      const [last, tabs] = [await page.locator("footer").boundingBox(), await page.locator(".tabs").boundingBox()];
+      assert.ok(last.y + last.height <= tabs.y + 1, `${name}: covered`);
+    }
+
+    // Wrong addresses are refused and nothing is kept.
+    await page.click("text=링크 등록");
+    for (const wrong of ["http://claude.ai/artifact/SYNTHETIC123", "https://claude.ai.example.com/artifact/SYNTHETIC123", "javascript:alert(1)", SHEET, "글"]) {
+      await page.fill("[data-link=dashboard]", wrong);
+      await page.click("button[type=submit]");
+      assert.match(await page.textContent("#wrong-dashboard"), /Claude 아티팩트 주소가 아닙니다/, wrong);
+    }
+    assert.equal(await kept(), null);
+    await shot("wrong");
+
+    // One paste fills both, whatever is around them.
+    await page.fill("[data-link=dashboard]", "");
+    await page.fill("textarea", `원본: ${SHEET}\n대시보드(${BOARD}).`);
+    assert.match(await page.textContent(".system [role=status]"), /찾은 주소: 관리 대시보드 \(Claude\), 원본 업무 시트/);
+    await page.click("button[type=submit]");
+    assert.equal(await ready.count(), 2);
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "링크 수정·삭제");
+    await page.reload();
+    await page.waitForSelector(".launch a");
+    assert.deepEqual(await ready.evaluateAll(all => all.map(a => [a.textContent, a.href, a.target, a.rel])),
+      [["관리 대시보드 (Claude)", BOARD, "_blank", "noopener noreferrer"], ["원본 업무 시트 (Google Sheets)", SHEET, "_blank", "noopener noreferrer"]]);
+    await shot("set");
+
+    // Each opens its own new tab, without telling where it came from. The services are played here.
+    const asked = [];
+    await page.context().route(/^https:\/\/(docs\.google\.com|claude\.ai)\//, route => { asked.push(route.request()); return route.fulfill({ contentType: "text/html", body: "<title>played</title>" }); });
+    for (const [i, address] of [BOARD, SHEET].entries()) {
+      const [tab] = await Promise.all([page.context().waitForEvent("page"), ready.nth(i).click()]);
+      await tab.waitForLoadState();
+      assert.equal(tab.url(), address);
+      assert.equal(await tab.evaluate(() => window.opener), null);
+      await tab.close();
+    }
+    assert.deepEqual(asked.filter(r => r.isNavigationRequest()).map(r => r.headers().referer), [undefined, undefined]);
+    assert.match(page.url(), /#systems$/);
+
+    // Change one, cancel, delete one, delete both.
+    await page.click("text=링크 수정·삭제");
+    await page.fill("[data-link=dashboard]", `${BOARD}9`);
+    await page.click("text=취소");
+    assert.equal(await ready.nth(0).getAttribute("href"), BOARD);
+    await page.click("text=링크 수정·삭제");
+    await page.fill("[data-link=dashboard]", `${BOARD}9`);
+    await page.click("button[type=submit]");
+    assert.equal(await ready.nth(0).getAttribute("href"), `${BOARD}9`);
+    await page.click("text=링크 수정·삭제");
+    await page.click('[aria-label="관리 대시보드 (Claude) 주소 지우기"]');
+    await page.click("button[type=submit]");
+    assert.deepEqual(await ready.allTextContents(), ["원본 업무 시트 (Google Sheets)"]);
+    await page.click("text=링크 수정·삭제");
+    await page.fill("[data-link=sheet]", "");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator(".launch button:disabled").count(), 2);
+    assert.equal(await kept(), null);
+
+    // What another app on this address wrote there is not trusted.
+    for (const bad of ['{"requests":{"dashboard":"javascript:alert(1)","sheet":"https://example.com/"}}', "{", "null", "[]", '{"requests":null}']) {
+      await page.evaluate(text => localStorage.setItem("ab-workspace.links", text), bad);
+      await page.reload();
+      await page.waitForSelector(".system");
+      assert.equal(await ready.count(), 0, bad);
+    }
+    // A browser that refuses to keep anything says so.
+    await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("full"); }; });
+    await page.click("text=링크 등록");
+    await page.fill("textarea", BOARD);
+    await page.click("button[type=submit]");
+    assert.match(await page.textContent(".system [role=status]"), /저장을 막아 등록하지 못했습니다/);
+    assert.deepEqual(page.asked.filter(r => !r.startsWith(`GET ${url}`) && !/^GET https:\/\/(docs\.google\.com|claude\.ai)\//.test(r)), []);
+    assert.deepEqual(page.problems, [], name);
+    await page.context().close();
+  }
+}
+
 async function main() {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const root = site ? new URL("../", site).href : `http://localhost:${server.address().port}${BASE}`;
@@ -151,8 +247,9 @@ async function main() {
     assert.equal(await page.textContent("h2.title"), "함께 만드는 더 나은 업무.");
     assert.equal(await page.textContent(".eyebrow"), SUBTITLE);
     const boxes = await page.$$eval(".cards .item", all => all.map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
-    assert.equal(new Set(boxes.map(b => b[0])).size, 2, `${name}: two columns`);
-    assert.equal(new Set(boxes.map(b => b[1])).size, 2, `${name}: two rows`);
+    assert.equal(new Set(boxes.slice(0, 4).map(b => b[0])).size, 2, `${name}: two columns`);
+    assert.equal(new Set(boxes.slice(0, 4).map(b => b[1])).size, 2, `${name}: two rows`);
+    assert.ok(boxes.length === 5 && boxes[4][0] === boxes[0][0] && boxes[4][1] > boxes[3][1], `${name}: the systems are under them`);
     const logo = await page.$eval(".brand img", i => [i.naturalWidth, i.naturalHeight, i.width, i.height]);
     assert.deepEqual(logo, [192, 192, 44, 44]);
     if (shots) await page.screenshot({ path: `${shots}/${name}-home.png` });
@@ -177,6 +274,7 @@ async function main() {
   }
 
   await works(browser, url);
+  await opens(browser, url);
 
   // Tabs, the back button, the keyboard and the empty state.
   const page = await open(browser, url);

@@ -64,6 +64,24 @@ console.log(JSON.stringify({ slow, journal, both, realJournal, joined: joined.re
 """
 
 
+LINKS = """
+import { SYSTEMS, check, find } from "./docs/workspace/systems.js";
+const [system] = SYSTEMS, [board, sheet] = system.links, id = "SYNTHETIC".repeat(4);
+const B = "https://claude.ai/artifact/SYNTHETIC123", S = `https://docs.google.com/spreadsheets/d/${id}/edit?usp=sharing#gid=0`;
+const D = "https://docs.google.com";
+console.log(JSON.stringify({
+  good: [[board, B], [board, ` ${B} `], [board, "https://claude.ai/public/artifacts/SYNTHETIC123"], [board, "https://claude.ai/code/artifact/SYNTHETIC123"],
+    [sheet, S], [sheet, `${D}/spreadsheets/d/${id}`], [sheet, `${D}/spreadsheets/u/1/d/${id}/edit`], [sheet, `${D}/a/example.com/spreadsheets/d/${id}/edit`]].map(([l, u]) => Boolean(check(l, u))),
+  bad: [[board, S], [sheet, B], [board, "http://claude.ai/artifact/SYNTHETIC123"], [board, "https://claude.ai.example.com/artifact/SYNTHETIC123"],
+    [board, "https://claude.ai@example.com/artifact/SYNTHETIC123"], [board, "https://user:x@claude.ai/artifact/SYNTHETIC123"], [board, "https://claude.ai:8443/artifact/SYNTHETIC123"],
+    [board, "https://claude.ai/logout"], [board, "javascript:alert(1)//claude.ai/artifact/SYNTHETIC123"], [board, ""], [board, null], [board, {}],
+    [sheet, `${D}/document/d/${id}/edit`], [sheet, `${D}/spreadsheets/d/${id}/export`], [sheet, `${D}/spreadsheets/d/${id}/copy`], [sheet, `${D}/spreadsheets/d/${id}/../../../forms`]].map(([l, u]) => check(l, u)),
+  both: Object.keys(find(system, `시트: ${S}\\n대시보드(${B}).`)), joined: Object.keys(find(system, S + B)),
+  unsure: Object.keys(find(system, `${B} ${B}4 ${S}`)),
+}));
+"""
+
+
 class Workspace(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -189,10 +207,28 @@ class Workspace(unittest.TestCase):
         self.assertFalse(re.findall(r'(?:src|href)="(?:/|http|\.\.)', page))
         for path in APP.glob("*.js"):
             code = path.read_text()
+            if path.name == "systems.js":  # keeps the two addresses in this browser (#264)
+                code = code.replace("localStorage", "")
             self.assertNotRegex(code, r"tel:|localStorage|sessionStorage|indexedDB|document\.cookie|sendBeacon|WebSocket|innerHTML", path)
             self.assertNotRegex(code.replace("http://www.w3.org/2000/svg", ""), r"https?://|\.\./", path)
             if path.name != "sw.js":
                 self.assertNotRegex(code, r"fetch\(|XMLHttpRequest", path)
+
+    def test_links_lead_only_to_their_own_service(self):
+        """#264, with made-up addresses."""
+        done = subprocess.run(["node", "--input-type=module", "-e", LINKS], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        got = json.loads(done.stdout)
+        self.assertEqual(got["good"], [True] * len(got["good"]))
+        self.assertEqual(got["bad"], [None] * len(got["bad"]))
+        self.assertEqual(got["both"], ["dashboard", "sheet"])
+        self.assertEqual(got["joined"], ["dashboard", "sheet"])
+        self.assertEqual(got["unsure"], ["sheet"])
+
+    def test_no_real_address_is_published(self):
+        for path in APP.rglob("*"):
+            if path.is_file():
+                self.assertNotRegex(path.read_bytes().decode("utf-8", "ignore"), r"spreadsheets/d/[\w-]{20,}|claude\.ai/[\w/-]*artifacts?/[\w-]{8,}", path)
 
     def test_an_app_of_its_own(self):
         manifest = json.loads((APP / "manifest.webmanifest").read_text())

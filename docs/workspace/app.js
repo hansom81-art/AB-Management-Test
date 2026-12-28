@@ -2,6 +2,7 @@ import example, { incoming } from "./demo.js";
 import journal from "./journal.js";
 import { AREAS, add, empty, open, place, take, when } from "./model.js";
 import { badge, el, soft } from "./ui.js";
+import { systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -12,6 +13,7 @@ const ICONS = {
   projects: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
   lab: "M9.5 3h5M10.5 3v6.5L5 18.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9.5V3M7.8 15h8.4",
   library: "M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20",
+  systems: "M4 4.5h16v11H4zM9 20h6M12 15.5V20M4 8.5h16M9.5 8.5v7",
 };
 let data = take(example, journal).data, sample = true, offer = null;
 const chosen = { who: "", origin: "" };
@@ -45,6 +47,7 @@ function area(where) {
     return work.detail(shown, where.id, id === "projects" ? { href: "#projects", name: AREAS.projects.name } : { href: "#work/cases", name: "안건" });
   }
   const head = el("div", { class: "head" }, el("h2", { class: "title" }, AREAS[id].name), el("p", { class: "soft" }, AREAS[id].text));
+  if (id === "systems") return [head, ...systems()];
   if (id === "work" && view === "requests") return [head, ...work.requests(shown)];
   if (id === "work") {
     const change = (key, value) => { chosen[key] = value; draw(); $("view").querySelector(`[data-key="${key}"]`).focus(); };
@@ -60,7 +63,7 @@ function draw() {
   $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(AREAS).map(([id, a]) => [id, a.name])]
     .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : {}) }, name)));
   $("view").replaceChildren(...(now === "home" ? home() : area(where)));
-  $("sample").hidden = now === "home";
+  $("sample").hidden = now === "home" || now === "systems";
   $("sample").textContent = sample ? "예시 숨기기" : "예시 보기";
   $("receive").hidden = now !== "work" || !sample;
   document.title = now === "home" ? "AB WORKSPACE" : `${AREAS[now].name} · AB WORKSPACE`;
