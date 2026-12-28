@@ -58,6 +58,14 @@ class Registered(unittest.TestCase):
                 self.assertNotIn("path", answer)
         self.assertEqual(self.open("로고")[1]["decision"], "ambiguous")
 
+    def test_a_missing_set_names_the_logos_approved_one_by_one(self):  # 191
+        _, answer = self.open("3종", "로고")
+        self.assertEqual({i.split("@")[0] for i in answer["approved_separately"]}, {"nexus/logo", "ab-workspace/logo", "bch/logo"})
+        for name in answer["approved_separately"]:
+            item = next(i for i in self.items if i["id"] == name)
+            self.assertEqual((item["state"], self.open(item["project"], "로고")[0]), ("approved", 0))
+        self.assertNotIn("approved_separately", self.open("BCH", "UI")[1])
+
     def test_what_is_missing_is_listed_once(self):
         wanted = approved.load(approved.WANTED)
         self.assertEqual(len({(w["project"], w["asset"]) for w in wanted}), len(wanted))
