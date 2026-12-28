@@ -27,6 +27,7 @@ const WHY = {
 const asked = { q: "", category: "", tag: "", state: "" };
 const INTEREST = ["정하지 않음", "조금", "보통", "높음"];
 const LAST = ["기타", "미분류"];
+const REFUSED = ["free_tier", "not_public_test"]; // Another try changes nothing for these.
 let timer = null, turn = 0, search = 0, shared = "", installer = null, provider = "";
 // This stage of the app keeps and plays videos. Analysing and reviewing stay in the program for the modes that use them (#148).
 const analysing = () => !["keep", "demo"].includes(provider);
@@ -103,18 +104,21 @@ function labels(v) {
   return el("div", { className: "row" },
     v.job === "running" ? badge("분석 중", "pending") : null, v.analysis || analysing() ? badge(v.state === "approved" ? approval(v.analysis) : STATE[v.state], v.state) : null,
     v.newer ? badge(`새 분석: ${STATE[v.newer]}`, v.newer) : null, v.job === "failed" && analysing() ? badge("분석 오류", "bad") : null,
-    v.analysis?.synthetic || v.id.startsWith("yt-SYNTH-") ? badge("합성 예시") : null, badge(v.category),
+    v.analysis?.synthetic || v.id.startsWith("yt-SYNTH-") ? badge("합성 예시") : null, v.analysis?.provider === "local" ? badge("직접 넣은 로컬 분석") : null, badge(v.category),
     v.interest ? badge(`관심 ${INTEREST[v.interest]}`) : null);
 }
 
 // Made-up videos have no original anywhere, so nothing is asked of YouTube for them.
 const watchable = v => /^yt-(?!SYNTH-)/.test(v.id);
 
-/** YouTube's own thumbnail, or the section's name when there is none. Never a made-up picture. */
+// The one public video of the public demo. Asking YouTube for any other picture would tell it what someone keeps (#310).
+const SHOWN = "yt-WP6g1zump_o";
+
+/** The section's name. Only the demo's own video gets YouTube's thumbnail. Never a made-up picture. */
 function picture(v) {
   const cover = el("span", { className: "cover", ariaHidden: "true" }, v.category);
   const box = el("div", { className: "picture" }, cover);
-  if (!watchable(v) || provider === "mock") return box;
+  if (provider !== "demo" || v.id !== SHOWN) return box;
   const image = el("img", { alt: "", loading: "lazy", decoding: "async" });
   // For a video that is gone, YouTube sends a small grey picture instead of an error.
   image.onload = () => image.naturalWidth > 120 ? cover.remove() : image.remove();
@@ -139,10 +143,10 @@ function pick(name, key, options) {
 }
 
 const MODE = {
-  gemini: "Gemini 연결: 영상 주소가 Google로 전송됩니다.",
-  "gemini-relay": "공개 시험: 정해진 시험 영상만 분석하며 주소와 결과가 공개 기록에 남습니다.",
-  demo: "바꾼 내용은 저장되지 않고 새로 고치면 사라집니다. 대표 이미지와 재생은 YouTube에서 불러옵니다.",
-  keep: "제목, 대표 이미지, 재생은 YouTube에서 불러옵니다. 내용은 분석하지 않습니다.",
+  gemini: "Gemini 연결: 정해진 공개 시험 영상만 Google로 보내 분석합니다. 다른 주소는 보내지 않고 보관만 합니다.",
+  "gemini-relay": "공개 시험: 정해진 시험 영상만 분석하며 주소와 결과가 공개 기록에 남습니다. 다른 주소는 보내지 않고 보관만 합니다.",
+  demo: "바꾼 내용은 저장되지 않고 새로 고치면 사라집니다. 시연 영상 1개의 대표 이미지와, 재생을 누른 영상만 YouTube에서 불러옵니다.",
+  keep: "보관만 하고 분석하지 않습니다. 재생, YouTube에서 열기, 제목 가져오기를 누를 때만 그 영상의 번호가 YouTube로 갑니다.",
   mock: "시험판: 합성 예시만 분석하며 외부로 보내지 않습니다.",
 };
 const showMode = name => { provider = name; $("mode").textContent = MODE[name] || ""; };
@@ -200,20 +204,20 @@ async function addPage() {
   const url = el("input", { type: "url", required: true, placeholder: "https://www.youtube.com/watch?v=...", autocomplete: "off", value: shared });
   shared = "";
   const length = el("input", { placeholder: "선택. 예: 3:25", pattern: "\\s*([0-9]{1,2}:)?[0-9]{1,4}(:[0-5][0-9])?\\s*", title: "분:초 또는 시:분:초" });
-  const name = el("input", { maxLength: 200, placeholder: trial ? "선택. 시연판은 제목을 가져오지 못합니다" : "선택. 비우면 YouTube의 제목" });
+  const name = el("input", { maxLength: 200, placeholder: trial ? "선택. 시연판은 제목을 가져오지 못합니다" : "선택. 나중에 적어도 됩니다" });
   const add = async (address, time = "") => {
     const got = await api("videos", "POST", { url: address, title: name.value, duration: lasting(time) });
-    notice(!got.created ? "이미 있는 영상입니다. 기존 기록을 엽니다." : analysing() ? "영상을 등록하고 분석을 시작했습니다." : "영상을 보관했습니다.");
+    notice(!got.created ? "이미 있는 영상입니다. 기존 기록을 엽니다." : analysing() ? "영상을 등록했습니다." : "영상을 보관했습니다.");
     location.hash = got.id;
   };
   showMode(first.provider);
   return [
     el("h2", { className: "title" }, "영상 등록"),
     el("form", { className: "panel", onsubmit: act(() => add(url.value, length.value)) },
-      el("div", { className: "add" }, field("영상 주소", url), analysing() ? field("길이(분:초)", length) : field("제목", name), el("button", { className: "main" }, analysing() ? "분석하기" : "보관하기")),
+      el("div", { className: "add" }, field("영상 주소", url), analysing() ? field("길이(분:초)", length) : field("제목", name), el("button", { className: "main" }, analysing() ? "등록하기" : "보관하기")),
       first.examples.length ? el("div", { className: "row" }, el("span", { className: "soft" }, "예시로 해 보기:"),
         first.examples.map((x, i) => button(`예시 ${i + 1}`, act(() => add(x))))) : null),
-    trial ? null : importer("분석 결과·검수 결과·백업 파일 넣기", "Gemini 분석 결과, GPT 검수 결과, 이 프로그램에서 내보낸 파일을 구분해서 넣습니다."),
+    trial ? null : importer("분석 결과·검수 결과·백업 파일 넣기", "Gemini 분석 결과, 로컬에서 정리한 분석, GPT 검수 결과, 이 프로그램에서 내보낸 파일을 구분해서 넣습니다. 넣은 분석은 검수 전까지 원본과 대조되지 않은 상태입니다."),
     trial ? null : el("div", { className: "row" }, button("전체 내보내기 (JSON)", act(async () =>
       save(`video-archive-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await api("export"), null, 1))))),
   ];
@@ -303,7 +307,7 @@ function facts(v, a) {
     part("출처", el("ul", { className: "soft" }, v.channel ? el("li", {}, `채널: ${v.channel}`) : null, v.language ? el("li", {}, `언어: ${v.language}`) : null,
       el("li", {}, `등록: ${when(v.added)}`), el("li", {}, `분석: ${a.provider} · ${a.model}`), el("li", {}, `분석 시각: ${when(a.analyzed_at)}`),
       el("li", {}, `지시문 버전: ${a.prompt}`), el("li", {}, `저장된 분석: ${v.versions}개`),
-      el("li", {}, a.review ? `검수: ${a.review.reviewer} · ${when(a.review.reviewed_at)} · ${a.review.decision === "approved" ? approval(a) : STATE.rejected}` : "검수: 아직 없음")),
+      el("li", {}, a.review ? `검수: ${a.review.reviewer} · ${when(a.review.reviewed_at)} · ${a.review.decision === "approved" ? approval(a) : STATE.rejected}` : "검수: 아직 없음 (원본과 대조하지 않음)")),
       a.review?.notes ? el("p", {}, a.review.notes) : null),
   ];
 }
@@ -385,7 +389,12 @@ async function videoPage(id) {
   return [
     el("a", { href: "#library", className: "jump" }, "← 목록"),
     el("div", { className: "pane" }, player(v), labels(v), el("h2", {}, v.title),
-      v.named ? null : el("p", { className: "notice" }, "제목을 가져오지 못했습니다. 아래의 '고치기'에서 적어 주세요."),
+      v.named ? null : el("p", { className: "notice" }, "아직 제목이 없습니다. 아래의 '고치기'에서 적어 주세요."),
+      !v.named && provider === "keep" && watchable(v) ? el("div", { className: "row" }, button("YouTube에서 제목 가져오기", act(async () => {
+        const got = await api(`videos/${v.id}/about`, "POST", {});
+        await draw();
+        notice(got.named ? "제목을 가져왔습니다." : "YouTube에서 제목을 가져오지 못했습니다.");
+      })), el("span", { className: "soft" }, "누르면 영상 번호가 YouTube로 갑니다.")) : null,
       v.channel ? el("p", { className: "soft" }, v.channel) : null,
       v.tags.length ? el("p", { className: "soft" }, v.tags.map(t => `#${t}`).join(" ")) : null,
       v.url ? null : el("form", { className: "panel", onsubmit: act(async () => {
@@ -399,7 +408,7 @@ async function videoPage(id) {
     a ? el("div", { className: "split" }, el("div", { className: "pane" }, findings(v, a)), el("div", { className: "pane" }, review(v), facts(v, a))) : null,
     editor(v),
     el("div", { className: "row" },
-      v.url && !busy && analysing() ? [a?.missing?.length ? start("빠진 구간만 분석", true, "main") : null, start(a ? "다시 분석" : "분석하기", false)] : null,
+      v.url && !busy && analysing() && !REFUSED.includes(v.error) ? [a?.missing?.length ? start("빠진 구간만 분석", true, "main") : null, start(a ? "다시 분석" : "분석하기", false)] : null,
       button("삭제", act(async () => {
         if (!confirm("이 영상의 기록을 모두 지울까요? 되돌릴 수 없습니다.")) return;
         await api(`videos/${v.id}`, "DELETE");

@@ -74,6 +74,7 @@ async function main() {
   page.setDefaultTimeout(8000);
   const problems = [];
   page.on("pageerror", e => problems.push(e.message));
+  page.on("console", m => { if (/^[^']*'https:[^']*(ytimg|youtube)/.test(m.text())) problems.push(m.text()); }); // An attempt that only the browser's policy stopped.
 
   // The file goes in, is found by its own words, and cannot be approved without an original address.
   await page.goto(`${url}#add`);
@@ -84,6 +85,9 @@ async function main() {
   assert.match(own, /^held-/);
   assert.match(await page.textContent("#view"), /음성을 분석하지 않은 결과.*원본 영상 주소가 없어|원본 영상 주소가 없어.*음성을 분석하지 않은 결과/s);
   assert.equal(await page.locator("text=내가 확인하고 등록").count(), 0);
+  assert.match(await page.textContent("#view"), /검수 대기|원본 링크 없음/);
+  assert.ok(await page.isVisible(".badge:has-text('직접 넣은 로컬 분석')"));
+  assert.match(await page.textContent("#view"), /검수: 아직 없음 \(원본과 대조하지 않음\)/);
   await page.click("text=제목·분류·태그·채널·메모 고치기");
   await page.fill("details textarea >> nth=-1", MEMO);
   await page.click("text=저장 >> nth=-1");
@@ -123,30 +127,56 @@ async function main() {
     assert.equal((await page.request.get(`${url}api/${api}`)).headers()["cache-control"], "no-store", api);
   assert.deepEqual(hosts(), [], "mock mode asks nothing outside");
 
-  // With a key set, a link that is not one of the public tests still does not reach Google's API. YouTube is asked for the picture.
-  const link = "https://www.youtube.com/watch?v=SYNTHpriv01";
+  // Registering, listing, opening, finding and restarting ask nothing outside in any mode, and the notice says so (#310).
+  const link = "https://www.youtube.com/watch?v=SYNTHpriv01", own2 = "yt-SYNTHpriv01";
+  const quiet = async name => {
+    for (const [hash, wait] of [["", ".shelf .item"], ["library", "#items .item"], [own2, "h2"]]) {
+      await page.goto(`${url}#${hash}`);
+      await page.reload();
+      await page.waitForSelector(wait);
+      await page.waitForLoadState("networkidle");
+      assert.equal(await page.locator("#view img, #view iframe").count(), 0, `${name} ${hash}`);
+    }
+    assert.deepEqual(problems, [], `${name} does not even try`);
+    assert.deepEqual(hosts(), [], `${name} asks nothing outside before the owner opens the original`);
+  };
   url = await serve("gemini");
   await page.goto(`${url}#add`);
+  await page.waitForSelector("#mode:has-text('정해진 공개 시험 영상만')");
+  assert.match(await page.textContent("#mode"), /다른 주소는 보내지 않고 보관만/);
   await page.fill("input[type=url]", link);
-  await page.click("text=분석하기");
+  await page.click("button:text-is('등록하기')");
   await page.waitForSelector("text=이 영상의 주소는 보내지 않고 보관만 했습니다");
-  await page.waitForFunction(() => !document.querySelector(".picture img"));
-  assert.deepEqual(hosts(), ["i.ytimg.com"]);
-  // As the program starts by itself, YouTube is also asked for the title. The refusals above prove that the gate sees it.
+  assert.equal(await page.locator("button", { hasText: "분석하기" }).count(), 0, "no button for what is always refused");
+  await quiet("gemini");
+  // The screen may not load YouTube's pictures even if its code asked for one.
+  assert.doesNotMatch((await page.request.get(url)).headers()["content-security-policy"], /ytimg/);
+
+  // As the program starts by itself: the same, also after a restart.
   url = await serve("keep", "keep.db");
   await page.goto(`${url}#add`);
+  await page.waitForSelector("#mode:has-text('누를 때만')");
   await page.fill("input[type=url]", link);
   await page.click("text=보관하기");
-  await page.waitForSelector("text=제목을 가져오지 못했습니다");
-  await page.waitForFunction(() => !document.querySelector(".picture img"));
-  assert.deepEqual(hosts(), ["i.ytimg.com", "www.youtube.com"]);
+  await page.waitForSelector("text=아직 제목이 없습니다");
+  await quiet("keep");
+  url = await serve("keep", "keep.db");
+  await quiet("keep after a restart");
+  assert.deepEqual(problems, []);
+  // What the owner taps does go out, each to its own address only. This also proves that the gate sees both.
+  await page.click("text=YouTube에서 제목 가져오기");
+  await page.waitForSelector("#notice:has-text('가져오지 못했습니다')");
+  assert.deepEqual(hosts(), ["www.youtube.com"]);
+  await page.click("text=▶ 재생");
+  for (let i = 0; i < 100 && !asked.length; i++) await page.waitForTimeout(50);
+  assert.deepEqual(hosts(), ["www.youtube-nocookie.com"]);
 
   // Nothing of the record is in any file of the browser, though its copy of the empty screen is.
   await page.evaluate(() => navigator.serviceWorker.ready);
   await context.close();
   assert.ok(left("출연자의 주장").length, "the search itself works");
   assert.deepEqual([left(SECRET), left(MEMO)], [[], []]);
-  assert.deepEqual(problems, []);
+  assert.deepEqual(problems.filter(p => !p.includes("youtube-nocookie.com")), []);
 }
 
 main().then(() => console.log("browser checks passed"), error => { console.error(error); process.exitCode = 1; })

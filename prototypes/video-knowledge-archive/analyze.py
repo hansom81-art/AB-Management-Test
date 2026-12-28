@@ -56,7 +56,7 @@ class Mock:
 
 
 class Keep:
-    """Keeps videos without analysing them. Asks YouTube, which the link leads to anyway, for the title and channel."""
+    """Keeps videos without analysing them. Asks YouTube for the title and channel only when the owner says so."""
     name, model, synthetic = "keep", "", False
 
     def __init__(self, address="https://www.youtube.com/oembed"):
@@ -89,12 +89,12 @@ class Gemini:
         self.address, self.wait = address, wait
 
     def ready(self, url):
-        if not os.environ.get("GEMINI_API_KEY"):
-            raise archive.Bad("no_key")
         if not url.startswith("https://www.youtube.com/"):
             raise archive.Bad("unsupported")
         if url not in archive.PUBLIC_TESTS:
             raise archive.Bad("free_tier")  # The program cannot tell a free key from a paid one.
+        if not os.environ.get("GEMINI_API_KEY"):
+            raise archive.Bad("no_key")  # Checked last, so a missing key is never given as the reason for a link no key would open.
         try:
             import google.genai  # noqa: F401
         except ImportError:

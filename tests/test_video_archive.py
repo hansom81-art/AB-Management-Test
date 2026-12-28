@@ -405,7 +405,8 @@ class GeminiRules(Case):
 
     def test_nothing_is_sent_without_a_key(self):
         with mock.patch.dict(os.environ, clear=True):
-            self.fails("no_key", analyze.Gemini().ready, DEMO % 1)
+            self.fails("no_key", analyze.Gemini().ready, next(iter(archive.PUBLIC_TESTS)))
+            self.fails("free_tier", analyze.Gemini().ready, DEMO % 1)
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "x"}):
             self.fails("unsupported", analyze.Gemini().ready, "https://example.com/v")
             self.fails("free_tier", analyze.Gemini().ready, DEMO % 1)
@@ -548,9 +549,23 @@ class Keeping(ArchiveServer):
         self.server.provider = analyze.Keep(f"http://127.0.0.1:{site.server_port}/oembed")
 
     def add(self, url, **more):
-        return self.call("GET", "/api/videos/" + self.call("POST", "/api/videos", {"url": url, **more})[1]["id"])[1]
+        """Registers and then asks YouTube, as the owner does with the button."""
+        return self.call("POST", "/api/videos/" + self.call("POST", "/api/videos", {"url": url, **more})[1]["id"] + "/about", {})[1]
 
     test_one_link_is_enough = test_unknown_video_waits_instead_of_getting_made_up_content = None
+
+    def test_registering_asks_nobody(self):
+        """A kept link says what someone watches, so YouTube hears of it only when the owner asks (#310)."""
+        self.answers = {"title": "제목"}
+        key = self.call("POST", "/api/videos", {"url": "https://youtu.be/AAAAAAAAAAA"})[1]["id"]
+        for path in ("/api/videos", f"/api/videos/{key}", "/api/export"):
+            self.call("GET", path)
+        self.server.store.load(self.store.export())
+        self.assertEqual((self.asked, self.store.get(key)["named"]), ([], False))
+        self.assertTrue(self.call("POST", f"/api/videos/{key}/about", {})[1]["named"])
+        self.assertEqual(len(self.asked), 1)
+        self.server.provider = analyze.Mock()
+        self.assertEqual(self.call("POST", f"/api/videos/{key}/about", {})[0].status, 404)
 
     def test_title_channel_and_shape_come_from_youtube(self):
         self.answers = {"title": " 쉬운\n영어 회화 ", "author_name": "채널", "width": 113, "height": 200, "html": "<iframe>"}
