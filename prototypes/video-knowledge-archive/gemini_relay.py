@@ -1,7 +1,7 @@
 """A provider for the public test videos only: asks Gemini through GitHub Actions. See docs/gemini-relay.md.
 
 Needs no key here, but the link, the question and the answer end up in a public log.
-So it refuses every video that is not on the list below; what someone really watches must use `gemini`.
+So it refuses every video that is not on the list in archive.py.
 """
 import hashlib
 import json
@@ -15,8 +15,9 @@ import evidence
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts" / "gemini-check"))
 import relay as actions  # noqa: E402  (scripts/gemini-check/relay.py)
 
-# With the seconds that may be asked about: Gemini refuses a stretch beyond the end.
-PUBLIC_TESTS = {"https://www.youtube.com/watch?v=WP6g1zump_o": 50, "https://www.youtube.com/watch?v=jNQXAC9IVRw": 19}
+PUBLIC_TESTS = archive.PUBLIC_TESTS
+# What GPT asks is written in a private file, so only these synthetic questions may leave.
+PUBLIC_QUESTIONS = {"화면에 나온 점수는 몇 점인가요?", "영상에 나오는 동물은 무엇인가요?"}
 CATEGORIES = "|".join(archive.CATEGORIES)
 # The relay takes at most 2000 characters, so this is prompt.md and schema.json in short form.
 QUESTION = f"""Watch the frames of this whole video and listen to its sound; a transcript alone is not enough. Write names as shown on screen. Reply with ONE JSON object only: no markdown, no other text.
@@ -44,6 +45,11 @@ class Relay:
     def ready(self, url):
         if url not in PUBLIC_TESTS:
             raise archive.Bad("not_public_test")
+
+    def may_ask(self, question):
+        """For a question someone wrote, as opposed to the fixed ones in this file and evidence.py."""
+        if question not in PUBLIC_QUESTIONS:
+            raise archive.Bad("private_question")
 
     def duration(self, url):
         return None
@@ -91,16 +97,20 @@ def length(text):
 
 
 class Direct(Relay):
-    """The same questions sent straight to Google, for the owner's own links: nothing lands in a public log.
+    """The same questions sent straight to Google: nothing lands in a public log.
 
     The key stays outside the session, which only sends a placeholder that the network replaces (docs/video.md).
-    A working key is not consent: Google may use what the free tier receives, so without `agreed` only the public tests go out.
+    The free tier's terms forbid personal, sensitive and confidential material, and a key does not show whether it is paid.
+    So only the public tests go out, whatever the owner or GPT agrees to; there is no switch for it (#289).
     """
     name = "gemini"
 
-    def __init__(self, model=actions.MODELS[0], deep=False, key="network-secret", answer=actions.answer, agreed=False):
-        super().__init__(None, model, lambda req, ref: {**answer(req, key), "run": None}, deep)
-        self.key, self.agreed = key, agreed
+    def __init__(self, model=actions.MODELS[0], deep=False, key="network-secret", answer=actions.answer):
+        def send(req, ref):
+            self.ready(req["url"])  # Again at the last step, so no caller can forget it.
+            return {**answer(req, key), "run": None}
+        super().__init__(None, model, send, deep)
+        self.key = key
 
     def connected(self):
         """Names no video, so it can be asked before anything is sent."""
@@ -112,8 +122,8 @@ class Direct(Relay):
     def ready(self, url):
         if not url.startswith("https://www.youtube.com/"):
             raise archive.Bad("unsupported")
-        if not self.agreed and url not in PUBLIC_TESTS:
-            raise archive.Bad("no_consent")
+        if url not in PUBLIC_TESTS:
+            raise archive.Bad("free_tier")
 
     def limit(self, url, duration):
         return duration

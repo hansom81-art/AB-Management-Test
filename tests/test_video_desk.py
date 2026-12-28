@@ -1,20 +1,25 @@
+import contextlib
 import datetime
+import io
 import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).parents[1]
 APP = ROOT / "prototypes" / "video-knowledge-archive"
 sys.path.insert(0, str(APP))
 import archive  # noqa: E402
 import desk  # noqa: E402
+import feed  # noqa: E402
 import gemini_relay  # noqa: E402
 
 REAL = json.loads((APP / "public-test" / "WP6g1zump_o.json").read_text(encoding="utf-8"))["parts"][0]["content"]
 START = datetime.datetime(2026, 12, 27, 1, tzinfo=datetime.timezone.utc)
 URL = "https://youtu.be/%s"
+PUBLIC = "https://www.youtube.com/watch?v=WP6g1zump_o"
 A, B, C = "AAAAAAAAAAA", "BBBBBBBBBBB", "CCCCCCCCCCC"
 
 
@@ -26,6 +31,9 @@ class Fake:
         self.errors, self.content, self.seconds, self.model, self.asked = list(errors), content, seconds, gemini_relay.actions.MODELS[0], []
 
     def ready(self, url):
+        pass
+
+    def may_ask(self, question):
         pass
 
     def length(self, url, spend):
@@ -150,16 +158,45 @@ class Queue(Case):
 
 
 class Direct(Case):
-    def test_a_working_key_is_not_consent(self):
+    def test_no_word_opens_the_free_tier_to_own_videos(self):
         asked = []
         provider = gemini_relay.Direct(answer=lambda req, key: asked.append(req))
         self.desk.take(URL % A, "f")
         job = self.desk.run(provider)["done"][0]
-        self.assertEqual((asked, job["why"], job["state"], job["due"]), ([], "no_consent", "waiting", None))
+        self.assertEqual((asked, job["why"], job["state"], job["due"]), ([], "free_tier", "waiting", None))
+        self.assertEqual(self.desk.data["calls"], {START.date().isoformat(): 0})
         self.desk.data["answers"][f"yt-{A}"] = [{"q": "몇 점?", "a": None, "at": None}]
-        self.assertEqual((self.desk.ask(provider)["asked"][0]["result"], asked), ("no_consent", []))
-        provider.ready("https://www.youtube.com/watch?v=WP6g1zump_o")  # the agreed public test still works
-        self.assertEqual([desk.connect("direct", agreed).agreed for agreed in (False, True)], [False, True])
+        self.assertEqual((self.desk.ask(provider)["asked"][0]["result"], asked), ("free_tier", []))
+        self.fails("free_tier", provider.send, gemini_relay.actions.request("video", "?", f"https://www.youtube.com/watch?v={A}"), None)
+        self.assertEqual(asked, [])
+        provider.ready(PUBLIC)
+        with self.assertRaises(TypeError):
+            gemini_relay.Direct(agreed=True)
+        for do in ("run", "ask"):  # The old switch stops the command instead of being ignored.
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                desk.main(["--work", str(self.desk.folder), do, "--agreed"])
+
+    def test_a_written_question_stays_here_even_for_a_public_video(self):
+        for make in (lambda send: gemini_relay.Direct(answer=lambda req, key: send(req)), lambda send: gemini_relay.Relay(send=lambda req, ref: send(req))):
+            asked, mine = [], self.new()
+            provider = make(lambda req: asked.append(req["question"]) or {"state": "answered", "text": "90점"})
+            mine.take(PUBLIC, "f")
+            public = sorted(gemini_relay.PUBLIC_QUESTIONS)[0]
+            mine.data["answers"]["yt-WP6g1zump_o"] = [{"q": q, "a": None, "at": None} for q in ("제 병력에 맞나요?", public)]
+            self.assertEqual([x["result"] for x in mine.ask(provider)["asked"]], ["private_question", "answered"])
+            self.assertEqual(len(asked), 1)
+            self.assertIn(public, asked[0])
+
+    def test_the_local_app_is_as_strict(self):
+        with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "x"}):
+            self.fails("free_tier", desk.analyze.Gemini().ready, f"https://www.youtube.com/watch?v={A}")
+
+    def test_what_cannot_be_sent_does_not_block_the_rest(self):
+        self.desk.take("\n".join(URL % f"{n:011d}" for n in range(5)), "f")
+        self.desk.run(gemini_relay.Direct(answer=None))
+        self.later(minutes=1)
+        self.desk.take(PUBLIC, "g")
+        self.assertEqual(self.desk.waiting()[0], "yt-WP6g1zump_o")
 
     def test_everything_is_asked_without_a_public_log(self):
         asked = []
@@ -169,18 +206,18 @@ class Direct(Case):
             text = "00:49" if req["question"].startswith("이 영상의 전체 길이") else json.dumps(REAL)
             return {"request": req, "state": "unproven" if "길이" in req["question"][:12] else "answered", "text": text,
                     "evidence": {"tokens_by_modality": {"video": 9}}}
-        self.desk.take(URL % A, "f")
-        provider = gemini_relay.Direct(answer=answer, agreed=True)
+        self.desk.take(PUBLIC, "f")
+        provider = gemini_relay.Direct(answer=answer)
         self.assertIsNone(self.desk.run(provider)["done"][0]["why"])
-        view = self.desk.store.get(f"yt-{A}")
+        view = self.desk.store.get("yt-WP6g1zump_o")
         self.assertEqual((asked, view["duration"], view["analysis"]["missing"], view["analysis"]["audio"]), (["video", "video"], 49, [], False))
 
     def test_a_long_video_is_asked_in_parts(self):
         asked = []
         provider = gemini_relay.Direct(answer=lambda req, key: asked.append(req) or {
-            "state": "answered", "text": json.dumps(REAL), "evidence": {"tokens_by_modality": {"video": 9}}}, agreed=True)
+            "state": "answered", "text": json.dumps(REAL), "evidence": {"tokens_by_modality": {"video": 9}}})
         provider.length = lambda url, spend: 4000
-        self.desk.take(URL % A, "f")
+        self.desk.take(PUBLIC, "f")
         self.assertIsNone(self.desk.run(provider)["done"][0]["why"])
         self.assertEqual([r["kind"] for r in asked], ["clip:0-1800", "clip:1800-3600", "clip:3600-4000"])
         self.assertEqual(gemini_relay.actions.payload(asked[1])["input"][0]["processing"]["start_offset"], "1800s")
@@ -316,6 +353,144 @@ class Use(Case):
         self.desk.take(URL % B, "g")
         self.desk.run(Fake())
         self.assertIn("같은 태그: 클로드코드", self.desk.card(f"yt-{A}"))
+
+
+class Channel(Case):
+    KEY = "UCsyntheticChannel000001"
+    FEED = (APP / "synthetic" / "channel-feed.xml").read_text(encoding="utf-8")
+    ONE, TWO = "yt-synthetic01", "yt-synthetic02"
+
+    def setUp(self):
+        super().setUp()
+        self.desk.channel(self.KEY, "합성 시험 채널")
+
+    def collect(self, text=None, on=None):
+        return (on or self.desk).collect(self.KEY, (text or self.FEED).encode())
+
+    def state(self):
+        return json.dumps([self.desk.data, self.desk.store.export()["videos"]], sort_keys=True)
+
+    def test_three_readings_add_each_video_once(self):
+        got = self.collect()
+        self.assertEqual((got["new"], got["old"], got["videos"]), (2, 1, [self.ONE, self.TWO]))
+        for _ in range(2):
+            self.assertEqual((self.collect()["new"], self.desk.store.find()["total"], len(self.desk.data["queue"])), (0, 2, 2))
+        self.assertEqual(self.collect(on=self.again())["new"], 0)
+        self.assertTrue(self.desk.store.get(self.TWO)["tall"])
+        extra = self.FEED.replace("synthetic01", "synthetic04")
+        self.assertEqual(self.collect(extra)["videos"], ["yt-synthetic04"])
+        self.assertEqual(self.collect(extra)["new"], 0)
+
+    def test_a_new_title_is_the_same_video(self):
+        self.collect()
+        got = self.collect(self.FEED.replace("AI 자동화 합성 예시", "바뀐 제목"))
+        self.assertEqual((got["new"], self.desk.store.find()["total"], self.desk.store.get(self.ONE)["title"]), (0, 2, "바뀐 제목"))
+
+    def test_a_broken_feed_changes_nothing(self):
+        self.collect()
+        before, feed_ = self.state(), self.FEED.replace("synthetic01", "synthetic09")  # Would add one if it were taken.
+        bomb = '<!DOCTYPE feed [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]>'
+        broken = {
+            "cut": feed_[:-20], "cut inside": feed_[:feed_.index("synthetic03")], "empty": "", "not xml": "<html><p>동의</html>",
+            "entities": feed_.replace("<feed", bomb + "<feed").replace("AI 자동화", "&b;"),
+            "file": feed_.replace("<feed", '<!DOCTYPE feed [<!ENTITY a SYSTEM "file:///etc/passwd">]><feed').replace("AI 자동화", "&a;"),
+            "deep": "<a>" * 50000 + "</a>" * 50000, "size": feed_ + " " * feed.SIZE, "other form": "<rss/>",
+            "other channel": feed_.replace("<yt:channelId>UCsyntheticChannel000001", "<yt:channelId>UCsyntheticChannel000002", 1),
+            "bad id": feed_.replace("synthetic02", "synthetic02/../x"), "other link": feed_.replace("shorts/synthetic02", "shorts/synthetic99"),
+            "script link": feed_.replace("https://www.youtube.com/shorts/synthetic02", "javascript:alert(1)"),
+            "no title": feed_.replace("<title>오래된 합성 예시</title>", ""), "no date": feed_.replace("2026-12-01T00:00:00+00:00", "어제"),
+            "no zone": feed_.replace("2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00"),
+        }
+        for name, text in broken.items():
+            with self.subTest(name):
+                self.assertNotEqual(text, feed_)
+                self.fails("feed", self.collect, text or " ")
+                self.assertEqual(self.state(), before)
+        self.fails("feed", self.desk.collect, self.KEY, ('<?xml version="1.0" encoding="UTF-16"?>' + bomb + "<feed/>").encode("utf-16"))
+        self.assertEqual(self.state(), before)
+
+    def test_only_a_chosen_channel_is_read(self):
+        for wrong in ("@name", "UCshort", "UC" + "가" * 22, self.KEY + "\n", "UC../../../../../../../xx"):
+            self.fails("channel", self.desk.channel, wrong)
+        self.fails("not_chosen", self.desk.collect, "UCsyntheticChannel000002", self.FEED.encode())
+        self.desk.channel(self.KEY, on=False)
+        self.fails("not_chosen", self.collect)
+        self.fails("not_chosen", self.collect, on=self.again())
+        self.assertEqual(self.desk.store.find()["total"], 0)
+
+    def test_the_network_is_off_unless_asked_for(self):
+        work = ["--work", str(self.desk.folder), "collect", self.KEY]
+        with mock.patch.object(feed, "fetch", return_value=self.FEED.encode()) as fetch, contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual((desk.main(work), fetch.called), (2, False))
+            self.assertEqual((desk.main([*work, str(APP / "synthetic" / "channel-feed.xml")]), fetch.called), (0, False))
+            self.assertEqual((desk.main([*work, "--network"]), fetch.call_count), (0, 1))
+
+    def test_fetching_asks_for_one_address_and_fails_plainly(self):
+        asked = []
+        got = feed.fetch(self.KEY, lambda url, timeout: asked.append(url) or io.BytesIO(self.FEED.encode()))
+        self.assertEqual((asked, len(feed.read(got, self.KEY))), ([feed.ADDRESS + self.KEY], 3))
+        self.fails("unreachable", feed.fetch, self.KEY, mock.Mock(side_effect=OSError("down")))
+        self.fails("channel", feed.fetch, "x&y=1", mock.Mock(side_effect=AssertionError))
+
+    def test_the_same_queue_and_quota(self):
+        self.desk.take(URL % A, "own")
+        self.collect()
+        self.later(minutes=1)
+        self.desk.take(URL % B, "own later")
+        self.assertEqual(self.desk.waiting(), [f"yt-{A}", f"yt-{B}", self.ONE, self.TWO])
+        self.assertEqual(self.desk.run(Fake("rate_limit"))["left"], 4)
+        blocked = self.desk.run(gemini_relay.Direct(answer=None))["done"]
+        self.assertEqual({d["why"] for d in blocked}, {"free_tier"})
+
+    def test_collected_recommended_and_told_once(self):
+        self.desk.take(f"{URL % A} | 보낸 영상", "own")
+        self.desk.mark(f"yt-{A}", 3, ["AI"])
+        self.collect()
+        old = self.again()
+        text = self.desk.brief()
+        for part in ("새로 받은 영상 1개", "관심 태그 「AI」(3점)이 제목에 있음", "미검수", "겹치지 않은 새 영상: 합성 시험 채널 1개"):
+            self.assertIn(part, text)
+        self.assertNotIn("Daily", text)  # "ai" inside a longer word is no match
+        self.later(days=8)
+        self.collect(self.FEED.replace("AI 자동화 합성 예시", "AI 바뀐 제목"))
+        self.assertIsNone(self.desk.brief())
+        self.assertIsNone(self.again().brief())
+        old.load(json.loads(pathlib.Path(self.desk.pack()["file"]).read_text(encoding="utf-8")), "newer.json")
+        self.assertIsNone(old.brief())  # A session that started earlier does not tell it again.
+
+    def test_without_the_mark_there_is_no_recommendation(self):
+        self.desk.take(URL % A, "own")
+        self.desk.mark(f"yt-{A}", 3, ["AI"])
+        self.desk.mark(f"yt-{A}", 0)
+        self.collect()
+        self.assertNotIn("추천 이유", self.desk.brief())
+
+    def test_tags_of_an_analysis_count_too(self):
+        self.desk.take(URL % A, "own")
+        self.desk.mark(f"yt-{A}", 2, REAL["tags"][:1])
+        self.collect()
+        self.desk.run(Fake(content={**REAL, "category": "건강"}))
+        text = self.desk.brief()
+        self.assertIn("이 태그에 있음", text)
+        self.assertIn("미검수, 건강 내용은 독립 검증 안 됨", text)
+
+    def test_the_owner_decides_over_the_channel(self):
+        self.collect()
+        self.desk.forget(self.TWO)
+        self.assertEqual((self.collect()["forgotten"], self.desk.store.find()["total"]), (1, 1))
+        old = self.again()
+        self.desk.take("https://youtu.be/synthetic01", "own")
+        self.assertIn("새로 받은 영상 1개", self.desk.brief())
+        old.load(json.loads(pathlib.Path(self.desk.pack()["file"]).read_text(encoding="utf-8")), "newer.json")
+        self.assertNotIn("via", old.data["info"][self.ONE])
+
+    def test_a_pick_told_in_one_session_is_not_told_in_the_other(self):
+        self.desk.suggest(URL % B, "제목", "이유", "https://example.com/s")
+        old = self.again()
+        self.desk.brief()
+        old.load(json.loads(pathlib.Path(self.desk.pack()["file"]).read_text(encoding="utf-8")), "newer.json")
+        self.assertEqual((len(old.data["suggested"]), old.brief()), (1, None))
 
 
 class Size(Case):

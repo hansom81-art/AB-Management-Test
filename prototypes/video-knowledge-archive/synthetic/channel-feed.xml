@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the tests, in the form of YouTube's channel feed. No real channel, video or person. -->
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="https://www.youtube.com/feeds/videos.xml?channel_id=UCsyntheticChannel000001"/>
+ <title>합성 시험 채널</title>
+ <entry>
+  <id>yt:video:synthetic01</id>
+  <yt:videoId>synthetic01</yt:videoId>
+  <yt:channelId>UCsyntheticChannel000001</yt:channelId>
+  <title>AI 자동화 합성 예시</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=synthetic01"/>
+  <author><name>합성 시험 채널</name><uri>https://www.youtube.com/channel/UCsyntheticChannel000001</uri></author>
+  <published>2026-12-26T00:00:00+00:00</published>
+  <updated>2026-12-26T01:00:00+00:00</updated>
+ </entry>
+ <entry>
+  <id>yt:video:synthetic02</id>
+  <yt:videoId>synthetic02</yt:videoId>
+  <yt:channelId>UCsyntheticChannel000001</yt:channelId>
+  <title>Daily 요리 합성 예시</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/synthetic02"/>
+  <author><name>합성 시험 채널</name><uri>https://www.youtube.com/channel/UCsyntheticChannel000001</uri></author>
+  <published>2026-12-25T00:00:00+00:00</published>
+  <updated>2026-12-25T01:00:00+00:00</updated>
+ </entry>
+ <entry>
+  <id>yt:video:synthetic03</id>
+  <yt:videoId>synthetic03</yt:videoId>
+  <yt:channelId>UCsyntheticChannel000001</yt:channelId>
+  <title>오래된 합성 예시</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=synthetic03"/>
+  <author><name>합성 시험 채널</name><uri>https://www.youtube.com/channel/UCsyntheticChannel000001</uri></author>
+  <published>2026-12-01T00:00:00+00:00</published>
+  <updated>2026-12-01T01:00:00+00:00</updated>
+ </entry>
+</feed>

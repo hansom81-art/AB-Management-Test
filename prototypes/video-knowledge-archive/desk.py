@@ -17,20 +17,22 @@ import sys
 
 import analyze
 import archive
+import feed
 import gemini_relay
 import issue_review
 from archive import Archive, Bad
 
 SCHEMA = "bch-desk/1"
 EMPTY = {"schema": SCHEMA, "base": None, "saved_at": None, "seen": {}, "queue": {}, "info": {}, "answers": {},
-         "ideas": [], "suggested": [], "forgotten": [], "calls": {}}
+         "ideas": [], "suggested": [], "forgotten": [], "calls": {}, "channels": {}}
 LINK = re.compile(r"(?:https?://|(?<![\w./@-])(?=(?:www\.|m\.)?youtube\.com/|youtu\.be/))[^\s<>\"'|)\]]+", re.I)
 DATE = re.compile(r"20\d\d-[01]\d-[0-3]\d")
 LIMITS = {"rate_limit", "daily_limit"}            # wait for the free quota; never counts as a failure
-CLOSED = {"not_public_test", "no_key", "no_consent"}  # needs the connection or the owner's word, not another try
+CLOSED = {"not_public_test", "no_key", "no_consent", "free_tier"}  # another try changes nothing; "no_consent" only in older records
 AGAIN = {"unreachable", "incomplete", "bad_answer", "provider", "internal", "relay"}
 TRIES = 3
-WHY = {"rate_limit": "Gemini 무료 한도", "daily_limit": "하루 요청 한도", "not_public_test": "비공개 Gemini 연결 전", "no_consent": "사용자 동의 전",
+EARLIER = datetime.timedelta(days=7)  # how far before the choice a channel's videos still count as new
+WHY = {"rate_limit": "Gemini 무료 한도", "daily_limit": "하루 요청 한도", "not_public_test": "비공개 Gemini 연결 전", "no_consent": "무료 API로 보낼 수 없어 보관만 함", "free_tier": "무료 API로 보낼 수 없어 보관만 함",
        "unreachable": "Gemini 과부하 또는 연결 끊김", "incomplete": "영상을 본 기록이 없는 답", "bad_answer": "형식이 틀린 답",
        "unsupported": "지원하지 않는 주소"}
 VERDICTS = ("execute", "candidate", "approval", "skip")
@@ -85,15 +87,30 @@ class Desk:
                     with self.store.db() as db:
                         db.execute("UPDATE analyses SET review = ? WHERE video = ? AND hash = ? AND review IS NULL",
                                    (json.dumps(made["review"], ensure_ascii=False), key, made["review"]["analysis"]))
+        for key, info in body.get("info", {}).items():
+            ours = mine["info"].get(key, {})
+            if info.get("brief") and ours:  # Already told in the other session.
+                ours["brief"] = ours.get("brief") or info["brief"]
+            if ours.get("via") and not info.get("via"):  # The owner sent it there as well.
+                ours.pop("via")
+                ours["received"] = info["received"]
         for key in ("seen", "info", "answers"):
             mine[key] = {**body.get(key, {}), **mine[key]}
+        for key, channel in body.get("channels", {}).items():
+            if key not in mine["channels"] or channel["at"] > mine["channels"][key]["at"]:
+                mine["channels"][key] = channel
         for key, job in body.get("queue", {}).items():
             if key not in mine["queue"] or job["state"] == "done":
                 mine["queue"][key] = job
         for day, used in body.get("calls", {}).items():
             mine["calls"][day] = max(used, mine["calls"].get(day, 0))
-        for key in ("ideas", "suggested"):
-            mine[key] += [x for x in body.get(key, []) if x not in mine[key]]
+        mine["ideas"] += [x for x in body.get("ideas", []) if x not in mine["ideas"]]
+        picked = {s["id"]: s for s in mine["suggested"]}
+        for item in body.get("suggested", []):  # The same pick, told in one session only, is one pick that was told.
+            if item["id"] in picked:
+                picked[item["id"]]["brief"] = picked[item["id"]]["brief"] or item["brief"]
+            else:
+                mine["suggested"].append(item)
         mine["forgotten"] = sorted(gone)
         for key in gone:
             self.drop(key)
@@ -142,19 +159,84 @@ class Desk:
                 info = self.data["info"].setdefault(key, {"received": self.now().isoformat()})
                 info["asked"] = info.get("asked") or about.get("asked")
                 info["before"] = info.get("before") or about.get("note", "")[:1000]
+                if info.pop("via", None):  # A channel brought it first; now the owner has sent it as well.
+                    info["received"] = self.now().isoformat()
             if order:  # Only these words, written by the person who sent the link, ask for more than keeping it.
                 self.data["info"].setdefault(key, {"received": self.now().isoformat()})["order"] = order[1][:500]
         self.data["seen"][source] = {"at": self.now().isoformat(), "kind": "links", **got}
         self.save()
         return {"result": "read", **got, "videos": new}
 
+    # Channels the owner chose
+
+    def channel(self, key, name="", on=True):
+        """Notes the owner's choice. Nothing is fetched here, and a channel is never guessed."""
+        feed.channel(key)
+        old = self.data["channels"].get(key, {})
+        if not on and not old:
+            raise Bad("not_found")
+        at = self.now().isoformat()
+        since = old["since"] if old.get("on") else at  # Videos from before the choice are not news.
+        self.data["channels"][key] = {"name": name.strip()[:200] or old.get("name", ""), "on": on, "since": since, "at": at}
+        self.save()
+        return {"channels": sum(c["on"] for c in self.data["channels"].values())}
+
+    def collect(self, key, raw):
+        """Files the new videos of one channel's feed. The feed is read to the end first, so a broken one changes nothing."""
+        chosen = self.data["channels"].get(key)
+        if not chosen or not chosen["on"]:
+            raise Bad("not_chosen")
+        got, new = collections.Counter(new=0, known=0, old=0, forgotten=0), []
+        since = datetime.datetime.fromisoformat(chosen["since"]) - EARLIER
+        for item in feed.read(raw, key):
+            video = f"yt-{item['id']}"
+            if video in self.data["forgotten"]:  # Only the owner brings a deleted video back.
+                got["forgotten"] += 1
+                continue
+            info = self.data["info"].get(video, {})
+            if item["published"] < since and not info:
+                got["old"] += 1
+                continue
+            fresh = self.store.add(item["url"])["created"]
+            got["new" if fresh else "known"] += 1
+            if fresh:
+                new.append(video)
+                self.data["queue"][video] = {"state": "waiting", "why": None, "due": None, "tries": 0}
+                self.data["info"][video] = {"received": self.now().isoformat(), "asked": None, "past": False, "before": "", "order": None,
+                                            "via": key, "brief": None}
+            if fresh or info.get("via"):  # A new title belongs to the same video. What the owner sent keeps its own.
+                self.store.learn(video, item["title"], item["channel"] or chosen["name"] or None)
+        self.save()
+        return {"result": "read", **got, "videos": new}
+
+    def mark(self, key, interest, tags=None):
+        """The owner's own mark, 0 to take it away. Recommendations follow from these alone."""
+        self.store.edit(key, {"interest": interest or None, **({"tags": tags} if tags else {})})
+        return {"video": key, "interest": interest}
+
+    def picks(self, views):
+        """Collected videos the owner has not been told about, with the marked interests they touch, best first."""
+        liked = archive.interests(views)
+        told = {s["id"] for s in self.data["suggested"]}  # Already in the brief under AI's own picks.
+        found = []
+        for view in views:
+            info = self.data["info"].get(view["id"], {})
+            if not info.get("via") or info.get("brief") or view["id"] in told:
+                continue
+            tags = {archive.folded(t) for t in view["tags"]}
+            why = [(i, "태그" if archive.folded(i["tag"]) in tags else "제목") for i in liked
+                   if archive.folded(i["tag"]) in tags or mentions(view["title"], i["tag"])]
+            found.append((view, why))
+        return sorted(found, key=lambda x: -sum(i["score"] for i, _ in x[1]))
+
     # Analysing
 
     def waiting(self):
-        """What may be analysed now: new links first, then the ones recovered from the past."""
+        """What may be analysed now: new links first, then collected ones, then the past. What cannot be sent goes last."""
         now = self.now().isoformat()
         ready = [k for k, j in self.data["queue"].items() if j["state"] == "waiting" and (not j["due"] or j["due"] <= now)]
-        return sorted(ready, key=lambda k: (self.data["info"].get(k, {}).get("past", False), self.data["info"].get(k, {}).get("received", "")))
+        info = lambda k: self.data["info"].get(k, {})
+        return sorted(ready, key=lambda k: (self.data["queue"][k]["why"] in CLOSED, info(k).get("past", False), bool(info(k).get("via")), info(k).get("received", "")))
 
     def spend(self, limit):
         day = self.now().date().isoformat()
@@ -267,7 +349,7 @@ class Desk:
         return {"result": "held" if held else "applied", "video": key, "decision": body["decision"], "questions": len(asked), "for_claude": checks}
 
     def ask(self, provider, limit=20):
-        """Sends GPT's further questions to Gemini together with the video."""
+        """Sends GPT's further questions to Gemini together with the video, as far as the provider may take them."""
         self.spend(limit)
         out = []
         for key, items in self.data["answers"].items():
@@ -275,6 +357,7 @@ class Desk:
                 url = self.store.get(key)["url"]
                 try:
                     provider.ready(url)
+                    provider.may_ask(item["q"])
                     self.store.spend(limit)
                     question = "영상을 직접 보고 들어 한국어로 답하라. 영상에 없으면 없다고 답하라. 질문: " + item["q"]
                     item.update(a=gemini_relay.answered(provider.send(gemini_relay.actions.request("video", question, url, provider.model), getattr(provider, "ref", None)))["text"][:4000],
@@ -426,12 +509,14 @@ class Desk:
         """What changed against the stretch of the same length before it. Says nothing when nothing came."""
         until = self.now()
         start, before = until - datetime.timedelta(days=days), until - datetime.timedelta(days=2 * days)
-        views = self.store.find()["videos"]
+        everything = self.store.find()["videos"]
+        views = [v for v in everything if not self.data["info"].get(v["id"], {}).get("via")]  # What the owner sent.
         within = lambda lo, hi: [v for v in views if lo.isoformat() < self.received(v) <= hi.isoformat()]
         new, old = within(start, until), within(before, start)
         ideas = [i for i in self.data["ideas"] if i["at"] > start.isoformat()]
         fresh = [s for s in self.data["suggested"] if not s["brief"]]
-        if not (new or ideas or fresh):
+        found = self.picks(everything)
+        if not (new or ideas or fresh or found):
             return None
         earlier = {archive.folded(t) for v in views if self.received(v) <= start.isoformat() for t in v["tags"]}
         count = lambda group, what: collections.Counter(what(v) for v in group if what(v))
@@ -456,18 +541,43 @@ class Desk:
                     ul(f"{a(s['url'], s['title'])}<br>고른 이유: {esc(s['why'])} · {a(s['source'], '찾은 곳')}" for s in fresh)]
             for s in fresh:
                 s["brief"] = until.date().isoformat()
+        if found:
+            out.append(h("h2", "지정 채널의 새 영상"))
+            liked = [(v, why) for v, why in found if why]
+            if liked:
+                out += [p("직접 표시한 관심 주제와 겹치는 영상을 추천합니다. '미검수'는 내용을 확인하지 않았다는 뜻입니다."), ul(self.pick(v, why) for v, why in liked)]
+            rest = collections.Counter(v["channel"] or "채널 미확인" for v, why in found if not why)
+            if rest:
+                out.append(p("관심 주제와 겹치지 않은 새 영상: " + esc(", ".join(f"{c} {n}개" for c, n in rest.most_common()))))
+            for v, _ in found:
+                self.data["info"][v["id"]]["brief"] = until.date().isoformat()
+        if fresh or found:
             self.save()
         waiting = collections.Counter(WHY.get(j["why"], "차례를 기다림" if j["state"] == "waiting" else j["why"]) for j in self.data["queue"].values() if j["state"] != "done")
         if waiting:
             out += [h("h2", "아직 끝나지 않은 것"), ul(f"{esc(w)}: {n}개" for w, n in waiting.items())]
         return page(title, out)
 
+    @staticmethod
+    def pick(view, why):
+        state = "검수함" if view["state"] == "approved" else "반려된 분석" if view["state"] == "rejected" else "미검수"
+        health = ", 건강 내용은 독립 검증 안 됨" if view["category"] == "건강" or (view["analysis"] or {}).get("health") else ""
+        reasons = ", ".join(f"관심 태그 「{i['tag']}」({i['score']}점)이 {where}에 있음" for i, where in why)
+        return f"{a(view['url'], view['title'])} · {esc(view['channel'] or '채널 미확인')} <i>({state}{health})</i><br>추천 이유: {esc(reasons)}"
+
     def status(self):
         jobs = collections.Counter(j["state"] for j in self.data["queue"].values())
         why = collections.Counter(j["why"] for j in self.data["queue"].values() if j["why"])
         views = self.store.find()["videos"]
         return {"videos": len(views), "jobs": dict(jobs), "why": dict(why), "reviews": dict(collections.Counter(v["state"] for v in views)),
-                "past": sum(bool(i.get("past")) for i in self.data["info"].values()), "calls": self.data["calls"], "base": self.data["base"]}
+                "past": sum(bool(i.get("past")) for i in self.data["info"].values()), "channels": sum(c["on"] for c in self.data["channels"].values()),
+                "collected": sum(bool(i.get("via")) for i in self.data["info"].values()), "calls": self.data["calls"], "base": self.data["base"]}
+
+
+def mentions(title, tag):
+    """Latin words must stand alone, so "ai" is not found in "daily"."""
+    tag = re.escape(archive.folded(tag))
+    return bool(re.search(rf"(?<![a-z0-9]){tag}(?![a-z0-9])" if tag.isascii() else tag, archive.folded(title)))
 
 
 def esc(text):
@@ -509,9 +619,9 @@ def page(title, body):
     return f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{esc(title)}</title></head><body>{"".join(body)}</body></html>\n'
 
 
-def connect(kind, agreed=False):
-    """The private connection when there is one. The public relay only ever takes the agreed test videos."""
-    direct = gemini_relay.Direct(deep=True, agreed=agreed)
+def connect(kind):
+    """The private connection when there is one. Both only ever take the public test videos."""
+    direct = gemini_relay.Direct(deep=True)
     if kind == "direct" or kind == "auto" and direct.connected():
         return direct
     return gemini_relay.Relay(deep=True)
@@ -535,10 +645,20 @@ def main(argv=None):
         cmd = sub.add_parser(name)
         cmd.add_argument("--provider", choices=("auto", "direct", "relay"), default="auto")
         cmd.add_argument("--daily", type=int, default=20)
-        cmd.add_argument("--agreed", action="store_true",
-                         help="only when the owner has agreed that Google may use free-tier links and questions")
     for name in ("card", "request", "forget"):
         sub.add_parser(name).add_argument("video")
+    cmd = sub.add_parser("channel", help="a channel the owner chose")
+    cmd.add_argument("channel")
+    cmd.add_argument("--name", default="")
+    cmd.add_argument("--off", action="store_true")
+    cmd = sub.add_parser("collect", help="new videos from a channel's Atom feed")
+    cmd.add_argument("channel")
+    cmd.add_argument("file", type=pathlib.Path, nargs="?")
+    cmd.add_argument("--network", action="store_true", help="ask YouTube for the feed; off unless given")
+    cmd = sub.add_parser("mark", help="how much a video interests the owner, in the owner's own words")
+    cmd.add_argument("video")
+    cmd.add_argument("interest", type=int, choices=range(4))
+    cmd.add_argument("--tags", default="", help="separated by commas, for a video without an analysis")
     cmd = sub.add_parser("suggest")
     for name in ("url", "title", "why", "source"):
         cmd.add_argument(f"--{name}", required=True)
@@ -556,7 +676,7 @@ def main(argv=None):
             text = args.file.read_text(encoding="utf-8-sig")
             got = desk.take(text, args.id, args.name) if args.do == "take" else desk.review(text, args.id)
         elif args.do in ("run", "ask"):
-            got = getattr(desk, args.do)(connect(args.provider, args.agreed), args.daily)
+            got = getattr(desk, args.do)(connect(args.provider), args.daily)
         elif args.do in ("card", "request", "brief"):
             text = desk.brief(args.days) if args.do == "brief" else getattr(desk, args.do)(args.video)
             if text is None:
@@ -570,6 +690,14 @@ def main(argv=None):
             got = [{k: v[k] for k in ("id", "title", "category", "state", "url")} for v in desk.store.find(args.words)["videos"]]
         elif args.do == "tell":
             got = desk.tell(args.video, args.question, args.file.read_text(encoding="utf-8"))
+        elif args.do == "channel":
+            got = desk.channel(args.channel, args.name, not args.off)
+        elif args.do == "collect":
+            if bool(args.file) == args.network:
+                raise Bad("network_off" if not args.file else "schema", "feed file or --network")
+            got = desk.collect(args.channel, args.file.read_bytes() if args.file else feed.fetch(args.channel))
+        elif args.do == "mark":
+            got = desk.mark(args.video, args.interest, [t.strip() for t in args.tags.split(",") if t.strip()])
         elif args.do == "suggest":
             got = desk.suggest(args.url, args.title, args.why, args.source)
         elif args.do == "forget":

@@ -360,6 +360,19 @@ async function plans(browser, url) {
   }
 }
 
+let copying = Promise.resolve();
+/** What one copy button puts on the clipboard. All pages of a browser share it, so the parallel checks take turns. */
+function copied(page, what) {
+  const turn = copying.then(async () => {
+    await page.evaluate(() => { document.getElementById("said").textContent = ""; }); // not the word of an earlier button
+    await page.click(`[data-copy=${what}]`);
+    await page.waitForFunction(() => /복사했습니다/.test(document.getElementById("said").textContent));
+    return page.evaluate(() => navigator.clipboard.readText());
+  });
+  copying = turn.catch(() => {});
+  return turn;
+}
+
 /** 경영지원 통합관리 and the setup page, with made-up addresses. */
 async function manages(browser, url) {
   const APP = "https://script.google.com/macros/s/SYNTHETIC/exec";
@@ -392,9 +405,7 @@ async function manages(browser, url) {
     await fits(page, `${name} setup`);
     if (shots) await page.screenshot({ path: `${shots}/${name}-setup.png`, fullPage: true });
     if (!site) {
-      await page.click("[data-copy=manifest]");
-      await page.waitForFunction(() => /복사했습니다/.test(document.getElementById("said").textContent));
-      assert.match(await page.evaluate(() => navigator.clipboard.readText()), /USER_ACCESSING/);
+      assert.match(await copied(page, "manifest"), /USER_ACCESSING/);
     }
     await page.click("text=링크 등록");
     await page.fill("[data-link=plan]", APP);
@@ -488,10 +499,7 @@ async function records(browser, url) {
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await fits(page, `${name} records setup`);
     if (!site) for (const [what, want] of [["manifest", /MYSELF/], ["chat", /12\/21처럼/], ["daily", /오전 7시/], ["code", /function recordRead/]]) {
-      await page.click(`[data-copy=${what}]`);
-      await page.waitForFunction(() => /복사했습니다/.test(document.getElementById("said").textContent));
-      await page.waitForTimeout(50);
-      assert.match(await page.evaluate(() => navigator.clipboard.readText()), want);
+      assert.match(await copied(page, what), want);
     }
     await page.click("text=링크 등록");
     await page.fill("[data-link=days]", `${APP}?x=1`);
