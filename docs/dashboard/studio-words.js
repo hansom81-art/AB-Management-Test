@@ -3,12 +3,37 @@
 // Since #282 it follows a conversation: hesitation, "아니" in the middle, "나머지는 그대로", "조금 더", "색만 원래대로".
 // That is still a list of rules. The screen says so and must not call it an AI.
 
+import { colorName } from "./studio-color.js";
+
 const COLOR = [["red", "빨간|빨강|빨갛|붉은|붉게|붉은색|적색|레드"], ["navy", "네이비|남색|군청"], ["cyan", "청록|시안색|하늘색|하늘빛"], ["orange", "주황|오렌지"],
   ["yellow", "노란|노랑|노랗|금색|골드"], ["green", "초록|녹색|그린"], ["blue", "파란|파랑|파랗|푸른|푸르|블루"], ["purple", "보라"], ["pink", "분홍|핑크"],
-  ["black", "검은|검정|까만|까맣|검게|블랙"], ["white", "흰|하얀|하얗|하양|화이트"], ["gray", "회색|은색|그레이"]];
-export const COLOR_NAME = { red: "빨강", navy: "네이비", cyan: "청록", orange: "주황", yellow: "노랑", green: "초록", blue: "파랑", purple: "보라", pink: "분홍", black: "검정", white: "흰색", gray: "회색" };
+  ["black", "검은|검정|까만|까맣|검게|블랙"], ["white", "흰|하얀|하얗|하양|화이트"], ["gray", "회색|은색|그레이"],
+  // Names of the other palettes (#300)
+  ["#ffd8b8", "살구|피치"], ["#d9efb4", "연두"], ["#b8ead6", "민트"], ["#d7c8f2", "라벤더|라벤다"], ["#6e1423", "버건디|와인색|와인 색"], ["#8f3b12", "벽돌색"], ["#8a6a00", "겨자|머스터드"], ["#55601c", "올리브"],
+  ["#2c1f6b", "인디고"], ["#7a1c4e", "자두|자주색"], ["#4e2c14", "갈색|브라운|밤색"], ["#fbf7ea", "아이보리"], ["#f3ead3", "크림"], ["#dccbb0", "베이지"], ["#b89b74", "모래색"], ["#8b7d70", "토프"], ["#5f4c3f", "모카"], ["#36393e", "차콜"], ["#1c1e21", "먹색"]];
+const PALE = { red: "#f6b8b3", orange: "#ffd8b8", yellow: "#fdf1b0", green: "#bfe3c0", cyan: "#b5e6e8", blue: "#b9cdf5", navy: "#c3c6ea", purple: "#d7c8f2", pink: "#f8c8dc", gray: "#d9dce0" };
+const DEEP = { red: "#6e1423", orange: "#8f3b12", yellow: "#8a6a00", green: "#0f4d2a", cyan: "#0b4f55", blue: "#0c2f6b", navy: "#0a1730", purple: "#45196b", pink: "#7a1c4e", gray: "#5c6066" };
+const TONE = "(?:(파스텔(?: ?톤)?(?:의)?|연한|옅은)|(진한|짙은|딥|어두운)) ?"; // only right in front of a colour: "연한 파랑"
 const DIGIT = { 영: 0, 공: 0, 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 }, NATIVE = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 스무: 20, 서른: 30 };
 const UNIT = "픽셀|퍼센트|프로|포인트|배|칸|px|%";
+
+// A HEX code as it is said or as the recogniser writes it: "샵 에프에프 팔팔공공", "색상 코드 FF 88 00", "#f80".
+const LETTER = { 에이: "a", 비: "b", 삐: "b", 씨: "c", 시: "c", 디: "d", 에프: "f", 영: 0, 공: 0, 제로: 0, 일: 1, 삼: 3, 사: 4, 오: 5, 육: 6, 륙: 6, 칠: 7, 팔: 8, 구: 9 };
+const LEAD = "(?:#|[샵샾]|헥[스사](?: ?코드)?|\\bhex(?: ?code)?|(?:색상|컬러|색) ?코드)(?:는|은|를|을)? ?", SPELLED = `(?:${Object.keys(LETTER).join("|")}|이|[0-9a-f])`;
+/** { text } with every code as "#ff8800", or { ask }. "이" is both 2 and E, so it is asked about. */
+export function codes(text, parts = []) {
+  let ask = null;
+  const six = "(?![0-9a-z])", long = code => `#${(code.length === 3 ? [...code].map(c => c + c).join("") : code).toLowerCase()}`;
+  const out = text.replace(new RegExp(`${LEAD}([0-9a-f]{6}|[0-9a-f]{3}(?! ?${SPELLED}{1,3}(?![0-9a-z])(?! ?(?:${UNIT}))))${six}`, "gi"), (all, code) => long(code))
+    .replace(new RegExp(`(?!#[0-9a-f]{6}${six})${LEAD}(${SPELLED}(?:[ -]?${SPELLED})+)(?=\\s|$|으로|로|[^가-힣0-9a-z])`, "gi"), (all, spelled) => {
+      const code = spelled.match(new RegExp(SPELLED, "gi")).map(c => LETTER[c] ?? c).join("");
+      if (code.includes("이")) ask = "‘이’가 숫자 2인지 글자 E인지 알 수 없습니다. HEX 칸에 직접 적어 주세요. 예: #E2E2E2";
+      else if (![3, 6].includes(code.length)) ask = `HEX는 여섯 자리입니다. ${code.length}자리로 들었습니다: ${code.toUpperCase()}`;
+      return ask ? all : long(code);
+    })
+    .replace(/(?<![#0-9a-z])(?=[0-9]*[a-f])[0-9a-f]{6}(?![0-9a-z])/gi, all => (parts.some(p => p.names.some(n => n.toLowerCase().split(/\s/).includes(all.toLowerCase()))) ? all : long(all)));
+  return ask ? { ask } : { text: out };
+}
 
 /** "이십오 픽셀" becomes "25 픽셀". Only in front of a unit: 이 and 일 are also ordinary words. */
 export function numbers(text) {
@@ -66,7 +91,7 @@ function kind(token, parts) {
 
 /** The words, without hesitation and without words said twice. */
 function words(sentence, parts) {
-  let text = sentence.normalize("NFC").replace(/[.!?~…]+(?=\s|$)/g, " ").replace(/,/g, " , ").replace(/\s+/g, " ").trim();
+  let text = (codes(sentence.normalize("NFC"), parts).text ?? sentence).replace(/[.!?~…]+(?=\s|$)/g, " ").replace(/,/g, " , ").replace(/\s+/g, " ").trim();
   for (const [wrong, right] of HEARD) text = text.replace(wrong, right);
   for (const name of parts.flatMap(p => p.names).filter(n => /\s/.test(n)).sort((a, b) => b.length - a.length)) text = text.replace(new RegExp(escaped(name).replace(/\s+/g, "\\s*"), "gi"), name.replace(/\s+/g, ""));
   text = numbers(text).replace(/\s+/g, " ").replace(new RegExp(`(\\d) (?=${UNIT})`, "g"), "$1");
@@ -144,6 +169,8 @@ function again(tokens, last) {
  *  sentence before this one. With `revise` this sentence corrects that one, so its change is taken back first. */
 export function understand(sentence, parts, chosen = null, past = {}) {
   const plain = parts.map(p => ({ ...p, names: [...new Set(p.names.map(n => n.replace(/\s+/g, "")))] }));
+  const code = codes(sentence.normalize("NFC"), parts);
+  if (code.ask) return code;
   let tokens = words(sentence, parts), revise = false;
   if (!tokens.length) return { ask: "바꿀 내용을 말하거나 적어 주세요. 예: 글자를 10픽셀 아래로" };
   if (/제안|추천|어때|어떻게 생각|아이디어/.test(tokens.join(" "))) return { ask: "이 화면은 정해진 말만 알아듣고 디자인을 제안하지는 못합니다. 바꿀 부분과 방법을 말씀해 주세요. 예: 글자를 네이비로" };
@@ -250,7 +277,7 @@ function settings(text) {
   const code = rest.match(/#[0-9a-f]{6}/i);
   if (code) { list.push({ key: "color", to: code[0].toLowerCase() }); rest = rest.replace(code[0], " "); }
   else {
-    const seen = COLOR.flatMap(([name, w]) => [...rest.matchAll(new RegExp(`(?:${w})[가-힣]*`, "g"))].map(m => [m.index, name, m[0]])).sort((a, b) => a[0] - b[0]);
+    const seen = COLOR.flatMap(([name, w]) => [...rest.matchAll(new RegExp(`(?:${TONE})?(?:${w})[가-힣]*`, "g"))].map(m => [m.index, (m[1] ? PALE[name] : m[2] ? DEEP[name] : null) ?? name, m[0]])).sort((a, b) => a[0] - b[0]);
     if (seen.length) { list.push({ key: "color", to: seen.at(-1)[1] }); for (const [, , word] of seen) rest = rest.replace(word, " "); } // "파란 것을 붉게": the last one is the wish
   }
   const amounts = [...rest.matchAll(new RegExp(`(\\d+(?:\\.\\d+)?) *(${UNIT})? *(으로|로)?`, "g"))].map(m => ({ at: m.index, value: +m[1], unit: m[2] ?? "", to: Boolean(m[3]), text: m[0], used: false }));
@@ -302,7 +329,7 @@ export function apply(recipe, changes) {
 /** In words, for the screen and for the approval. */
 export function describe(recipe, parts) {
   const word = { light: v => `밝기 ${plus(v)}%`, sat: v => `진하기 ${plus(v)}%`, thick: v => `굵기 ${plus(v)}px`, scale: v => `크기 ${v}%`, space: v => `글자 간격 ${plus(v)}px`,
-    dx: v => `${v > 0 ? "오른쪽" : "왼쪽"}으로 ${Math.abs(v)}px`, dy: v => `${v > 0 ? "아래" : "위"}로 ${Math.abs(v)}px`, color: v => `색 ${COLOR_NAME[v] ?? v}` };
+    dx: v => `${v > 0 ? "오른쪽" : "왼쪽"}으로 ${Math.abs(v)}px`, dy: v => `${v > 0 ? "아래" : "위"}로 ${Math.abs(v)}px`, color: v => `색 ${colorName(v)}` };
   return parts.filter(p => recipe[p.name]).map(p => `${p.label}: ${Object.entries(recipe[p.name]).map(([k, v]) => word[k](v)).join(", ")}`);
 }
 const plus = v => (v > 0 ? `+${v}` : String(v));

@@ -168,6 +168,63 @@ async function main() {
       assert.equal(await page.inputValue("#set-scale"), "90");
       const last = await pixels();
 
+      // Colours (#300): a finger on the wheel is only a preview until it is lifted; one choice is one step to undo.
+      const summary = text => page.waitForFunction(t => new RegExp(t).test(document.getElementById("summary").textContent), text).catch(async () => assert.fail(`${name}: "${text}" is not in "${await page.textContent("#summary")}" / "${await page.textContent("#said")}"`));
+      const unpainted = () => ![...document.querySelectorAll("#summary li")].some(l => /^글자:.*색/.test(l.textContent)), plain = () => page.evaluate(unpainted); // the crystal is red by now
+      const caption = () => page.textContent("#after figcaption"), steady = async want => { await page.click("#undo"); await said("한 단계 되돌렸습니다"); assert.equal(await pixels(), want); };
+      const cdp = await context.newCDPSession(page), kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("nexus-studio")));
+      const round = async (x, y) => { const b = await page.locator("#wheel").boundingBox(); return { x: b.x + b.width * x, y: b.y + b.height * y }; };
+      const finger = async (type, at) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [await round(...at)] : [] });
+      assert.equal(await page.textContent("#pick-title"), "글자의 색");
+      await page.locator("#wheel").evaluate(w => w.scrollIntoView({ block: "center" }));
+      if (width < 900) {
+        const scroll = await page.evaluate(() => scrollY);
+        await finger("touchStart", [.7, .5]); await finger("touchMove", [.6, .8]); await finger("touchMove", [.5, .9]);
+        await page.waitForFunction(() => /미리보기/.test(document.querySelector("#after figcaption").textContent));
+        await page.waitForFunction(() => document.querySelector("#pick-view canvas"));
+        assert.notEqual(await pixels(), last, "seen while the finger is down");
+        assert.ok(await plain(), "but not applied");
+        if (shots) await page.screenshot({ path: `${shots}/${name}-wheel.png` });
+        assert.equal(await page.evaluate(() => scrollY), scroll, "the page does not scroll under the finger");
+        await finger("touchCancel");
+        await page.waitForFunction(() => /승인 전/.test(document.querySelector("#after figcaption").textContent));
+        assert.equal(await pixels(), last, "a broken off touch leaves nothing");
+        await finger("touchStart", [.7, .5]); await finger("touchMove", [.5, .9]); await finger("touchEnd");
+        await summary("글자: .*색 #");
+      } else { await page.mouse.move(...Object.values(await round(.7, .5))); await page.mouse.down(); await page.mouse.move(...Object.values(await round(.5, .9)), { steps: 5 }); await page.mouse.up(); await summary("글자: .*색 #"); }
+      assert.match(await caption(), /승인 전/);
+      const [hue] = await page.$$eval("#hue, #vivid", all => all.map(i => i.valueAsNumber));
+      assert.ok(Math.abs(hue - 90) < 4, `the bottom of the wheel is a green: ${hue}`);
+      await steady(last);
+      await page.fill("#hex", "#0a7"); await page.click("#hex-go"); await summary("색 #00aa77"); // short, with the button
+      assert.deepEqual(await page.$$eval("#rgb-line input", all => all.map(i => i.value)), ["0", "170", "119"]);
+      await steady(last);
+      await page.fill("#hex", "7A1C4E"); await page.press("#hex", "Enter"); await summary("색 자두색 #7a1c4e");
+      await page.fill("#hex", "#12"); await page.press("#hex", "Enter"); await said("여섯 자리나 세 자리");
+      assert.equal(await page.inputValue("#hex"), "#7a1c4e");
+      await page.fill("#rgb-g", "300"); await page.press("#rgb-g", "Enter"); await said("0부터 255까지");
+      await page.fill("#rgb-g", "60"); await page.press("#rgb-g", "Enter"); await summary("색 #7a3c4e");
+      await page.focus("#bright"); await page.keyboard.press("End"); await summary("색 #ff7da3");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "bright", "the keyboard stays on the slider");
+      for (const [label, count] of [["기본", 12], ["딥", 12], ["뉴트럴", 12], ["파스텔", 12]]) { await page.click(`#palettes button:has-text("${label}")`); assert.equal(await page.locator("#palette button").count(), count); }
+      await page.click('#palette [aria-label^="민트"]'); await summary("색 민트 #b8ead6");
+      assert.equal(await page.getAttribute('#palette [aria-label^="민트"]', "aria-pressed"), "true");
+      await page.click("#love"); await said("즐겨찾기에 넣었습니다");
+      assert.deepEqual((await kept()).loved, ["#b8ead6"]);
+      assert.deepEqual((await kept()).recent.slice(0, 4), ["#b8ead6", "#ff7da3", "#7a3c4e", "#7a1c4e"]);
+      await page.click("#plain"); await page.waitForFunction(unpainted);
+      assert.equal(await pixels(), last);
+      await page.click('#recent [data-color="#7a1c4e"]'); await summary("색 자두색");
+      // Another part has its own colour, and the one before keeps its own. Said, it lands in the same place.
+      await page.click('#parts button:has-text("띠")'); await page.click('#loved [data-color="#b8ead6"]'); await summary("띠: 색 민트.*글자: .*색 자두색|글자: .*색 자두색.*띠: 색 민트");
+      assert.match(await page.textContent("#proof"), /지정하지 않은 부분에서 바뀐 픽셀 0개/);
+      if (shots) await page.locator("#picker").screenshot({ path: `${shots}/${name}-picker.png` });
+      await type("띠를 샵 에프에프 팔팔공공으로"); await said("띠: 색 #ff8800");
+      await type("띠를 샵 이이 팔팔공공으로"); await said("숫자 2인지 글자 E인지");
+      await type("띠만 원래대로"); await said("원래대로: 띠 전체");
+      await page.click('#parts button:has-text("글자")'); await page.click("#plain"); await page.waitForFunction(unpainted);
+      assert.equal(await pixels(), last);
+
       // Enlarged, for a small part under a big finger: the frame of the selected part stays on it.
       await page.click("#zoom");
       const [picture, over, room] = await page.evaluate(() => ["#after canvas", "#after svg", "#after .frame"].map(q => { const b = document.querySelector(q).getBoundingClientRect(); return [b.width, b.height]; }));
@@ -183,6 +240,7 @@ async function main() {
       assert.equal(await pixels(), last);
       await page.reload(); await page.waitForSelector("#work:not([hidden])"); await said("지난번에 고치던 곳");
       assert.equal(await pixels(), last);
+      assert.ok((await kept()).recent.length > 4 && (await kept()).loved.length === 1, "recent and favourite colours stay");
       assert.ok(!/data:|base64/.test(await page.evaluate(() => localStorage.getItem("nexus-studio"))), "numbers only");
 
       await type("원본과 비교해 줘");
@@ -215,6 +273,8 @@ async function main() {
         await page.setInputFiles("#file", { name: "x.svg", mimeType: "image/svg+xml", buffer: Buffer.from(SVG) });
         await states(() => /등록되지 않은/.test(document.getElementById("state").textContent));
         await type("gem 붉게"); await said("적용했습니다. gem: 색 빨강");
+        await page.fill("#hex", "#123456"); await page.press("#hex", "Enter"); await page.waitForFunction(() => /gem: 색 #123456/.test(document.getElementById("summary").textContent));
+        await page.click("#undo"); await said("한 단계 되돌렸습니다");
         await type("line 굵기 2픽셀 굵게"); await said("line: 굵기");
         await type("gem 10퍼센트 작게"); await said("크기 90%");
         assert.ok(await page.isDisabled("#approve"));

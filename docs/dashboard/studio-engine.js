@@ -267,10 +267,34 @@ function dye(data, step, weights, paint, light, sat) {
   }
 }
 
+/** An exact colour (#300): the middle of the part gets its hue, saturation and brightness, and light and shade stay around it. Without this a
+ *  pastel and a deep tone of one hue would look the same. Only + - * / after the hue: the phone and a session must get the same bytes. */
+function match(data, step, weights, paint, light, sat) {
+  const goal = hsv(...paint.map(v => v / 255)), inside = v => Math.min(.98, Math.max(.02, v));
+  let x = 0, y = 0, full = 0, bright = 0, all = 0;
+  for (let at = 0; at < weights.length; at++) if (weights[at]) {
+    const [h, s, v] = hsv(data[at * step] / 255, data[at * step + 1] / 255, data[at * step + 2] / 255);
+    x += Math.cos(h * 2 * Math.PI) * s * v; y += Math.sin(h * 2 * Math.PI) * s * v;
+    full += weights[at] * s; bright += weights[at] * v; all += weights[at];
+  }
+  const middle = Math.atan2(y, x) / (2 * Math.PI), usual = Math.max(.02, full / all), more = goal[1] / usual, from = inside(bright / all), to = inside(goal[2]);
+  // Brighter: bent, so that black stays black and nothing burns out. Darker: scaled, but a glint without colour stays a glint.
+  const bend = Math.max(.03, from * (1 - to) / (to * (1 - from))), less = to / from;
+  const level = (s, v) => (less >= 1 ? v / (v + bend * (1 - v)) : v * (less + (1 - less) * Math.max(0, 1 - s / usual) * v));
+  for (let at = 0; at < weights.length; at++) {
+    if (!weights[at]) continue;
+    const old = [data[at * step], data[at * step + 1], data[at * step + 2]], [h, s, v] = hsv(...old.map(c => c / 255)), turn = ((h - middle + .5) % 1 + 1) % 1 - .5;
+    let made = rgb(((goal[0] - turn * SPREAD) % 1 + 1) % 1, Math.min(1, s * more), level(s, v)).map(c => c * 255);
+    if (light || sat) made = tone(made, light, sat);
+    for (let i = 0; i < 3; i++) data[at * step + i] = round(old[i] + (made[i] - old[i]) * weights[at]);
+  }
+}
+
 /** Turns the hue and leaves light and shade as they are. */
 function tint(data, step, weights, { color = null, light = 0, sat = 0 }) {
   if (color !== null && neutral(data, step, weights)) return dye(data, step, weights, hex(PAINT[color] ?? color), light, sat);
-  const target = color === null ? null : COLORS[color] ?? (() => { const [h, s] = hsv(...hex(PAINT[color] ?? color).map(v => v / 255)); return s < .15 ? no("명암이 있는 부분은 흰색, 회색, 검은색으로 바꿀 수 없습니다. 진하기나 밝기를 바꾸세요") : h * 360; })();
+  if (color !== null && !Object.hasOwn(COLORS, color)) return match(data, step, weights, hex(PAINT[color] ?? color), light, sat);
+  const target = color === null ? null : COLORS[color];
   const glow = h => { const [r, g, b] = rgb(h, 1, 1); return .2126 * r + .7152 * g + .0722 * b; };
   let x = 0, y = 0, brightest = 0;
   if (target !== null) {
@@ -567,10 +591,15 @@ export function render(design, wanted) {
     // As in design_edit.py: a part in front keeps its own colour unless it is changed the same way in the same step.
     const same = n => JSON.stringify(set(n)) === JSON.stringify(set(part.name));
     if (parts.some(p => p !== part && !p.free && same(p.name) && parts.indexOf(p) < parts.indexOf(part))) continue; // done together with the first one
-    const group = parts.filter(p => !p.free && same(p.name)), weights = new Float64Array(allowed.length);
-    for (const one of group) {
-      const own = shade(picture, one.region, one.kept.filter(([n]) => !group.some(g => g.name === n)).map(([, r]) => r));
-      for (let at = 0; at < own.length; at++) if (own[at] > weights[at]) weights[at] = own[at];
+    const group = parts.filter(p => !p.free && same(p.name)), names = group.map(p => p.name).join();
+    let weights = design.shaded?.names === names ? design.shaded.weights : null; // the same part again, while a colour is being chosen
+    if (!weights) {
+      weights = new Float64Array(allowed.length);
+      for (const one of group) {
+        const own = shade(picture, one.region, one.kept.filter(([n]) => !group.some(g => g.name === n)).map(([, r]) => r));
+        for (let at = 0; at < own.length; at++) if (own[at] > weights[at]) weights[at] = own[at];
+      }
+      design.shaded = { names, weights };
     }
     for (let at = 0; at < weights.length; at++) if (weights[at]) allowed[at] = 1;
     tint(data, step, weights, set(part.name));
@@ -637,6 +666,24 @@ export function render(design, wanted) {
     boxes[part.name] = box;
   }
   return { picture: { width, height, step, data }, allowed, recipe, before: Object.fromEntries(parts.map(p => [p.name, p.box])), boxes: Object.fromEntries(parts.map(p => [p.name, boxes[p.name] ?? p.box])) };
+}
+/** What `name` will look like, smaller and quicker, while its colour is still being chosen (#300). Never saved: the choice itself is rendered in full. */
+export function sketch(design, wanted, name, most = 640) {
+  const { width, height, step } = design.picture, by = Math.ceil(Math.max(width, height) / most), recipe = clean(wanted, design.parts), part = design.parts.find(p => p.name === name), { [name]: own, ...rest } = recipe;
+  if (by < 2 || part.free || !own) return render(design, recipe);
+  const key = JSON.stringify([name, rest]);
+  if (design.sketch?.key !== key) {
+    const from = render(design, rest).picture.data, full = shade(design.picture, part.region, part.kept.map(([, r]) => r)), w = Math.ceil(width / by), h = Math.ceil(height / by), data = new Uint8Array(w * h * step), weights = new Float64Array(w * h);
+    for (let y = 0, at = 0; y < h; y++) for (let x = 0; x < w; x++, at++) {
+      const old = y * by * width + x * by;
+      weights[at] = full[old];
+      for (let k = 0; k < step; k++) data[at * step + k] = from[old * step + k];
+    }
+    design.sketch = { key, w, h, data, weights };
+  }
+  const small = design.sketch, data = small.data.slice();
+  tint(data, step, small.weights, own);
+  return { picture: { width: small.w, height: small.h, step, data } };
 }
 function merge(layers) {
   const box = joined(layers.map(l => [l.x, l.y, l.x + l.w, l.y + l.h])), w = box[2] - box[0], h = box[3] - box[1], d = new Float32Array(w * h * 3);

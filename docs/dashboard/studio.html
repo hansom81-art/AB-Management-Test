@@ -67,7 +67,7 @@
       <ol id="talk" aria-label="지금까지 한 말"></ol>
       <label for="words">어디를 어떻게 바꿀까요?</label>
       <div class="line">
-        <input id="words" type="text" autocomplete="off" enterkeyhint="done" placeholder="예: 가운데 수정만 붉게">
+        <input id="words" type="text" autocomplete="off" enterkeyhint="done" placeholder="예: 글자를 파스텔 분홍으로">
         <button id="mic" type="button">말하기</button>
         <button id="go" type="submit">적용</button>
       </div>
@@ -89,6 +89,36 @@
       <h2>바꿀 부분</h2>
       <p class="small">그림을 누르거나 이름을 고르세요.</p>
       <div id="parts" role="group" aria-label="바꿀 부분"></div>
+      <div id="picker" role="group" aria-labelledby="pick-title" hidden>
+        <h3 id="pick-title"></h3>
+        <div id="palettes" role="group" aria-label="팔레트"></div>
+        <div id="palette" class="dots" role="group" aria-label="팔레트의 색"></div>
+        <div id="pick-top">
+          <div id="pick-view" role="img" aria-label="고른 부분 미리보기"></div>
+          <canvas id="wheel" width="320" height="320" role="img" aria-label="색상환. 아래 막대로도 고를 수 있습니다"></canvas>
+        </div>
+        <label class="slide" for="hue"><span>색상</span><input id="hue" type="range" min="0" max="360"><output id="hue-now" for="hue"></output></label>
+        <label class="slide" for="vivid"><span>채도</span><input id="vivid" type="range" min="0" max="100"><output id="vivid-now" for="vivid"></output></label>
+        <label class="slide" for="bright"><span>명도</span><input id="bright" type="range" min="0" max="100"><output id="bright-now" for="bright"></output></label>
+        <div id="hex-line">
+          <svg viewBox="0 0 30 30" aria-hidden="true"><circle id="new-color" cx="15" cy="15" r="13"/></svg>
+          <label for="hex">HEX</label>
+          <input id="hex" type="text" maxlength="9" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+          <button id="hex-go" type="button">적용</button>
+        </div>
+        <div id="rgb-line">
+          <label>R<input id="rgb-r" type="number" inputmode="numeric" min="0" max="255"></label>
+          <label>G<input id="rgb-g" type="number" inputmode="numeric" min="0" max="255"></label>
+          <label>B<input id="rgb-b" type="number" inputmode="numeric" min="0" max="255"></label>
+        </div>
+        <div class="actions">
+          <button id="love" type="button" aria-pressed="false">☆ 즐겨찾기</button>
+          <button id="plain" type="button">원래 색으로</button>
+        </div>
+        <div id="recent-line" hidden><p class="small">최근 색</p><div id="recent" class="dots" role="group" aria-label="최근 색"></div></div>
+        <div id="loved-line" hidden><p class="small">즐겨찾기</p><div id="loved" class="dots" role="group" aria-label="즐겨찾는 색"></div></div>
+        <p id="pick-note" class="small"></p>
+      </div>
       <div id="controls"></div>
     </section>
     <section class="card">
