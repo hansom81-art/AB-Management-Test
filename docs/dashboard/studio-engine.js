@@ -175,6 +175,22 @@ function share(points, x, y) {
   for (const a of SPOTS) for (const b of SPOTS) hits += inside(points, x + a, y + b);
   return hits / 16;
 }
+/** The hits of share() for one whole row: a photo has millions of pixels, and an outline drawn by finger many corners. */
+function scan(points, y, x0, row) {
+  row.fill(0);
+  for (const b of SPOTS) {
+    const line = y + b, cuts = [];
+    let [x1, y1] = points.at(-1);
+    for (const [x2, y2] of points) {
+      if (y1 > line !== y2 > line) cuts.push((x2 - x1) * (line - y1) / (y2 - y1) + x1);
+      [x1, y1] = [x2, y2];
+    }
+    cuts.sort((a, c) => a - c);
+    for (let i = 0; i + 1 < cuts.length; i += 2) {
+      for (let x = Math.max(x0, Math.floor(cuts[i]) - 1); x < x0 + row.length && x <= cuts[i + 1]; x++) for (const a of SPOTS) if (x + a >= cuts[i] && x + a < cuts[i + 1]) row[x - x0]++;
+    }
+  }
+}
 function band(region, x, y, full = region.full, fade = region.fade) {
   const [cx, cy, a, b] = region.ellipse, px = Math.abs(x + .5 - cx), py = Math.abs(y + .5 - cy);
   let t = Math.PI / 4;
@@ -196,9 +212,11 @@ function shade(picture, region, kept) {
     ? [Math.min(...polygon.map(p => p[0])), Math.min(...polygon.map(p => p[1])), Math.max(...polygon.map(p => p[0])), Math.max(...polygon.map(p => p[1]))]
     : [region.ellipse[0] - region.ellipse[2] - region.fade, region.ellipse[1] - region.ellipse[3] - region.fade,
        region.ellipse[0] + region.ellipse[2] + region.fade, region.ellipse[1] + region.ellipse[3] + region.fade];
+  const x0 = Math.max(0, Math.floor(left)), x1 = Math.min(picture.width, Math.ceil(right) + 1), row = polygon ? new Uint8Array(x1 - x0) : null;
   for (let y = Math.max(0, Math.floor(top)); y < Math.min(picture.height, Math.ceil(bottom) + 1); y++) {
-    for (let x = Math.max(0, Math.floor(left)); x < Math.min(picture.width, Math.ceil(right) + 1); x++) {
-      let weight = polygon ? share(polygon, x, y) : band(region, x, y);
+    if (row) scan(polygon, y, x0, row);
+    for (let x = x0; x < x1; x++) {
+      let weight = polygon ? row[x - x0] / 16 : band(region, x, y);
       if (weight) for (const other of kept) weight *= 1 - band(other, x, y, ...other.stroke);
       if (weight > 0) weights[y * picture.width + x] = weight;
     }
@@ -226,8 +244,32 @@ function tone(color, light, sat) {
   return color.map(v => { const c = byte(grey + (v - grey) * (1 + sat / 100)); return light > 0 ? c + (255 - c) * light / 100 : c * (1 + light / 100); });
 }
 
+/** White, grey and black have no hue that could be turned. */
+function neutral(data, step, weights) {
+  let sum = 0, all = 0;
+  for (let at = 0; at < weights.length; at++) if (weights[at]) {
+    const r = data[at * step], g = data[at * step + 1], b = data[at * step + 2];
+    sum += weights[at] * (Math.max(r, g, b) - Math.min(r, g, b)); all += weights[at];
+  }
+  return all > 0 && sum / all < 15;
+}
+/** They take the colour instead: what is bright like light through coloured glass, what is dark like paint on it. */
+function dye(data, step, weights, paint, light, sat) {
+  let sum = 0, all = 0;
+  for (let at = 0; at < weights.length; at++) if (weights[at]) { sum += weights[at] * Math.max(data[at * step], data[at * step + 1], data[at * step + 2]); all += weights[at]; }
+  const bright = sum / all >= 110;
+  for (let at = 0; at < weights.length; at++) {
+    if (!weights[at]) continue;
+    const old = [data[at * step], data[at * step + 1], data[at * step + 2]];
+    let made = old.map((v, k) => bright ? v * paint[k] / 255 : v + paint[k] * (1 - v / 255));
+    if (light || sat) made = tone(made, light, sat);
+    for (let i = 0; i < 3; i++) data[at * step + i] = round(old[i] + (made[i] - old[i]) * weights[at]);
+  }
+}
+
 /** Turns the hue and leaves light and shade as they are. */
 function tint(data, step, weights, { color = null, light = 0, sat = 0 }) {
+  if (color !== null && neutral(data, step, weights)) return dye(data, step, weights, hex(PAINT[color] ?? color), light, sat);
   const target = color === null ? null : COLORS[color] ?? (() => { const [h, s] = hsv(...hex(PAINT[color] ?? color).map(v => v / 255)); return s < .15 ? no("명암이 있는 부분은 흰색, 회색, 검은색으로 바꿀 수 없습니다. 진하기나 밝기를 바꾸세요") : h * 360; })();
   const glow = h => { const [r, g, b] = rgb(h, 1, 1); return .2126 * r + .7152 * g + .0722 * b; };
   let x = 0, y = 0, brightest = 0;
@@ -290,26 +332,29 @@ function shapes(picture, ground) {
 const within = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
 const joined = boxes => [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
 
-/** The parts of an original. `entry` is its registration in design/regions.json; without one the shapes are found. */
-export function open(picture, entry = null) {
-  const { width, height, step, data } = picture, parts = [];
+/** The parts of an original. `entry` is its registration in design/regions.json; without one the shapes are found.
+ *  `areas` were marked by finger on the screen. A picture that cannot be divided is opened all the same: `note` says why. */
+export function open(picture, entry = null, areas = {}) {
+  const { width, height, step, data } = picture, parts = [], regions = { ...entry?.regions, ...regionsOf(areas, picture) };
+  let note = "";
   if (entry && (entry.size[0] !== width || entry.size[1] !== height)) no("등록된 크기와 원본의 크기가 다릅니다");
-  for (const [name, region] of Object.entries(entry?.regions ?? {})) {
-    const kept = (region.without ?? []).map(n => [n, entry.regions[n]]);
+  for (const [name, region] of Object.entries(regions)) {
+    const kept = (region.without ?? []).map(n => [n, regions[n]]);
     const outline = region.polygon ?? null, [cx, cy, a, b] = region.ellipse ?? [];
-    parts.push({ name, label: region.names[0], names: region.names, free: false, region, kept,
+    parts.push({ name, label: region.names[0], names: region.names, free: false, drawn: Object.hasOwn(areas, name), region, kept,
       box: outline ? [Math.min(...outline.map(p => p[0])), Math.min(...outline.map(p => p[1])), Math.max(...outline.map(p => p[0])), Math.max(...outline.map(p => p[1]))].map(Math.round)
         : [cx - a - region.full, cy - b - region.full, cx + a + region.full, cy + b + region.full].map(Math.round) });
   }
   let ground = entry?.ground ?? null, found = null;
   if (!entry) {
-    if (step === 4) for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) no("투명한 부분이 있는 그림은 등록한 뒤에 고칠 수 있습니다");
+    if (step === 4) for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) { note = "투명한 부분이 있는 그림이라 부분을 스스로 나누지 않았습니다"; break; }
     ground = [0, 1, 2].map(i => data[i]);
     const edge = [];
     for (let x = 0; x < width; x++) edge.push(x, (height - 1) * width + x);
     for (let y = 0; y < height; y++) edge.push(y * width, y * width + width - 1);
     const plain = edge.filter(at => ground.every((g, i) => Math.abs(data[at * step + i] - g) <= 6)).length;
-    if (plain < edge.length * .97) no("바탕이 한 가지 색이 아니어서 부분을 스스로 나눌 수 없습니다. 이 원본은 먼저 영역을 등록해야 합니다");
+    if (plain < edge.length * .97) note ||= "바탕이 한 가지 색이 아니어서 부분을 스스로 나누지 않았습니다";
+    if (note) ground = null;
   }
   if (ground) {
     found = shapes(picture, ground);
@@ -324,8 +369,98 @@ export function open(picture, entry = null) {
     }
     for (const { name, names, own } of islands) parts.push({ name, label: names[0], names, free: true, ids: new Set(own.map(s => s.id)), box: joined(own.map(s => s.box)), pieces: columns(own) });
   }
-  if (!parts.length) no("고칠 수 있는 부분을 찾지 못했습니다");
-  return { picture, ground, label: found?.label ?? null, parts };
+  if (!parts.length) note ||= "나눌 모양을 찾지 못했습니다";
+  return { picture, ground, label: found?.label ?? null, parts, note };
+}
+
+// --- Areas marked by finger ----------------------------------------------------------------------------------------------
+// An area is an outline in whole pixels, written "x.y.x.y…": short enough for the address of an approval.
+
+const POINTS = 240;
+/** The areas as regions, or a refusal: they also arrive in an issue. */
+export function regionsOf(areas, { width, height }) {
+  if (!areas || typeof areas !== "object" || Array.isArray(areas) || Object.keys(areas).length > 12) no("영역 목록이 아닙니다");
+  return Object.fromEntries(Object.entries(areas).map(([name, area]) => {
+    if (!/^area\d{1,3}$/.test(name) || !nameable(area?.label) || typeof area.line !== "string" || !/^\d{1,5}(\.\d{1,5}){5,2399}$/.test(area.line)) no("영역의 형식이 올바르지 않습니다");
+    const n = area.line.split(".").map(Number), polygon = [];
+    if (n.length % 2) no("영역의 형식이 올바르지 않습니다");
+    for (let i = 0; i < n.length; i += 2) { if (n[i] > width || n[i + 1] > height) no("영역이 그림 밖에 있습니다"); polygon.push([n[i], n[i + 1]]); }
+    return [name, { names: [area.label, ...(area.label === `영역 ${name.slice(4)}` ? [`${name.slice(4)}번 영역`] : [])], polygon }];
+  }));
+}
+export const nameable = text => typeof text === "string" && /^[가-힣A-Za-z0-9](?:[가-힣A-Za-z0-9 ]{0,10}[가-힣A-Za-z0-9])?$/.test(text);
+
+/** What is marked: everything like the colour under each touch and joined to it, and everything inside each drawn loop. */
+export function mark({ width, height, step, data }, seeds, loops, reach) {
+  const mask = new Uint8Array(width * height), queue = new Int32Array(width * height), soft = Math.max(1, Math.round(Math.max(width, height) / 800));
+  for (const [x, y] of seeds) {
+    const seen = new Uint8Array(mask.length), start = Math.min(height - 1, Math.max(0, Math.floor(y))) * width + Math.min(width - 1, Math.max(0, Math.floor(x)));
+    const own = [0, 1, 2].map(k => data[start * step + k]), like = at => Math.max(Math.abs(data[at * step] - own[0]), Math.abs(data[at * step + 1] - own[1]), Math.abs(data[at * step + 2] - own[2])) <= reach;
+    let head = 0, tail = 0;
+    queue[tail++] = start; seen[start] = 1;
+    while (head < tail) {
+      const at = queue[head++], u = at % width;
+      mask[at] = 1;
+      for (const next of [u ? at - 1 : -1, u < width - 1 ? at + 1 : -1, at - width, at + width]) if (next >= 0 && next < mask.length && !seen[next] && like(next)) { seen[next] = 1; queue[tail++] = next; }
+    }
+  }
+  if (seeds.length) for (let ring = 0; ring < soft; ring++) { // the soft edge belongs to it
+    const was = mask.slice();
+    for (let at = 0; at < mask.length; at++) if (!was[at]) { const u = at % width; if ((u && was[at - 1]) || (u < width - 1 && was[at + 1]) || was[at - width] || was[at + width]) mask[at] = 1; }
+  }
+  for (const loop of loops) {
+    if (loop.length < 3) continue;
+    const row = new Uint8Array(width), top = Math.max(0, Math.floor(Math.min(...loop.map(p => p[1])))), end = Math.min(height, Math.ceil(Math.max(...loop.map(p => p[1]))));
+    for (let y = top; y < end; y++) { scan(loop, y, 0, row); for (let x = 0; x < width; x++) if (row[x] >= 8) mask[y * width + x] = 1; }
+  }
+  return mask;
+}
+
+/** The outline of a mask, holes included, as one line of at most `most` corners. "" when nothing is marked. */
+export function outline(mask, width, height, most = POINTS) {
+  const on = (x, y) => x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] === 1, wide = width + 1, out = new Map();
+  const edge = (x1, y1, x2, y2) => { const from = y1 * wide + x1, to = y2 * wide + x2; if (out.has(from)) out.get(from).push(to); else out.set(from, [to]); };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!mask[y * width + x]) continue;
+    if (!on(x, y - 1)) edge(x, y, x + 1, y);
+    if (!on(x + 1, y)) edge(x + 1, y, x + 1, y + 1);
+    if (!on(x, y + 1)) edge(x + 1, y + 1, x, y + 1);
+    if (!on(x - 1, y)) edge(x, y + 1, x, y);
+  }
+  const size = loop => { let sum = 0, [a, b] = loop.at(-1); for (const [c, d] of loop) { sum += a * d - c * b; [a, b] = [c, d]; } return Math.abs(sum) / 2; };
+  let loops = [];
+  for (const start of out.keys()) {
+    while (out.get(start)?.length) {
+      const loop = [];
+      let at = start;
+      do { loop.push([at % wide, Math.floor(at / wide)]); at = out.get(at).pop(); } while (at !== start);
+      loops.push(loop);
+    }
+  }
+  loops = loops.map(l => [size(l), l]).filter(([s]) => s >= 6).sort((a, b) => b[0] - a[0]).map(([, l]) => l);
+  if (!loops.length) return "";
+  for (let slack = .8; ; slack *= 1.35) {
+    const thin = loops.map(l => thinned(l, slack)).filter(l => l.length >= 3 && size(l) >= slack * slack * 4);
+    if (!thin.length) return "";
+    const [home, ...others] = thin, line = home.slice();
+    if (others.length) line.push(home[0]);
+    others.forEach((l, i) => { line.push(...l, l[0]); if (i < others.length - 1) line.push(home[0]); }); // there and back on one line: it encloses nothing
+    if (line.length <= most) return line.flat().join(".");
+  }
+}
+/** Leaves out corners that are closer than `slack` to the straight line between the others. */
+function thinned(loop, slack) {
+  let far = 0, best = -1;
+  loop.forEach(([x, y], i) => { const d = Math.hypot(x - loop[0][0], y - loop[0][1]); if (d > best) { best = d; far = i; } });
+  const keep = new Uint8Array(loop.length + 1), list = [...loop, loop[0]], todo = [[0, far], [far, loop.length]];
+  keep[0] = keep[far] = 1;
+  while (todo.length) {
+    const [a, b] = todo.pop(), [x1, y1] = list[a], [x2, y2] = list[b], long = Math.hypot(x2 - x1, y2 - y1) || 1;
+    let most = slack, at = -1;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs((x2 - x1) * (y1 - list[i][1]) - (x1 - list[i][0]) * (y2 - y1)) / long; if (d > most) { most = d; at = i; } }
+    if (at > 0) { keep[at] = 1; todo.push([a, at], [at, b]); }
+  }
+  return loop.filter((_, i) => keep[i]);
 }
 
 /** Letters: shapes that share a column belong together, like the dot and the stem of an i. */
@@ -513,9 +648,10 @@ function merge(layers) {
 }
 
 /** The registration of a result, so that the next edit can begin from it. Regions move with the shape they lie on. */
-export function follow(entry, done) {
-  const next = structuredClone(entry), size = [done.picture.width, done.picture.height];
+export function follow(entry, done, areas = {}) {
+  const next = structuredClone({ ...entry, regions: { ...entry.regions, ...regionsOf(areas, done.picture) } }), size = [done.picture.width, done.picture.height];
   next.sha256 = done.sha256;
+  delete next.pixels; // the result is a PNG and needs no copy
   const old = done.before;
   for (const [name, island] of Object.entries(next.islands ?? {})) {
     const b = done.boxes[name];

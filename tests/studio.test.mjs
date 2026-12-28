@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import zlib from "node:zlib";
-import { clean, decode, digest, encode, finish, follow, guard, open, render } from "../docs/dashboard/studio-engine.js";
+import { clean, decode, digest, encode, finish, follow, guard, mark, open, outline, render } from "../docs/dashboard/studio-engine.js";
 import { apply, describe, understand } from "../docs/dashboard/studio-words.js";
 
 const root = new URL("../", import.meta.url), book = JSON.parse(fs.readFileSync(new URL("design/regions.json", root), "utf8"));
@@ -48,8 +48,39 @@ test("a sentence becomes the change that was said, and nothing else", () => {
   assert.deepEqual(understand("글자 오른쪽으로 이십오 픽셀 옮기고 이 픽셀 굵게", nexus).changes, [{ part: "wordmark", key: "dx", by: 25 }, { part: "wordmark", key: "thick", by: 2 }]);
   assert.deepEqual(understand("조금 더 크게", nexus, "wordmark"), one("wordmark", "scale", { by: 5 }));
   // What is not clear changes nothing, even while a part is selected.
-  for (const said of ["", "붉게", "날개를 붉게", "글자 10픽셀", "배경을 검게", "수정 말고 띠만 붉게", "글자를 옆으로 옮겨", "글자 10픽셀 크게", "더 예쁘게", "글자 크게 하지 마"]) assert.ok(understand(said, nexus).ask, said);
+  for (const said of ["", "붉게", "날개를 붉게", "글자 10픽셀", "배경을 검게", "글자를 옆으로 옮겨", "글자 10픽셀 크게", "더 예쁘게", "글자 크게 하지 마"]) assert.ok(understand(said, nexus).ask, said);
   assert.ok(understand("날개를 붉게", nexus, "crystal").ask);
+});
+
+/** Sentences as people say them (#282): "part.key+10", "=red", "!" goes back to the original. "?" asks and changes nothing. */
+test("spoken Korean: hesitation, corrections, what shall stay, and what refers to the sentence before", () => {
+  const nexus = Object.entries({ crystal: ["수정", "크리스털", "가운데"], ring: ["띠", "고리"], symbol: ["심벌", "별"], wordmark: ["글자", "글씨", "NEXUS"], area1: ["영역 1", "1번 영역"] }).map(([name, names]) => ({ name, label: names[0], names }));
+  const recipe = { wordmark: { dy: 10, scale: 90, color: "red" }, crystal: { color: "red" } };
+  const moved = { recipe, last: { text: "글자를 10픽셀 아래로", chosen: null, changes: [{ part: "wordmark", key: "dy", by: 10 }] } };
+  const red = { recipe, last: { text: "수정을 붉게", chosen: null, changes: [{ part: "crystal", key: "color", to: "red" }] } };
+  const short = r => r.ask ? "?" : r.commands ? r.commands[0] + (r.times ?? "") : (r.revise ? "~" : "") + r.changes.map(c => `${c.part}.${c.key}${c.restore ? "!" : c.to !== undefined ? `=${c.to}` : (c.by > 0 ? "+" : "") + c.by}`).join(" ");
+  const all = (past, chosen, list) => { for (const [said, meant] of Object.entries(list)) assert.equal(short(understand(said, nexus, chosen, past)), meant, said); };
+  all({ recipe }, null, {
+    "음 저기 글자를 어 십 픽셀 아래로 내려줘": "wordmark.dy+10", "어 그 가운데 수정만 음 조금 더 밝게 해 주세요": "crystal.light+8", "글자를 글자를 조금 더 크게": "wordmark.scale+5",
+    "글자를 10픽셀 아니 5픽셀 아래로": "wordmark.dy+5", "글자를 붉게 아니 파랗게 해줘": "wordmark.color=blue", "글자를 아니 수정을 붉게": "crystal.color=red", "글자를 크게 아니 작게": "wordmark.scale-10",
+    "글자를 10픽셀 아래로 아니 위로": "wordmark.dy-10", "붉게 아니 글자를": "wordmark.color=red", "글자를 붉게 아니 10픽셀 아래로": "wordmark.dy+10", "글자를 붉게 아니": "?",
+    "수정 말고 띠만 붉게": "ring.color=red", "수정이 아니라 띠를 붉게": "ring.color=red", "수정을 빨강 말고 파랑으로": "crystal.color=blue",
+    "가운데 수정만 붉게 하고 나머지는 그대로 둬": "crystal.color=red", "수정만 붉게 나머지는 그대로": "crystal.color=red", "수정만 붉게 하고 다른 데는 건드리지 마": "crystal.color=red",
+    "글자는 건드리지 말고 수정만 붉게": "crystal.color=red", "글자랑 띠는 그대로 수정만 초록색": "crystal.color=green", "글자는 크기는 그대로 두고 색만 붉게": "wordmark.color=red",
+    "글자는 그대로 두고 글자를 크게": "?", "글자는 그대로": "?", "글자 크게 하지 마": "?", "전부 붉게": "?", "글자 빼고 다 붉게": "?", "수정, 띠 붉게": "crystal.color=red ring.color=red",
+    "영역 1을 파랗게 하고 글자는 스무 픽셀 위로": "area1.color=blue wordmark.dy-20", "글자를 스물다섯 픽셀 왼쪽으로": "wordmark.dx-25", "글자 굵기 1.5픽셀 굵게": "wordmark.thick+1.5",
+    "글자가 너무 커": "wordmark.scale-5", "글자를 덜 굵게": "wordmark.thick-1", "글자 간격이 너무 넓어": "wordmark.space-3",
+    "글자 색을 네이비로 하고 5픽셀 위로 올리고 띠는 조금 밝게": "wordmark.color=navy wordmark.dy-5 ring.light+8",
+    "세 번 되돌려": "undo3", "되돌려": "undo", "전부 원래대로": "reset", "원래대로": "?", "글자 색만 원래대로": "wordmark.color!", "크기만 되돌려줘": "wordmark.scale!", "색만 원래대로": "?", "밝기만 원래대로": "?",
+    "크기는 원래대로 하고 글자 색은 파랗게": "wordmark.scale! wordmark.color=blue", "글자 위치를 원래대로": "wordmark.dx! wordmark.dy!", "디자인 제안해줘": "?" });
+  all(moved, "wordmark", { "아니 5픽셀": "~wordmark.dy+5", "아니 위로": "~wordmark.dy-10", "아니 글자 말고 심벌을": "~symbol.dy+10", "아니야 취소해줘": "undo", "아니": "?",
+    "조금 더": "wordmark.dy+5", "조금만 더": "wordmark.dy+5", "한 번 더": "wordmark.dy+10", "더 많이": "wordmark.dy+20", "반대로": "~wordmark.dy-10", "너무 많아": "wordmark.dy-5",
+    "색만 원래대로": "wordmark.color!", "글자만 되돌려줘": "wordmark.all!", "그거 붉게": "wordmark.color=red" });
+  all(red, "crystal", { "아니 파랗게": "~crystal.color=blue", "아니 띠를": "~ring.color=red", "조금 더": "?", "더 밝게": "crystal.light+15" });
+  // Without a sentence before, nothing is carried over.
+  all({}, null, { "조금 더": "?", "아니 5픽셀": "?", "색만 원래대로": "?" });
+  assert.deepEqual(apply(recipe, [{ part: "wordmark", key: "color", restore: true }, { part: "crystal", key: "all", restore: true }]), { wordmark: { dy: 10, scale: 90 } });
+  assert.ok(understand("붉게", []).ask, "no parts yet: asks to mark one");
 });
 
 test("moving, thickness, size, spacing and colour change exactly the named part", async () => {
@@ -107,7 +138,7 @@ test("the approved originals: the same colours as design_edit.py, and every pixe
   }
   for (const item of items.filter(i => i.edit?.recipe && i.file)) { // approved on the phone: made again from the list
     const parent = items.find(i => i.id === item.parent);
-    assert.equal((await finish(open(await load(parent.file), book[parent.id]), item.edit.recipe)).sha256, item.sha256, item.id);
+    assert.equal((await finish(open(await load(book[parent.id].pixels?.file ?? parent.file), book[parent.id], item.edit.areas), item.edit.recipe)).sha256, item.sha256, item.id);
   }
   const design = open(await load("design/approved/ab-workspace-logo-2.png"), book["ab-workspace/logo@2"]);
   const done = await finish(design, { letters: { thick: -2, scale: 95 }, bar: { color: "red", scale: 90 } });
@@ -121,7 +152,40 @@ test("the approved originals: the same colours as design_edit.py, and every pixe
 test("an unregistered file: its shapes are found, and a ground of several colours is refused", () => {
   assert.deepEqual(open(drawn()).parts.map(p => p.label), ["요소 1", "요소 2", "요소 3", "요소 4"]);
   const mixed = drawn(); for (let i = 0; i < 200 * 3 * 60; i++) mixed.data[i] = i / 200 & 255;
-  assert.throws(() => open(mixed), /한 가지 색/);
+  const seen = open(mixed);
+  assert.deepEqual(seen.parts, [], "it opens all the same (#282)");
+  assert.match(seen.note, /한 가지 색/);
+});
+
+test("a part marked by finger on a picture that cannot be divided changes alone", async () => {
+  // A ground of many colours; on it a white ring with a hole, and a dark square.
+  const width = 160, height = 120, data = new Uint8Array(width * height * 3), ring = (x, y) => { const d = Math.hypot(x - 50, y - 60); return d < 30 && d > 12; }, square = (x, y) => x >= 110 && x < 140 && y >= 40 && y < 70;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(ring(x, y) ? [250, 250, 250] : square(x, y) ? [20, 20, 22] : [40 + x, 90 + y, 200 - x], (y * width + x) * 3);
+  const picture = { width, height, step: 3, data }, touch = outline(mark(picture, [[28, 60]], [], 30), width, height), loop = outline(mark(picture, [], [[[105, 35], [145, 35], [145, 75], [105, 75]]], 0), width, height);
+  assert.ok(touch.split(".").length <= 480 && touch.length < 2400);
+  const areas = { area1: { label: "고리", line: touch }, area2: { label: "영역 2", line: loop } }, design = open(picture, null, areas);
+  assert.deepEqual(design.parts.map(p => [p.name, p.label, p.free]), [["area1", "고리", false], ["area2", "영역 2", false]]);
+  const done = await finish(design, { area1: { color: "red" }, area2: { light: 40 } });
+  assert.equal(done.check.outside, 0);
+  assert.deepEqual(at(done.picture, 50, 60), at(picture, 50, 60), "the hole is not part of the ring");
+  assert.deepEqual(at(done.picture, 80, 110), at(picture, 80, 110));
+  const [r, g, b] = at(done.picture, 28, 60);
+  assert.ok(r > 180 && g < 60 && b < 60, `white takes the colour: ${r},${g},${b}`);
+  assert.throws(() => render(design, { area1: { dx: 5 } }), /지어내야/);
+  assert.equal(outline(new Uint8Array(100), 10, 10), "");
+  for (const [bad, why] of [[{ area1: { label: "<b>", line: touch } }, /형식/], [{ area1: { label: "가", line: "1.2.3" } }, /형식/], [{ area1: { label: "가", line: "1.1.900.1.900.900" } }, /밖/], [{ __proto: { label: "가", line: touch } }, /형식/], [[], /목록/]]) assert.throws(() => open(picture, null, bad), why);
+});
+
+test("the approved logos that came as WebP: every part can be changed, and nothing else moves (#282)", async () => {
+  for (const id of ["ab-workspace/logo@3", "bch/logo@1"]) {
+    const entry = book[id], bytes = fs.readFileSync(new URL(entry.pixels.file, root));
+    assert.equal(await digest(bytes), entry.pixels.sha256);
+    const design = open(await decode(bytes), entry), marks = { area1: { label: "점", line: "700.300.760.300.760.360.700.360" } };
+    for (const part of design.parts) { const r = render(design, { [part.name]: { color: "purple" } }), check = guard(design.picture, r.picture, r.allowed); assert.ok(check.ok && check.inside > 1000, `${id} ${part.name}`); }
+    const wish = { letters: { color: "red" }, area1: { light: -20 } }, done = await finish(open(design.picture, entry, marks), wish), next = follow(entry, done, marks);
+    assert.equal(next.pixels, undefined);
+    assert.ok(open(done.picture, next).parts.some(p => p.name === "area1"), "the next edit can begin from it");
+  }
 });
 
 test("numbers add up from the original and read as words", () => {

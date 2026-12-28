@@ -4,6 +4,7 @@
 design_studio.py take 이슈번호    makes the same picture again from the issue, compares its SHA-256, registers it as the
                                 current version and replaces the app's icons. Refuses, and changes nothing, if anything differs.
 design_studio.py make ID '{"wordmark":{"dy":10}}' 결과.png     the same edit without the screen, as a draft
+design_studio.py copy ID         the PNG copy of a WebP original, for "pixels" in design/regions.json
 """
 import argparse
 import datetime
@@ -27,18 +28,19 @@ def order(body):
     if len(blocks) != 1:
         raise Refused("이슈에 DESIGN STUDIO의 기록이 없거나 여러 개입니다")
     found = json.loads(blocks[0])
-    if not isinstance(found, dict) or set(found) != {"v", "parent", "parent_sha256", "recipe", "sha256"} or found["v"] != 1 or not isinstance(found["recipe"], dict):
+    if not isinstance(found, dict) or set(found) - {"areas"} != {"v", "parent", "parent_sha256", "recipe", "sha256"} or found["v"] != 1 or not isinstance(found["recipe"], dict) \
+            or not isinstance(found.get("areas", {}), dict):
         raise Refused("DESIGN STUDIO의 기록 형식이 아닙니다")
     return found
 
 
-def make(items, name, recipe, out, root=ROOT):
+def make(items, name, recipe, out, root=ROOT, areas=None):
     item = next((i for i in items if i["id"] == name), None)
     if not item or item["state"] != "approved":
         raise Refused(f"{name}은 현재 승인본이 아닙니다. 새 승인본에서 다시 고쳐야 합니다")
     if not item["file"] or approved.digest(root / item["file"]) != item["sha256"]:
         raise Refused("원본 파일이 없거나 승인된 것과 다릅니다")
-    done = subprocess.run(["node", str(root / "scripts" / "design_render.mjs"), str(root / item["file"]), json.dumps(recipe), str(out)],
+    done = subprocess.run(["node", str(root / "scripts" / "design_render.mjs"), str(root / item["file"]), json.dumps(recipe), str(out), json.dumps(areas or {})],
                           capture_output=True, text=True, timeout=120)
     if done.returncode:
         raise Refused(done.stderr.strip().removeprefix("거부: ")[:500])
@@ -51,14 +53,15 @@ def take(items, number, root=ROOT, read=None):
     wish = order(issue["body"])
     with tempfile.TemporaryDirectory() as folder:
         out = pathlib.Path(folder) / "result.png"
-        parent, made = make(items, wish["parent"], wish["recipe"], out, root)
+        areas = wish.get("areas", {})
+        parent, made = make(items, wish["parent"], wish["recipe"], out, root, areas)
         if wish["parent_sha256"] != parent["sha256"] or made["sha256"] != wish["sha256"]:
             raise Refused(f"다시 만든 결과가 승인한 것과 다릅니다. 승인 {wish['sha256']}, 지금 {made['sha256']}")
         link = f"https://github.com/{approved.REPO}/issues/{number}"
         written = datetime.datetime.fromisoformat(issue["created_at"].replace("Z", "+00:00"))
         item = approved.add(items, parent["project"], parent["asset"], f"{parent['describe']}. 바꾼 것: {json.dumps(made['recipe'], ensure_ascii=False)}",
                             source=f"승인본 {parent['id']}에서 DESIGN STUDIO로 만듦 (#{number})", sha256=made["sha256"], evidence=link, draft=True,
-                            parent=parent["id"], edit={"recipe": made["recipe"]})
+                            parent=parent["id"], edit={"recipe": made["recipe"], **({"areas": areas} if areas else {})})
         approved.got(items, item["id"], out, root)
         try:
             approved.approve(items, item["id"], (written + datetime.timedelta(hours=9)).date().isoformat(), link, root, read)
@@ -79,6 +82,9 @@ def icons(item, made, root=ROOT):
     def around(box, by):
         return ",".join(str(v) for v in (max(0, box[0] - by), max(0, box[1] - by), box[2] + by, box[3] + by))
     command = [sys.executable, str(root / "scripts" / "brand_assets.py"), str(root / item["file"]), "--app", str(root / app), "--name", f"{prefix}-{max(names) + 1}"]
+    cut = made["entry"].get("cut")
+    if cut:  # nothing in this logo can move, so it is cut as the original was
+        return [command + ["--box", ",".join(map(str, cut["box"]))] + (["--round"] if cut.get("round") else [])]
     # A narrow margin where a wide one would leave the plain ground (a rounded card), or, for the small icon of the symbol alone, meet other artwork.
     smalls = [["--small", around(made["boxes"][made["icon"]], by)] for by in (4, 2, 1)] if made["icon"] else [[]]
     return [command + ["--box", around(made["union"], by)] + small for by in (9, 2) for small in smalls]
@@ -101,10 +107,24 @@ def register(entry, name, path=None):
     path.write_text(json.dumps(book, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
+def copy(items, name, root=ROOT):
+    """A WebP original as PNG, pixel for pixel. Programs decode a lossy file differently; the approval needs the same pixels everywhere."""
+    from PIL import Image  # only here: Pillow is needed once for each such original
+    item = next((i for i in items if i["id"] == name), None)
+    if not item or not item["file"] or approved.digest(root / item["file"]) != item["sha256"]:
+        raise Refused("원본 파일이 없거나 승인된 것과 다릅니다")
+    target = root / "design" / "editable" / f"{pathlib.Path(item['file']).stem}.png"
+    target.parent.mkdir(exist_ok=True)
+    with Image.open(root / item["file"]) as opened:
+        opened.convert("RGB").save(target, optimize=True, icc_profile=None)
+    return {"file": target.relative_to(root).as_posix(), "sha256": approved.digest(target)}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("take").add_argument("issue", type=int)
+    sub.add_parser("copy").add_argument("id")
     one = sub.add_parser("make")
     one.add_argument("id")
     one.add_argument("recipe", type=json.loads)
@@ -112,6 +132,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     items = approved.load()
     try:
+        if args.command == "copy":
+            print(json.dumps(copy(items, args.id)))
+            return 0
         if args.command == "make":
             made = make(items, args.id, args.recipe, args.out)[1]
             print(json.dumps({k: made[k] for k in ("sha256", "recipe", "inside", "outside", "boxes")}, ensure_ascii=False))
