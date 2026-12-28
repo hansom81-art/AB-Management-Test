@@ -8,7 +8,6 @@ const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
 
 const shots = process.env.SHOTS;
-const PICTURE = "docs/archive/" + JSON.parse(fs.readFileSync("docs/archive/manifest.webmanifest")).icons[1].src;
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "video-archive-"));
 let server;
 
@@ -46,7 +45,7 @@ async function main() {
   await page.goto(url);
   await page.click("text=첫 영상 등록하기");
   await page.fill("input[type=url]", "https://youtu.be/SYNTH-demo2?si=copied");
-  await page.click("text=분석하기");
+  await page.click("button:text-is('등록하기')");
   await page.waitForSelector("h2:has-text('저녁 산책')");
   assert.match(await page.textContent("#view"), /검수 대기.*의료 조언이 아닙니다.*독립 검증 안 됨/s);
 
@@ -248,7 +247,6 @@ async function main() {
   await new Promise(done => server.once("exit", done));
   fs.rmSync(path.join(folder, "archive.db"));
   url = await serve("--provider", "keep");
-  await context.route("https://i.ytimg.com/**", r => r.fulfill({ path: PICTURE }));
   await context.route("https://www.youtube-nocookie.com/**", r => r.fulfill({ contentType: "text/html", body: "<p>player</p>" }));
   await page.setViewportSize({ width: 344, height: 882 });
   await page.goto(`${url}#add`);

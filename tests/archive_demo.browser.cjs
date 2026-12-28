@@ -95,6 +95,7 @@ async function main() {
   await page.click("text=보관하기");
   await page.waitForSelector("h2:has-text('파이썬으로')");
   assert.match(await page.textContent("#view"), /업무·IT/);
+  assert.deepEqual(asked.filter(r => r.includes("AAAAAAAAAAA") && !r.startsWith(`GET ${url}`)), [], "nothing is asked about a visitor's own link before it is played");
   await page.click("text=▶ 재생");
   await page.frameLocator(".player iframe").locator("text=player").waitFor();
   assert.equal(await page.getAttribute("a:has-text('YouTube에서 열기')", "href"), "https://www.youtube.com/watch?v=AAAAAAAAAAA");
@@ -125,7 +126,7 @@ async function main() {
   assert.deepEqual([manifest.id, manifest.startUrl, manifest.scope], [url, url, url]);
   const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
   assert.deepEqual(installabilityErrors.filter(e => e.errorId !== "in-incognito"), []);
-  assert.deepEqual(asked.filter(r => !r.startsWith(`GET ${url}`) && !/^GET https:\/\/(i\.ytimg\.com\/vi|www\.youtube-nocookie\.com\/embed)\/(WP6g1zump_o|AAAAAAAAAAA)[/?]/.test(r)), []);
+  assert.deepEqual(asked.filter(r => !r.startsWith(`GET ${url}`) && !/^GET https:\/\/(i\.ytimg\.com\/vi\/WP6g1zump_o\/|www\.youtube-nocookie\.com\/embed\/AAAAAAAAAAA\?)/.test(r)), []);
   assert.deepEqual(problems, []);
   assert.equal(await page.evaluate(() => fetch("./").then(() => "sent", () => "blocked")), "blocked");
   const other = await context.newPage();

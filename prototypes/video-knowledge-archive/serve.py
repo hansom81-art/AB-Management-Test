@@ -19,8 +19,8 @@ WEB = pathlib.Path(__file__).parent / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".png": "image/png", ".webmanifest": "application/manifest+json"}
 FILES = {f"/{p.relative_to(WEB).as_posix()}": p for p in WEB.rglob("*") if p.is_file()} | {"/": WEB / "index.html"}
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://i.ytimg.com; connect-src 'self'; "
-       "frame-src https://www.youtube-nocookie.com; "  # YouTube's own thumbnails and player, nothing else.
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+       "frame-src https://www.youtube-nocookie.com; "  # YouTube's own player, asked for only when it is tapped.
        "manifest-src 'self'; worker-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 LARGEST = 20_000_000
@@ -98,9 +98,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if done["created"]:
                 if type(sent.get("title")) is str and sent["title"].strip():
                     store.edit(done["id"], {"title": sent["title"].strip()[:200]})
-                if hasattr(server.provider, "about"):
-                    store.learn(done["id"], **server.provider.about(store.get(done["id"])["url"]))
-                else:
+                if server.provider.name != "keep":  # Keeping asks nobody: the owner decides what YouTube learns (#310).
                     server.analyze(done["id"])
             return done,
         if route == ("GET", "videos", True, None):
@@ -116,6 +114,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == ("POST", "videos", True, "analyze"):
             server.analyze(key, fill=sent.get("fill") is True)
             return {},
+        if route == ("POST", "videos", True, "about") and hasattr(server.provider, "about"):
+            store.learn(key, **server.provider.about(store.get(key)["url"] or ""))
+            return store.get(key),
         if route == ("POST", "videos", True, "url"):
             return store.attach(key, sent.get("url")),
         if route == ("POST", "videos", True, "decision"):
@@ -144,7 +145,7 @@ def main():
     top.add_argument("--port", type=int, default=8068)
     top.add_argument("--store", default="~/.video-knowledge-archive/archive.db", help="where records are kept")
     top.add_argument("--provider", choices=("keep", "mock", "gemini", "relay"), default="keep",
-                     help="keep analyses nothing and asks YouTube for title and picture; gemini sends the link to Google and needs GEMINI_API_KEY; mock sends nothing; "
+                     help="keep analyses nothing and asks YouTube for a title only when told to; gemini sends only the public test videos to Google and needs GEMINI_API_KEY; mock sends nothing; "
                           "relay takes public test videos only and leaves link and answer in a public log")
     top.add_argument("--relay-ref", default="main", help="branch whose gemini-check workflow answers the relay")
     top.add_argument("--daily", type=int, default=20, help="most Gemini requests in one day (UTC)")
