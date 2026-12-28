@@ -14,6 +14,7 @@
 | 홈 › 달력 | [공동 일정](shared-schedule.md)의 예시. 날짜별 제목과 상태, 목록으로 보기, 등록, 고치기, 이력, 임박 일정. 안건의 후속 일정도 함께 보이며 안건에서만 고친다 |
 | 경영지원 업무현황 (`#status`) | 맨 위에 [업무 대장 화면 자체](#업무-대장을-화면-안에-바로-표시-277), 그다음 대시보드와 원본 시트의 링크. 아래에 업무일지, 협조 요청, 안건, 프로젝트, 알림. 이전 주소 `#systems`도 여기로 온다 |
 | 경영지원 통합관리 (`#manage`) | 내선번호대장, 관리 앱, 대장·자료의 링크 등록(등록 전에는 `미등록`), AI Lab, 자료실 |
+| 통합관리 › 날짜별 개인 업무자료 (`#records`, #281) | [날짜별 자료](work-records.md)의 예시. 달력, 날짜로 가기, 모든 날짜 검색, 남은 할 일, 정정과 이력. 실제 자료는 본인만 여는 비공개 앱에 있다 |
 | 업무 현황 › 달력 | 월 전체의 발생, 진행, 완료, 예정 표시. 날짜를 누르면 그날의 기록과 예정 |
 | 업무 현황 › 안건 | 한 사건의 여러 날 기록을 발생부터 완료까지 이어서 보기. 후속 일정, 다음 조치, 추천, 업체 후보, 고친 이력 |
 | 업무 현황 › 협조 요청 | 다른 부서의 요청과 거기에 연결된 안건 |
@@ -87,6 +88,8 @@
 | `systems.js` | 업무 시스템의 목록, 링크 검사와 저장, 화면 |
 | `schedule.js`, `planner.js` | 공동 일정의 규칙과 달력 화면. 비공개 웹 앱도 같은 파일을 쓴다 |
 | `links.js` | 통합관리의 링크 등록 |
+| `records.js`, `recordplan.js`, `recordview.js`, `recorddemo.js` | [날짜별 개인 업무자료](work-records.md)의 규칙, 달력 등록, 화면, 지어낸 예시 |
+| `records/` | 비공개 개인 업무자료의 설치 안내와 코드 |
 | `plan/` | 비공개 공동 일정의 설치 안내와 코드 |
 | `app.js`, `ui.js`, `style.css` | 나머지 화면과 배치 |
 | `base.css` | [공통 디자인](app-design.md)의 복사본 |
@@ -96,6 +99,7 @@
 
 ```
 python3 prototypes/shared-schedule/build.py
+python3 prototypes/work-records/build.py
 python3 -c "import sys, pathlib; sys.path.insert(0, 'scripts'); import dashboard_version as d; d.main(pathlib.Path('docs/workspace'))"
 ```
 
