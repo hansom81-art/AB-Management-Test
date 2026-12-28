@@ -1,11 +1,18 @@
 import contextlib
 import datetime
+import email.message
+import http.client
+import http.server
 import io
 import json
+import os
 import pathlib
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
+import urllib.response
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).parents[1]
@@ -432,6 +439,98 @@ class Channel(Case):
         self.assertEqual((asked, len(feed.read(got, self.KEY))), ([feed.ADDRESS + self.KEY], 3))
         self.fails("unreachable", feed.fetch, self.KEY, mock.Mock(side_effect=OSError("down")))
         self.fails("channel", feed.fetch, "x&y=1", mock.Mock(side_effect=AssertionError))
+
+    def answers(self, *replies):
+        """The real opener with YouTube's side made up: (status, Location or body) for each request in turn."""
+        asked, left = [], list(replies)
+
+        class Made(urllib.request.HTTPSHandler):
+            def https_open(self, request):
+                asked.append(request.full_url)
+                status, what = left.pop(0)
+                head = email.message.Message()
+                if 300 <= status < 400 and what is not None:
+                    head["Location"] = what
+                body = what.encode() if status == 200 else b""
+                got = urllib.response.addinfourl(io.BytesIO(body), head, request.full_url, status)
+                got.msg = "made up"
+                return got
+        return asked, urllib.request.build_opener(urllib.request.ProxyHandler({}), feed.Stay, Made).open
+
+    def test_only_the_other_known_address_is_followed_and_once(self):
+        new, old = feed.ADDRESS + self.KEY, feed.OLDER + self.KEY
+        self.assertEqual(new, f"https://www.youtube.com/xml/feeds/videos.xml?channel_id={self.KEY}")
+        for first in [(status, old) for status in (301, 302, 303, 307, 308)] + [(302, old.removeprefix("https://www.youtube.com")), (404, None), (410, None)]:
+            with self.subTest(first):
+                asked, get = self.answers(first, (200, self.FEED))
+                self.assertEqual((len(feed.read(feed.fetch(self.KEY, get), self.KEY)), asked), (3, [new, old]))
+        for second in ((301, new), (302, old), (404, None), (403, None)):
+            with self.subTest(second=second):
+                asked, get = self.answers((301, old), second)
+                self.fails("unreachable", feed.fetch, self.KEY, get)
+                self.assertEqual(asked, [new, old])
+
+    def test_no_other_redirect_is_followed(self):
+        new, old = feed.ADDRESS + self.KEY, feed.OLDER + self.KEY
+        for place in (new, old.replace("https", "http", 1), old.replace("www.youtube.com", "example.com"), old.replace("www.", ""), "//example.com/feeds/videos.xml",
+                      old.replace("youtube.com", "youtube.com.example.com"), old.replace("www.", "www.youtube.com@"), old.replace(".com/", ".com:444/"),
+                      old.replace("000001", "000002"), old + "&x=1", old + "#x", old.replace("feeds", "other"), old.replace("channel_id", "user"),
+                      "https://consent.youtube.com/m?continue=" + old, "javascript:alert(1)", "file:///etc/passwd", "https://[bad", "", None):
+            with self.subTest(place):
+                asked, get = self.answers((302, place))
+                self.fails("unreachable", feed.fetch, self.KEY, get)
+                self.assertEqual(asked, [new])
+
+    def test_a_refusal_says_where_it_came_from(self):
+        def why(get):
+            with self.assertRaises(archive.Bad) as got:
+                feed.fetch(self.KEY, get)
+            return got.exception.where
+        for status in (403, 429, 500):
+            asked, get = self.answers((status, None))
+            self.assertEqual((why(get), len(asked)), (f"feed: HTTP {status}", 1))
+        self.assertEqual(why(self.answers((302, "https://example.com/secret"))[1]), "feed: redirect refused, HTTP 302")
+        for error in (OSError("down"), http.client.IncompleteRead(b"")):
+            self.assertEqual(why(mock.Mock(side_effect=error)), "feed: no connection")
+
+        class Refuse(http.server.BaseHTTPRequestHandler):
+            def do_CONNECT(self):
+                self.send_error(403)
+
+            def log_message(self, *_):
+                pass
+        with http.server.HTTPServer(("127.0.0.1", 0), Refuse) as proxy:
+            threading.Thread(target=proxy.serve_forever, daemon=True).start()
+            through = urllib.request.ProxyHandler({"https": f"http://127.0.0.1:{proxy.server_port}"})
+            with mock.patch.dict(os.environ, {"no_proxy": "", "NO_PROXY": ""}):
+                self.assertIn("YouTube not reached", why(urllib.request.build_opener(through, feed.Stay).open))
+            proxy.shutdown()
+
+    def test_no_more_than_the_limit_is_read(self):
+        got = feed.fetch(self.KEY, self.answers((200, self.FEED + " " * feed.SIZE * 2))[1])
+        self.assertEqual(len(got), feed.SIZE + 1)
+        self.fails("feed", feed.read, got, self.KEY)
+
+    def test_the_form_of_the_guides_example_is_read(self):
+        """The example in Google's guide, rebuilt from search excerpts (the page was not reachable) with its placeholders filled in."""
+        text = f'''<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+          <link rel="hub" href="https://pubsubhubbub.appspot.com"/>
+          <link rel="self" href="{feed.ADDRESS}{self.KEY}"/>
+          <title>YouTube video feed</title>
+          <updated>2015-04-01T19:05:24.552394234+00:00</updated>
+          <entry>
+            <id>yt:video:synthetic01</id>
+            <yt:videoId>synthetic01</yt:videoId>
+            <yt:channelId>{self.KEY}</yt:channelId>
+            <title>Video title</title>
+            <link rel="alternate" href="http://www.youtube.com/watch?v=synthetic01"/>
+            <author><name>Channel title</name><uri>http://www.youtube.com/channel/{self.KEY}</uri></author>
+            <published>2015-03-06T21:40:57+00:00</published>
+            <updated>2015-03-09T19:05:24.552394234+00:00</updated>
+          </entry>
+        </feed>'''
+        got = feed.read(text.encode(), self.KEY)
+        self.assertEqual([(v["id"], v["title"], v["channel"], v["published"].year) for v in got], [("synthetic01", "Video title", "Channel title", 2015)])
 
     def test_the_same_queue_and_quota(self):
         self.desk.take(URL % A, "own")
