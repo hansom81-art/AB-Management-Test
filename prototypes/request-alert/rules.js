@@ -59,9 +59,9 @@ function readRows(values, config, policy) {
   const at = FIELDS.map(f => (config.cols[f.id] ? header.indexOf(squash(config.cols[f.id])) : -1));
   const lost = FIELDS.filter((f, i) => config.cols[f.id] && at[i] < 0);
   if (at[TITLE] < 0 || lost.length) throw new Error(`시트의 양식이 바뀌었습니다. 찾지 못한 열: ${lost.map(f => f.name).join(", ") || "요청 내용"}`);
-  return values.slice(config.row + 1).map(line => FIELDS.map((f, i) => (at[i] < 0 ? "" : String(line[at[i]] ?? "").trim())))
-    .filter(cells => squash(cells[TITLE]))
-    .map(cells => ({ cells, dated: /\d\D+\d/.test(cells[DATE]), marks: cells.slice(0, MARKED).map(mark),
+  return values.slice(config.row + 1).map((line, i) => ({ place: { [config.gid]: config.row + 1 + i }, cells: FIELDS.map((f, i) => (at[i] < 0 ? "" : String(line[at[i]] ?? "").trim())) }))
+    .filter(({ cells }) => squash(cells[TITLE]))
+    .map(({ cells, place }) => ({ cells, place, dated: /\d\D+\d/.test(cells[DATE]), marks: cells.slice(0, MARKED).map(mark),
       done: policy.doneWords.map(squash).includes(squash(cells[MARKED])),
       urgent: policy.urgentWords.map(squash).includes(squash(cells[MARKED - 1])) }));
 }
@@ -89,7 +89,8 @@ function merge(lists) {
     for (const row of rows) {
       const name = row.marks.join("."), nth = (count.get(name) ?? 0) + 1, id = `${name}#${nth}${row.dated ? "" : `@${tab}`}`;
       count.set(name, nth);
-      if (seen.has(id)) seen.get(id).done = seen.get(id).done || row.done; else seen.set(id, row);
+      const same = seen.get(id);
+      if (same) { same.done = same.done || row.done; Object.assign(same.place, row.place); } else seen.set(id, row);
     }
   });
   return [...seen.values()];
@@ -127,10 +128,43 @@ function gist(cells, policy) {
   return [group, about].filter(Boolean).join(" · ").slice(0, 60);
 }
 
+const WHO = [2, 3, DATE]; // department, person, date
+/** Another request number, or another department, person and date altogether: not an edit of the same request. */
+const stranger = (a, b) => (a[0] && b[0] && a[0] !== b[0]) || (WHO.some(i => a[i] && b[i]) && !WHO.some(i => a[i] && a[i] === b[i]));
 /**
- * Compares the sheet with what was known. Position is never used, so sorting and inserting rows change nothing.
- * When it cannot tell an edit from a new request it says new: one alert too many is better than a missed request.
- * items: { i: id, m: marks, a: first seen, s: read, d: done in the app, x: done in the sheet, g: gone since,
+ * For rows whose words are unknown: the request that stood in the same place at the last look, so the cell was not empty before.
+ * Rows that are recognised show how far their neighbours have moved. `sorted` when the order itself changed and places say nothing.
+ */
+function places(live, rows, pair) {
+  const found = [];
+  let sorted = false;
+  for (const gid of new Set([].concat(...rows.map(r => Object.keys(r.place))))) {
+    const here = rows.filter(r => gid in r.place).sort((a, b) => a.place[gid] - b.place[gid]), was = new Map(live.filter(x => x.p && gid in x.p).map(x => [x.p[gid], x]));
+    const shift = row => { const x = pair.get(row); return x && x.p && gid in x.p ? row.place[gid] - x.p[gid] : null; };
+    const above = [], below = [];
+    let last = -1, near = null;
+    here.forEach((row, i) => {
+      const by = shift(row);
+      if (by != null) { near = by; if (row.place[gid] - by < last) sorted = true; last = row.place[gid] - by; }
+      above[i] = near;
+    });
+    near = null;
+    for (let i = here.length - 1; i >= 0; i--) { const by = shift(here[i]); if (by != null) near = by; below[i] = near; }
+    here.forEach((row, i) => {
+      if (pair.has(row)) return;
+      for (const by of new Set([above[i] ?? below[i] ?? 0, below[i] ?? above[i] ?? 0])) {
+        const x = was.get(row.place[gid] - by);
+        if (x && !stranger(x.m, row.marks)) found.push({ row, x, like: x.m.filter((m, i) => m && m === row.marks[i]).length });
+      }
+    });
+  }
+  return { sorted, found: found.sort((a, b) => b.like - a.like) };
+}
+
+/**
+ * Compares the sheet with what was known. A request is new when its title cell was empty at the last look and is filled now (#261).
+ * Its words are looked for first, wherever they stand, so sorting and inserting rows change nothing. The place is used for the rest.
+ * items: { i: id, m: marks, p: row by tab, a: first seen, s: read, d: done in the app, x: done in the sheet, g: gone since,
  *   u: urgent, n: alerts sent, t: next alert, e: edited }
  */
 function compare(items, rows, now, policy, newId) {
@@ -151,11 +185,23 @@ function compare(items, rows, now, policy, newId) {
   match(all, m => m[0], (a, b) => same(a, b) > 0);
   match(live, m => m[TITLE], (a, b) => !(a[0] && b[0]) && !(a[DATE] && b[DATE] && a[DATE] !== b[DATE])
     && same(a, b) * 2 >= a.filter((m, i) => i && m && b[i]).length);
+  const { sorted, found } = places(live, rows, pair), copies = new Map();
+  // Sorted and edited within the same minute, or saved by a version that kept no places: the same department, person and date.
+  if (sorted || !live.some(x => x.p)) match(live, m => WHO.map(i => m[i]).filter(Boolean).join("."), (a, b) => !stranger(a, b));
+  else for (const { row, x } of found) {
+    if (pair.has(row) || copies.has(row)) continue;
+    if (!taken.has(x)) { pair.set(row, x); taken.add(x); } else if (Object.keys(x.p).length > 1) copies.set(row, x);
+  }
 
   const added = [], next = [];
   for (const row of rows) {
     let x = pair.get(row);
-    if (!x) {
+    if (!x && copies.has(row)) { // carried over to another month and then edited in one of the two
+      const from = copies.get(row);
+      x = { ...from, i: newId(), m: row.marks, e: now, s: from.s ?? now };
+      delete x.g;
+      old.push(x);
+    } else if (!x) {
       x = { i: newId(), m: row.marks, a: now };
       if (first) x.s = now; // what was there before the start is not news
       else { x.t = policy.newAnytime || (row.urgent && policy.urgentAnytime) ? now : working(now, policy); added.push(x.i); }
@@ -165,13 +211,15 @@ function compare(items, rows, now, policy, newId) {
       if (row.urgent && !x.u && x.t && policy.urgentAnytime) x.t = Math.min(x.t, now);
       delete x.g;
     }
-    if (row.done) x.x = 1; else delete x.x;
+    x.p = row.place;
+    // Finished is as good as read: taking the mark away later is a change of an old request, not a new one.
+    if (row.done) { x.x = 1; x.s = x.s ?? now + 1; } else delete x.x;
     if (row.urgent) x.u = 1; else delete x.u;
     row.id = x.i;
   }
   const here = new Set(rows.map(r => r.id));
   for (const x of old) {
-    if (!here.has(x.i) && x.g == null) x.g = now;
+    if (!here.has(x.i)) { delete x.p; if (x.g == null) x.g = now; }
     if (!x.g || now - x.g < DAY) next.push(x); // cut now, pasted back a minute later: still the same request
   }
   return { items: next, added, first };

@@ -70,7 +70,7 @@ function list() {
   const group = (title, items, open) => {
     if (!items.length) return null;
     const ul = el("ul", { class: "list" }, items.slice(0, 100).map(x => el("li", {}, el("button", { type: "button", click: act(() => detail(x.id)) },
-      el("span", {}, badges(x)), el("strong", {}, cell(x, "title")), el("span", { class: "soft" }, [cell(x, "dept"), cell(x, "person"), cell(x, "date")].filter(Boolean).join(" · "))))));
+      el("span", {}, badges(x)), el("strong", {}, cell(x, "title")), el("span", { class: "soft" }, [cell(x, "dept"), cell(x, "person"), cell(x, "date"), x.edited && "시트에서 수정됨"].filter(Boolean).join(" · "))))));
     return open ? [el("h2", {}, `${title} ${items.length}건`), ul] : el("details", {}, el("summary", {}, `${title} ${items.length}건`), ul);
   };
   const of = (state, old) => all.filter(x => x.state === state && x.old === old);
@@ -124,7 +124,8 @@ function health() {
 }
 /** Which code is running here, and whether a newer one matters. Only the public number is read; nothing is sent. */
 function running() {
-  const box = el("div", { class: "panel", id: "running" }, el("h2", {}, "코드"), soft(`코드 버전 ${data.version}`));
+  const box = el("div", { class: "panel", id: "running" }, el("h2", {}, "코드"), soft(`코드 버전 ${data.version}`),
+    data.on && data.set && soft(data.health.code === data.version ? "자동 확인도 이 버전으로 실행됩니다." : "자동 확인이 이 버전으로 실행된 기록이 아직 없습니다. 1~5분 뒤 다시 여세요."));
   fetch(`${data.site}version.json`, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }).then(r => r.json()).then(latest => {
     if (!Number.isInteger(latest.level)) throw new Error("version.json");
     if (latest.level <= data.level) return box.append(soft("바꿀 필요가 없습니다."));
@@ -156,7 +157,8 @@ function settings(found) {
         el("li", {}, "온 알림을 길게 누르고 설정을 여세요."), el("li", {}, "‘팝업으로 표시’를 켜고 소리와 진동을 고르세요. 브라우저가 만드는 알림은 처음에 팝업이 꺼져 있을 수 있습니다."),
         el("li", {}, "휴대폰 설정 → 배터리 → 백그라운드 사용 제한 → 절전 예외 앱에 알림을 켠 브라우저(Chrome 또는 삼성 인터넷)와 AB WORKSPACE를 넣으세요."), el("li", {}, "방해 금지 모드에서는 소리가 나지 않습니다.")))),
     !found && projects(),
-    found || !data.set ? connect(found) : el("div", { class: "panel" }, el("h2", {}, "시트"), data.months && el("p", {}, `확인하는 탭: ${data.months.good.join(", ")}`), data.health.ok && soft(`마지막으로 확인한 시각: ${when(data.health.ok)}`),
+    found || !data.set ? connect(found) : el("div", { class: "panel" }, el("h2", {}, "시트"), el("p", {}, data.months ? `확인하는 탭: ${data.months.good.join(", ")}` : "연결한 탭 하나만 확인합니다. 탭 이름이 ‘26년 12월’ 같으면 다음 달 탭도 자동으로 확인합니다."),
+      data.health.wide && soft(`${when(data.health.wide.at)}부터 다음 달 탭도 자동으로 확인합니다. 다시 연결할 필요가 없습니다.${data.health.wide.quiet ? ` 연결할 때 이미 있던 다른 달 탭의 요청 ${data.health.wide.quiet}건은 알리지 않고 목록에만 넣었습니다.` : ""}`), data.health.ok && soft(`마지막으로 확인한 시각: ${when(data.health.ok)}`),
       el("div", { class: "row" }, button("시트 다시 연결", () => { data.set = false; settings(); }), data.on && button("확인 멈추기", async () => { await call("stop"); await reload(); settings(); }, "멈췄습니다", "danger"))),
     el("div", { class: "panel", id: "preview" }, el("h2", {}, "알림 내용"),
       check("preview", "알림에 신청 내용의 요지 보이기", p.preview),
