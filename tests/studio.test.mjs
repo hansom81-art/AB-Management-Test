@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import zlib from "node:zlib";
-import { clean, decode, digest, encode, finish, follow, guard, mark, open, outline, render } from "../docs/dashboard/studio-engine.js";
-import { apply, describe, understand } from "../docs/dashboard/studio-words.js";
+import { clean, decode, digest, encode, finish, follow, guard, mark, open, outline, render, sketch } from "../docs/dashboard/studio-engine.js";
+import { apply, codes, describe, understand } from "../docs/dashboard/studio-words.js";
+import { PALETTES, colorName, fromHsv, hexOf, isColor, readHex, toHsv, toRgb } from "../docs/dashboard/studio-color.js";
 
 const root = new URL("../", import.meta.url), book = JSON.parse(fs.readFileSync(new URL("design/regions.json", root), "utf8"));
 const items = JSON.parse(fs.readFileSync(new URL("design/approved.json", root), "utf8"));
@@ -108,7 +109,6 @@ test("what cannot be done honestly is refused", async () => {
   await assert.rejects(finish(design, {}), /바뀐 것이 없습니다/);
   const nexus = open(await load("design/approved/nexus-logo-2.png"), book["nexus/logo@2"]);
   assert.throws(() => render(nexus, { crystal: { dx: 5 } }), /지어내야/);
-  assert.throws(() => render(nexus, { crystal: { color: "black" } }), /흰색, 회색, 검은색/);
   assert.throws(() => render(nexus, { symbol: { thick: 2 } }), /여러 색/);
   const other = drawn(), allowed = new Uint8Array(200 * 120);
   other.data[0] ^= 1;
@@ -195,4 +195,54 @@ test("numbers add up from the original and read as words", () => {
   assert.deepEqual(recipe, { bar: { scale: 121, dy: -3 } });
   assert.deepEqual(describe(recipe, parts), ["막대: 크기 121%, 위로 3px"]);
   assert.deepEqual(clean(apply(recipe, [{ part: "bar", key: "scale", to: 100 }, { part: "bar", key: "dy", by: 3 }]), parts), {});
+});
+
+test("a HEX code and the colours of the palettes, typed or said (#300)", () => {
+  for (const [text, code] of [["#FF8800", "#ff8800"], ["ff8800", "#ff8800"], [" #f80 ", "#ff8800"], ["#ff88", null], ["#gg0000", null], ["", null], ["#ff880011", null]]) assert.equal(readHex(text), code, text);
+  for (const hex of ["#000000", "#ffffff", "#ff8800", "#0a1730", "#f8c8dc", "#00ff01", "#7f7f80"]) assert.equal(fromHsv(toHsv(hex)), hex);
+  assert.deepEqual(toHsv("#ff0000"), [0, 100, 100]);
+  const all = Object.values(PALETTES).flatMap(([, list]) => list.map(([c]) => c));
+  assert.ok(all.length === 48 && new Set(all.map(hexOf)).size === 48 && all.every(c => isColor(c) && colorName(c) !== c));
+  const parts = [{ name: "wordmark", label: "글자", names: ["글자"] }, { name: "crystal", label: "수정", names: ["수정"] }];
+  const color = said => { const r = understand(said, parts); return r.ask ? "?" : r.changes.map(c => (c.key === "color" ? c.to : `${c.key}${c.to ?? c.by}`)).join(" "); };
+  for (const [said, meant] of Object.entries({
+    "글자를 #FF8800으로": "#ff8800", "글자를 #f80으로 바꿔": "#ff8800", "글자를 FF8800으로": "#ff8800", "글자를 샵 FF 88 00으로": "#ff8800", "글자를 샵 에프에프팔팔공공으로": "#ff8800", "글자 색상 코드 비 씨 디 일 삼 사로": "#bcd134",
+    "글자를 헥스 코드 0a1b3c로 해줘": "#0a1b3c", "글자를 #f80 으로 하고 10픽셀 아래로": "#ff8800 dy10", "글자를 #ff8800 10픽셀 아래로": "#ff8800 dy10", "글자를 #f80 100픽셀 아래로": "#ff8800 dy100",
+    "글자를 샵 이이팔팔공공으로": "?", "글자를 샵 에프에프팔팔공으로": "?", "글자를 #ff88로": "?",
+    "글자를 파스텔 분홍으로": "#f8c8dc", "글자를 연한 파란색으로": "#b9cdf5", "글자를 파스텔톤의 초록으로": "#bfe3c0", "글자를 진한 초록으로": "#0f4d2a", "글자를 어두운 회색으로": "#5c6066", "글자를 버건디로": "#6e1423", "글자를 올리브색으로": "#55601c",
+    "글자를 민트색으로 바꿔줘": "#b8ead6", "글자를 갈색으로 아니 베이지로": "#dccbb0", "글자를 붉게": "red", "글자를 진하게": "sat20", "글자를 연하게": "sat-20", "글자를 10픽셀 올리고 크림색으로": "dy-10 #f3ead3",
+  })) assert.equal(color(said), meant, said);
+  assert.equal(codes("beaded 크게", [{ names: ["beaded"] }]).text, "beaded 크게", "the name of a layer is not a colour");
+  assert.deepEqual(describe({ wordmark: { color: "#f8c8dc" }, crystal: { color: "#123456" } }, parts), ["글자: 색 파스텔 분홍 #f8c8dc", "수정: 색 #123456"]);
+});
+
+test("a shaded part takes the exact colour, not only its hue, and keeps light and shade (#300)", async () => {
+  const design = open(await load("design/approved/nexus-logo-2.png"), book["nexus/logo@2"]), { width, height, step } = design.picture;
+  const middle = (picture, allowed) => { // of the pixels that belong to the part
+    const sum = [0, 0, 0]; let n = 0;
+    for (let i = 0; i < width * height; i++) if (allowed[i]) { n++; for (let k = 0; k < 3; k++) sum[k] += picture.data[i * step + k]; }
+    return sum.map(v => v / n);
+  };
+  const seen = {};
+  for (const color of ["#f8c8dc", "#7a1c4e", "#dccbb0", "black", "#ffffff"]) {
+    const made = render(design, { crystal: { color } }), check = guard(design.picture, made.picture, made.allowed);
+    assert.equal(check.outside, 0);
+    const got = middle(made.picture, made.allowed), want = toRgb(hexOf(color));
+    seen[color] = got;
+    assert.ok(got.every((v, k) => Math.abs(v - want[k]) < 60), `${color}: ${got.map(Math.round)} for ${want}`);
+    const tones = new Set(); for (let i = 0; i < width * height; i++) if (made.allowed[i]) tones.add(made.picture.data[i * step]);
+    assert.ok(tones.size > 60, `${color}: the facets are still there (${tones.size})`);
+  }
+  assert.ok(seen["#f8c8dc"][1] - seen["#7a1c4e"][1] > 80, "a pastel and a deep tone of one hue differ");
+  // The quick picture under the finger has the colours of the full one.
+  const large = open(await decode(fs.readFileSync(new URL(book["bch/logo@1"].pixels.file, root))), book["bch/logo@1"]);
+  for (const [name, color] of [["disc", "#b9cdf5"], ["letters", "#7a1c4e"], ["disc", "red"]]) {
+    const wish = { rim: { color: "purple" }, [name]: { color, light: 5 } }, quick = sketch(large, wish, name).picture, full = render(large, wish).picture, by = Math.ceil(full.width / 640);
+    let off = 0;
+    for (let y = 0; y < quick.height; y++) for (let x = 0; x < quick.width; x++) for (let k = 0; k < 3; k++) off += Math.abs(quick.data[(y * quick.width + x) * quick.step + k] - full.data[(y * by * full.width + x * by) * full.step + k]);
+    assert.ok(quick.width === Math.ceil(full.width / by) && off / (quick.width * quick.height * 3) < 1, `${name} ${color}: ${off / (quick.width * quick.height * 3)}`);
+  }
+  // The outline of the part is remembered between two colours; another part in between must not get it.
+  const fresh = async wish => render(open(await load("design/approved/nexus-logo-2.png"), book["nexus/logo@2"]), wish).picture.data;
+  for (const wish of [{ ring: { color: "#dccbb0" } }, { crystal: { color: "red" }, ring: { color: "red" } }, { crystal: { color: "red" }, ring: { light: 10 } }]) assert.deepEqual(render(design, wish).picture.data, await fresh(wish));
 });
