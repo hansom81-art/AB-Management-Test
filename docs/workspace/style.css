@@ -11,9 +11,13 @@ footer { display: grid; gap: var(--s1); justify-items: start; padding-bottom: va
 
 .eyebrow { color: var(--soft); font-size: var(--tiny); font-weight: 600; letter-spacing: .08em; }
 .head { display: grid; gap: var(--s1); }
-.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.cards .item { align-content: space-between; gap: var(--s3); min-height: 150px; }
+/* The two menus come first, large and side by side (issue 277). One column only when text is enlarged so much that a name would break. */
+.home .head { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.home .title { font-size: var(--sub); font-weight: 600; letter-spacing: 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: 12px; }
+.cards .item { gap: 12px; padding: 16px 14px; }
 .cards .words { display: grid; gap: 4px; }
+.cards .item strong { font-size: 1.25rem; font-weight: 700; line-height: 1.3; }
 .icon { width: 32px; height: 32px; color: var(--go); fill: none; stroke: currentcolor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .list { display: grid; gap: 12px; padding: 0; list-style: none; }
@@ -70,7 +74,7 @@ td a.selected { box-shadow: inset 0 0 0 2px var(--go); }
 main > .button { justify-self: start; }
 .tries { display: flex; flex-wrap: wrap; gap: var(--s1); }
 
-/* The shared schedule: the calendar is the largest thing on the home screen (issue 274). */
+/* The shared schedule: the calendar is right below the two menus and as wide as the page (issues 274, 277). */
 .home, .main-plan, .planner, .beside { display: grid; align-content: start; gap: var(--s2); min-width: 0; }
 .main-plan > .button { justify-self: start; }
 .planner h3 { outline: 0; }
@@ -131,7 +135,12 @@ legend { padding: 0; color: var(--soft); font-size: var(--sub); }
 
 .tabs a { padding: 4px 2px; font-size: var(--tiny); text-align: center; }
 
-@media (min-width: 640px) { header, main, footer { padding-inline: var(--s3); } }
+@media (min-width: 640px) {
+  header, main, footer { padding-inline: var(--s3); }
+  .cards .item { grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-content: center; align-items: center; padding: 20px var(--s3); }
+  .cards .item strong { font-size: 1.5rem; }
+  .cards .icon { width: 44px; height: 44px; }
+}
 @media (min-width: 900px) {
   .tabs { max-width: 1280px; margin: 0 auto; padding-inline: var(--s3); }
   .tabs a { padding-inline: 18px; font-size: .9375rem; }
@@ -141,11 +150,6 @@ legend { padding: 0; color: var(--soft); font-size: var(--sub); }
   .views a { flex: none; padding-inline: 18px; }
   .choices { max-width: 480px; }
   .cards { gap: var(--s2); }
-  .cards .item { min-height: 200px; padding: var(--s3); }
-  .cards .item strong { font-size: 1.25rem; }
-  .home { grid-template-columns: minmax(0, 32fr) minmax(0, 68fr); grid-template-rows: auto 1fr; gap: var(--s2) var(--s3); }
-  .home .main-plan { grid-column: 2; grid-row: 1 / 3; }
-  .home .cards { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .beside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .launch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -47,10 +47,10 @@ function home() {
     .map(e => ({ day: d, id: e.case.id, title: e.plan.text === e.case.title ? e.case.title : `${e.case.title}: ${e.plan.text}`, href: `#work/cases/${e.case.id}` })));
   return [el("div", { class: "home" },
     el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
-    el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다." }),
-      real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")),
     el("div", { class: "cards" }, ...Object.entries(HUBS).map(([id, h]) =>
-      el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))))];
+      el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
+    el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다." }),
+      real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")))];
 }
 const menu = list => el("ul", { class: "list" }, list.map(([href, name, text]) => el("li", {}, el("a", { class: "row", href }, el("span", { class: "words" }, el("strong", {}, name), soft(text))))));
 const hub = id => [el("div", { class: "head" }, el("h2", { class: "title" }, HUBS[id].name), el("p", { class: "soft" }, HUBS[id].text)),
