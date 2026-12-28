@@ -86,6 +86,9 @@ const S = { view: "dept", month: null, pick: "", status: "", q: "", ...store.get
 /** Served by the owner's Apps Script (#269), the script reads the sheet. In Claude the viewer's Drive connector does. */
 const SCRIPT = typeof google === "object" && google.script ? google.script.run : null;
 const call = name => new Promise((ok, no) => SCRIPT.withSuccessHandler(ok).withFailureHandler(no)[name]());
+/** AB WORKSPACE shows the script's page inside its own (#277). It is told only that there is something to see. Any other site gets nothing. */
+const HOME = "https://hansom81-art.github.io", TOP = SCRIPT ? [...(location.ancestorOrigins ?? [])].pop() : undefined, INSIDE = TOP === HOME;
+const STRANGER = Boolean(TOP) && !INSIDE && TOP !== "https://script.google.com" && !/^https:\/\/[\w-]+\.googleusercontent\.com$/.test(TOP);
 let server = null, drawn = "", data = null, diff = null, drive, stamp = "", full = 0, checked = 0, busy = false, timer = 0, last = null;
 const clock = ms => new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Seoul" }).format(ms);
 
@@ -142,6 +145,7 @@ async function check(force) {
     say(`${text}${data ? ` 아래는 ${clock(full)}에 읽은 내용입니다.` : ""}${gone ? "" : ` ${Math.ceil(rest / 60000)}분 뒤 자동으로 다시 시도합니다.`}`, true);
   } finally {
     busy = false; $("now").disabled = false;
+    if (INSIDE) window.top.postMessage({ ledger: "shown" }, HOME);
     if (!last) timer = setTimeout(() => !document.hidden && check(), rest); // what only the viewer can fix is not repeated
   }
 }
@@ -158,7 +162,7 @@ function take(tabs, seen) {
 async function fromScript() {
   const got = await call("ledger");
   server = got.sync;
-  if (got.app) { $("requests").href = got.app; $("requests").hidden = false; }
+  if (got.app) { $("requests").href = got.app; $("requests").hidden = false; if (INSIDE) $("requests").target = "_blank"; }
   if (got.link) $("sheet").href = got.link;
   if (got.error) throw Object.assign(new Error(got.error), { gone: got.gone });
   const now = JSON.stringify(got.tabs);
@@ -234,7 +238,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && !l
 if (FILE) $("sheet").href = `https://docs.google.com/spreadsheets/d/${FILE}/edit`;
 if (/^https:/.test(OLD)) $("old").href = OLD; else $("old").hidden = true;
 if (SCRIPT) say("시트를 읽는 중입니다.");
-check();
+if (STRANGER) { $("now").disabled = true; say("다른 사이트 안에서는 업무 대장을 보여 주지 않습니다.", true); } else check();
 }
 </script>
 </body>

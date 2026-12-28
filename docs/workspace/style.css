@@ -125,6 +125,11 @@ legend { padding: 0; color: var(--soft); font-size: var(--sub); }
 .unset { display: flex; flex-wrap: wrap; gap: 0 12px; }
 
 /* Work systems */
+.live > .button { justify-self: start; }
+.live iframe { position: absolute; width: 1px; height: 1px; border: 0; visibility: hidden; }
+.live.shown { padding: 12px; }
+.live.shown h3 { display: none; } /* The ledger brings its own title. */
+.live.shown iframe { position: static; width: 100%; height: min(78dvh, 900px); border-radius: 12px; visibility: visible; }
 .launch { display: grid; gap: 12px; margin-block: var(--s1); }
 .launch > * { min-height: 52px; }
 .launch a { border-color: var(--go); color: var(--go); font-weight: 600; }

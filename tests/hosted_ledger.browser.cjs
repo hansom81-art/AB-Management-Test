@@ -1,6 +1,98 @@
 // The ledger as the owner's Apps Script serves it (#269), in a real Chromium. Made-up requests only.
 const assert = require("node:assert"), path = require("node:path"), { chromium } = require("playwright"), { world } = require("./request_alert_world.cjs"), { month, ask } = require("./live_ledger_book.cjs");
 const APP = "https://script.google.com/macros/s/TEST_id-1/exec", SHOTS = process.env.SHOTS;
+const HOME = "https://hansom81-art.github.io", APPS = "https://n-test-script.googleusercontent.com", DOCS = path.join(__dirname, "../docs");
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+
+/** AB WORKSPACE shows the ledger at the top of 업무현황 (#277). Google is played as it is: its page, a frame of another address in it, and its refusal to be framed. */
+async function inside(browser, w) {
+  const start = async (size, { old = false, login = false, site = HOME, scheme = "light" } = {}) => {
+    const context = await browser.newContext({ viewport: size, locale: "ko-KR", timezoneId: "Asia/Seoul", colorScheme: scheme, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
+    await context.exposeFunction("server", (name, args) => { try { return { ok: w.run(name, ...args) }; } catch (e) { return { no: e.message }; } });
+    await context.addInitScript(origin => {
+      if (location.origin !== origin) return;
+      const runner = (ok, no) => new Proxy({}, { get: (_, name) => name === "withSuccessHandler" ? f => runner(f, no) : name === "withFailureHandler" ? f => runner(ok, f)
+        : (...args) => { window.server(name, args).then(r => ("no" in r ? no(new Error(r.no)) : ok(r.ok))); } });
+      window.google = { script: { run: runner() } };
+    }, APPS);
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url()), html = (body, headers = {}) => route.fulfill({ contentType: "text/html; charset=utf-8", body, headers });
+      if (url.origin === "https://script.google.com") {
+        if (login) return route.fulfill({ status: 302, headers: { location: "https://accounts.google.com/signin" } });
+        const out = w.code_("doGet")({ parameter: Object.fromEntries(url.searchParams) });
+        return html(`<body style="margin:0"><iframe src="${APPS}/page${url.search}" style="position:absolute;border:0;width:100%;height:100%"></iframe>`, old || out.frames !== "all" ? { "X-Frame-Options": "SAMEORIGIN" } : {});
+      }
+      if (url.origin === APPS) return html(w.code_("doGet")({ parameter: Object.fromEntries(url.searchParams) }).html);
+      if (url.origin !== site) return route.abort();
+      if (site !== HOME) return html(`<iframe src="${APP}?v=ledger" width="800" height="600"></iframe>`);
+      const file = path.join(DOCS, url.pathname.replace("/AB-Management-Test/", "/").replace(/\/$/, "/index.html"));
+      return require("node:fs").existsSync(file) ? route.fulfill({ contentType: TYPES[path.extname(file)], body: require("node:fs").readFileSync(file) }) : route.fulfill({ status: 404, body: "" });
+    });
+    const page = await context.newPage();
+    page.wrong = [];
+    page.on("pageerror", e => page.wrong.push(e.message));
+    await page.clock.install({ time: new Date(w.now) });
+    if (site !== HOME) { await page.goto(`${site}/`); return page; }
+    await page.goto(`${HOME}/AB-Management-Test/workspace/`);
+    await page.evaluate(a => self.requestDoor.set(a), APP); // as the alerts leave it on the phone: nothing to register
+    await page.click('.cards a[href="#status"]');
+    return page;
+  };
+  const ledger = page => page.frames().find(f => f.url().startsWith(APPS));
+
+  for (const [name, size, more] of [["pc", { width: 1280, height: 800 }], ["fold", { width: 344, height: 882 }], ["phone", { width: 390, height: 844 }], ["dark", { width: 390, height: 844 }, { scheme: "dark" }]]) {
+    const page = await start(size, more);
+    await page.waitForSelector(".live.shown");
+    const f = ledger(page), box = await page.locator(".live iframe").boundingBox();
+    await f.getByText("닫은 동안 적은 요청").first().waitFor(); // what the sheet holds now, without another press
+    assert.ok(box.y < size.height / 2 && box.height > size.height / 2 && box.width > size.width * 0.8, `${name}: ${JSON.stringify(box)}`);
+    assert.ok(box.y < (await page.locator(".system").boundingBox()).y, `${name}: above the links`);
+    assert.ok(await f.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: the ledger is not wider than its frame`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
+    assert.equal(await f.locator("#requests").getAttribute("target"), "_blank"); // it does not take AB WORKSPACE away
+    assert.equal(await page.locator('main .list a[href="#work"]').count(), 1); // the menus below are still there
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `inside-${name}.png`) });
+    // It follows the sheet while it is open.
+    if (name === "pc") {
+      w.values.push(ask(5, "2026-12-28", "열어 둔 동안 적은 요청"));
+      for (let i = 0; i < 6; i++) { await page.clock.runFor(60000); await new Promise(r => setTimeout(r, 100)); }
+      await f.getByText("열어 둔 동안 적은 요청").first().waitFor();
+    }
+    // Another screen and back: shown again. The home screen keeps its calendar.
+    await page.click(".tabs a[href='#home']");
+    await page.waitForSelector(".planner .month");
+    await page.click(".tabs a[href='#status']");
+    await page.waitForSelector(".live.shown");
+    // The address is not written into the public app's storage, and a removed one takes the ledger away.
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+    assert.deepEqual(page.wrong, [], name);
+    await page.context().close();
+  }
+  // The code before this one, or no login: no empty or broken frame, but one press and the reason.
+  for (const how of [{ old: true }, { login: true }]) {
+    const page = await start({ width: 390, height: 844 }, how), go = page.locator(".live > .button");
+    await go.waitFor();
+    assert.equal(await go.getAttribute("href"), `${APP}?v=ledger`); // at once, before the wait is over
+    await new Promise(r => setTimeout(r, 300));
+    await page.clock.runFor(16000);
+    await page.getByText("이 화면 안에 업무 대장을 표시하지 못했습니다").waitFor();
+    assert.equal(await page.locator(".live.shown").count(), 0);
+    assert.equal(await page.locator(".live iframe").isVisible(), false);
+    if (SHOTS && how.old) await page.screenshot({ path: path.join(SHOTS, "inside-refused.png") });
+    // Somebody else's message does not pass for the ledger.
+    await page.evaluate(() => postMessage({ ledger: "shown" }, "*"));
+    await new Promise(r => setTimeout(r, 100));
+    assert.equal(await page.locator(".live.shown").count(), 0);
+    await page.context().close();
+  }
+  // Another site that frames the ledger gets no work data.
+  const page = await start({ width: 900, height: 700 }, { site: "https://example.com" });
+  for (let i = 0; i < 50 && !ledger(page); i++) await new Promise(r => setTimeout(r, 100));
+  await ledger(page).getByText("다른 사이트 안에서는 업무 대장을 보여 주지 않습니다").waitFor();
+  assert.doesNotMatch(await ledger(page).evaluate(() => document.querySelector("main").innerHTML), /요청</);
+  await page.context().close();
+}
+
 (async () => {
   const w = world("2026-12-28T01:00:00Z"), browser = await chromium.launch(), problems = []; // Monday 10:00 in Korea
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ko-KR", timezoneId: "Asia/Seoul", deviceScaleFactor: SHOTS ? 2 : 1 });
@@ -85,6 +177,8 @@ const APP = "https://script.google.com/macros/s/TEST_id-1/exec", SHOTS = process
   await page.getByRole("button", { name: "지금 확인" }).click();
   await page.getByText("닫은 동안 적은 요청").waitFor();
   assert.deepEqual(problems, []);
+  await page.close();
+  await inside(browser, w);
   await browser.close();
   console.log("ok");
 })().catch(error => { console.error(error); process.exit(1); });

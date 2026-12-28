@@ -423,7 +423,7 @@
     "version": 3,
     "state": "approved",
     "approved_on": "2026-12-28",
-    "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/277",
+    "evidence": "https://github.com/hansom81-art/AB-Management-Test/issues/277#issuecomment-8148205532",
     "describe": "AB WORKSPACE 홈 화면 구성. PC와 휴대폰 모두 맨 위에 경영지원 업무현황과 경영지원 통합관리 두 메뉴를 크게 나란히, 바로 아래에 넓은 월간 달력. 시안 이미지 없이 이슈 #277의 글이 기준. 부제는 home-subtitle이 우선",
     "source": "https://github.com/hansom81-art/AB-Management-Test/issues/277 본문",
     "sha256": null,
