@@ -407,6 +407,16 @@ class AskTest(unittest.TestCase):
         self.assertEqual((ask.settle(self.gh), ask.settle(self.gh)), ([], []))
         self.assertEqual(self.states(), ["failed"])
 
+    def test_an_answer_a_follow_up_issue_carries_does_not_restart_this_one(self):  # regression: #309, two sessions started
+        self.claim()
+        ar.finish(self.led, "s1", "failed", reason="오류")
+        ask.settle(self.gh)
+        self.gh.issues[8] = {**self.gh.issue(8), "body": "후속: #7\nQ-7-1: 시험으로 다시 한다"}
+        self.reply("답변: Q-7-1\n#8로 등록함")
+        ask.settle(self.gh)
+        self.assertEqual((ask.settle(self.gh), self.states()), ([], ["failed"]))
+        self.assertIn("후속 이슈", self.box.get("Q-7-1")["taken"])
+
     def test_finished_duplicate_old_and_foreign_issues_are_left_alone(self):
         self.claim()
         ar.finish(self.led, "s1", "failed", reason="중복: #3")
