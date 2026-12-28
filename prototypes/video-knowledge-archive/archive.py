@@ -21,6 +21,9 @@ YOUTUBE = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com
            "youtube-nocookie.com", "www.youtube-nocookie.com"}
 SECTIONS = json.loads((HERE / "sections.json").read_text(encoding="utf-8"))
 OWNER = "사용자"
+# The only videos a free Gemini key may be sent, with the seconds that may be asked about (Gemini refuses a stretch beyond
+# the end). Its terms rule out personal, sensitive and confidential material, and nobody's consent changes that (#289).
+PUBLIC_TESTS = {"https://www.youtube.com/watch?v=WP6g1zump_o": 50, "https://www.youtube.com/watch?v=jNQXAC9IVRw": 19}
 TRACKING = re.compile(r"utm_.*|fbclid|gclid|si|feature", re.I)
 TABLES = """
 CREATE TABLE videos (id TEXT PRIMARY KEY, url TEXT UNIQUE, duration INTEGER, job TEXT NOT NULL DEFAULT 'idle',

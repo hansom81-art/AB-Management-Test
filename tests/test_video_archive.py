@@ -407,6 +407,7 @@ class GeminiRules(Case):
             self.fails("no_key", analyze.Gemini().ready, DEMO % 1)
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "x"}):
             self.fails("unsupported", analyze.Gemini().ready, "https://example.com/v")
+            self.fails("free_tier", analyze.Gemini().ready, DEMO % 1)
         server = serve.Server(self.path)
         self.addCleanup(server.server_close)
         self.assertIsInstance(server.provider, analyze.Mock)
@@ -436,6 +437,9 @@ class GeminiRules(Case):
         self.addCleanup(stand.server_close)
         self.addCleanup(stand.shutdown)
         gemini = analyze.Gemini(address=f"http://127.0.0.1:{stand.server_port}", wait=self.waits.append)
+        allowed = mock.patch.object(archive, "PUBLIC_TESTS", {DEMO % 1: 600})  # The made-up link only goes to this computer.
+        allowed.start()
+        self.addCleanup(allowed.stop)
         key = self.store.add(DEMO % 1, 600)["id"]
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "not-a-real-key", "NO_PROXY": "127.0.0.1"}):
             self.store.begin(key)

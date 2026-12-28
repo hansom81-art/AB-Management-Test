@@ -93,6 +93,8 @@ class Gemini:
             raise archive.Bad("no_key")
         if not url.startswith("https://www.youtube.com/"):
             raise archive.Bad("unsupported")
+        if url not in archive.PUBLIC_TESTS:
+            raise archive.Bad("free_tier")  # The program cannot tell a free key from a paid one.
         try:
             import google.genai  # noqa: F401
         except ImportError:
