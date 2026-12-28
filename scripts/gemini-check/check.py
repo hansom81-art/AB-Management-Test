@@ -17,6 +17,7 @@ import gemini  # noqa: E402  (reuses its request code and key redaction)
 MODEL = "gemini-3.5-flash-lite"
 VIDEO = "https://www.youtube.com/watch?v=WP6g1zump_o"
 TEXT = "Reply with exactly this word and nothing else: PONG"
+VIDEO_QUESTION = "영상에 나온 도구 이름을 화면에 적힌 그대로 시간순으로 모두 적어 줘."
 BASE = f"{gemini.API}/v1beta"
 
 
@@ -63,7 +64,7 @@ def generate_text(key):
 
 
 def generate_video(key):
-    answer = gemini.ask({"uri": VIDEO}, "영상에 나온 도구 이름을 화면에 적힌 그대로 시간순으로 모두 적어 줘.",
+    answer = gemini.ask({"uri": VIDEO}, VIDEO_QUESTION,
                         model=MODEL, key=key)
     return f"모델 {MODEL}, {answer['total_tokens']} 토큰\n{answer['text']}"
 
@@ -74,6 +75,10 @@ def main(argv=None):
                      help="사용자가 키의 프로젝트가 Free 등급이라고 확인한 뒤에만 사용")
     top.add_argument("--skip-video", action="store_true", help="텍스트 응답만 생성하고 영상 분석은 하지 않음")
     args = top.parse_args(argv)
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        # A changed file is no reason to call Google again (#292). Start the workflow by hand to check the key.
+        print("[생략] PR에서는 Gemini를 호출하지 않음. 키 확인은 workflow를 직접 실행")
+        return 0
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         print("[실패] GEMINI_API_KEY가 이 실행에 전달되지 않음")

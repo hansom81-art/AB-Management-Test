@@ -359,7 +359,7 @@ class Desk:
                     provider.ready(url)
                     provider.may_ask(item["q"])
                     self.store.spend(limit)
-                    question = "영상을 직접 보고 들어 한국어로 답하라. 영상에 없으면 없다고 답하라. 질문: " + item["q"]
+                    question = gemini_relay.ASKED + item["q"]
                     item.update(a=gemini_relay.answered(provider.send(gemini_relay.actions.request("video", question, url, provider.model), getattr(provider, "ref", None)))["text"][:4000],
                                 at=self.now().isoformat())
                     out.append({"video": key, "result": "answered"})

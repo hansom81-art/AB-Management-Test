@@ -42,7 +42,7 @@ class GeminiCheck(unittest.TestCase):
 
         out = io.StringIO()
         with mock.patch.object(self.check.gemini, "_call", side_effect=call), \
-                mock.patch.dict(os.environ, {"GEMINI_API_KEY": key}), contextlib.redirect_stdout(out):
+                mock.patch.dict(os.environ, {"GEMINI_API_KEY": key, "GITHUB_EVENT_NAME": ""}), contextlib.redirect_stdout(out):
             code = self.check.main(list(args))
         self.assertNotIn(KEY, out.getvalue())
         return code, urls, out.getvalue()

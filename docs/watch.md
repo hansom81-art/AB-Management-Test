@@ -4,7 +4,7 @@
 
 - 원본: https://github.com/bradautomates/claude-video (MIT)
 - 고정 버전: 0.3.2, 커밋 `03ceb42f7fa2c4439aca01752118044baabffb8f`
-- 원본과 다른 점: `SKILL.md`에 "Repository rules" 추가, `LICENSE` 포함. 배포용 파일은 제외. 실행 코드는 원본 그대로이다.
+- 원본과 다른 점: `SKILL.md`에 "Repository rules" 추가, `LICENSE` 포함. 배포용 파일은 제외. 실행 코드는 전송 차단(#292)만 다르다: `boundary.py`를 더하고 `gemini.py`, `watch.py`, `whisper.py`가 전송 직전에 이를 거친다. 새 버전으로 바꿀 때 다시 넣어야 하며, 빠지면 `tests/test_send_boundary.py`가 실패한다.
 - 원본 플러그인의 세션 시작 훅은 설치하지 않았다.
 
 ## 사용
@@ -24,14 +24,14 @@
 
 ## 외부 전송
 
-원본 코드는 API 키가 있으면 Gemini로 영상을, Groq나 OpenAI로 음성을 보낼 수 있다. 저장소 규칙으로 `--engine local --no-whisper`만 쓰게 했다. 이것은 Claude에게 주는 지시이며 기술적 차단은 아니므로 API 키를 등록하지 않는다.
+원본 코드는 API 키가 있으면 Gemini로 영상을, Groq나 OpenAI로 음성을 보낼 수 있다. 저장소 규칙으로 `--engine local --no-whisper`만 쓰게 했고, `boundary.py`가 코드로도 막는다(#292). 키가 있어도 정해진 공개 시험 영상과 질문만 Gemini로 가고, 영상 파일과 음성은 올라가지 않는다.
 
 ## 검증 기록
 
 2026-12-25, 병합(#47) 후 새로 시작한 루틴 세션에서 확인했다(#48).
 
 - 스킬 목록에 자동으로 나타났고 `watch` 호출이 성공했다. 계정의 스킬 설정은 바꾸지 않았다.
-- 실행 코드는 원본 v0.3.2 고정 커밋과 바이트 단위로 같다.
+- 당시 실행 코드는 원본 v0.3.2 고정 커밋과 바이트 단위로 같았다.
 - 무작위 글자를 넣은 합성 영상에서 글자와 시각을 모두 맞게 읽었다. 네트워크를 끊어도 화면 추출이 작동했다.
 - 임시 환경의 `yt-dlp`와 로컬 웹 서버로 주소 입력과 자막 읽기도 확인했다. 이 저장소에는 `yt-dlp`를 설치하지 않는다.
 - 미검증: 음성 변환(WhisperX), YouTube(403), PC에서의 사용.

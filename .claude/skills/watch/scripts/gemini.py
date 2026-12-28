@@ -13,8 +13,10 @@ import re
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import boundary
+from boundary import PROMPT_SUFFIX
 from runtime import diagnostic
 
 API = 'https://generativelanguage.googleapis.com'
@@ -32,9 +34,6 @@ _HINTS = {
 }
 DEFAULT_QUESTION = ('Give a thorough summary of this video: what is shown, any on-screen text or code, '
                     'and what is said, in chronological order.')
-PROMPT_SUFFIX = ('\n\nCite an MM:SS (or H:MM:SS) timestamp for every claim about a specific moment. '
-                 'Separate what is seen from what is heard when it matters. If the video does not '
-                 'show or say something needed to answer, say so plainly instead of guessing.')
 
 
 def is_youtube(source: str) -> bool:
@@ -62,10 +61,19 @@ def _error_message(body: bytes) -> str:
         return text
 
 
+class _Stay(HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None  # A redirect would carry the key to another address.
+
+
+_open = build_opener(_Stay).open
+
+
 def _call(method: str, url: str, key: str, *, data=None, headers=None, timeout: float = 60.0):
+    boundary.outgoing(method, url, data, headers)  # Repository rule (#292): nothing passes this line unchecked.
     request = Request(url, data=data, method=method, headers={'x-goog-api-key': key, **(headers or {})})
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with _open(request, timeout=timeout) as response:
             return response.status, dict(response.headers), response.read()
     except HTTPError as exc:
         message = _error_message(exc.read())

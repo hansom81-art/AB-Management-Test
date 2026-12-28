@@ -23,6 +23,7 @@ import uuid
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from boundary import Blocked
 from config import load_api_key, ConfigError
 from runtime import configure_stdio, run_text
 from transcribe import Segments, normalize_segments
@@ -175,6 +176,7 @@ RETRY_BASE_DELAY = 2.0
 
 
 def _post_whisper(endpoint: str, api_key: str, model: str, audio_path: Path) -> dict:
+    raise Blocked("음성 업로드")  # Repository rule (#292): sound is never fixed test material.
     if audio_path.stat().st_size > MAX_UPLOAD_BYTES:
         raise SystemExit("Audio file exceeds the 24,000,000-byte upload budget; split it before upload.")
     fields = {

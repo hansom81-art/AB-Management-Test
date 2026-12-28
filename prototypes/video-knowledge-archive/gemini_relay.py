@@ -18,6 +18,7 @@ import relay as actions  # noqa: E402  (scripts/gemini-check/relay.py)
 PUBLIC_TESTS = archive.PUBLIC_TESTS
 # What GPT asks is written in a private file, so only these synthetic questions may leave.
 PUBLIC_QUESTIONS = {"화면에 나온 점수는 몇 점인가요?", "영상에 나오는 동물은 무엇인가요?"}
+ASKED = "영상을 직접 보고 들어 한국어로 답하라. 영상에 없으면 없다고 답하라. 질문: "  # before one of those
 CATEGORIES = "|".join(archive.CATEGORIES)
 # The relay takes at most 2000 characters, so this is prompt.md and schema.json in short form.
 QUESTION = f"""Watch the frames of this whole video and listen to its sound; a transcript alone is not enough. Write names as shown on screen. Reply with ONE JSON object only: no markdown, no other text.
