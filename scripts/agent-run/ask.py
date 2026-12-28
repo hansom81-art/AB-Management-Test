@@ -234,6 +234,9 @@ def resume(box, q, records):
     if q["state"] == "expired" and not q.get("fallback") and not (
             records and records[-1]["state"] == "blocked" and records[-1].get("waits") == q["id"]):
         return None
+    if q["id"] in moved(box.gh, box.issue):  # that issue starts its own session (#309)
+        box.take(q, "후속 이슈")
+        return None
     ledger = Ledger(box.gh, box.issue)
     tries = [r for r in records if r.get("attempt")]
     last = tries[-1] if tries else {}
