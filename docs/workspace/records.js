@@ -6,7 +6,7 @@ import { realDay, seoul, squeeze } from "./schedule.js";
 export const REC_TYPES = { talk: "업무 대화", search: "업무 검색", action: "조치", memo: "기억할 것", todo: "요청·할 일", next: "일정" };
 export const REC_STATES = { doing: ["진행 중", "go"], done: ["완료", "ok"], plan: ["예정", ""], info: ["참고", ""], off: ["취소", ""] };
 export const REC_SURE = { yes: ["확인", "ok"], no: ["미확인", "ask"] };
-export const REC_HOWS = { manual: "날짜 입력", daily: "매일 예약", call: "통화 요약", fix: "정정" };
+export const REC_HOWS = { manual: "날짜 입력", daily: "매일 예약", chat: "채팅에서 저장", call: "통화 요약", fix: "정정" };
 /** What a day may be called: the word, its colour and its mark. "miss" is a day that nobody collected. */
 export const REC_RESULTS = { ok: ["검색 범위 수집", "ok", "done"], part: ["일부만 수집", "ask", "doing"], none: ["업무 없음", "", "plan"],
   fail: ["수집 실패", "bad", "found"], miss: ["수집 안 됨", "ask", "found"] };
@@ -140,8 +140,11 @@ function resultOf(claimed, scope, taken, held, unfinished, call) {
  * room: { title, ref: the chat's own id, began: the day of its first message, count: chats with exactly this title, only: nothing from another chat }.
  */
 function roomTrouble(room, op, known) {
+  // Saved inside the chat itself: nothing else was searched. GPT does not know that chat's id or title there (#302).
+  if (op.how === "chat" && !(room && room.title)) return { doubts: [] };
   const r = room && typeof room === "object" ? room : {}, m = /^(\d{1,2})\/(\d{1,2})$/.exec(typeof r.title === "string" ? r.title.trim() : "");
   if (!m || `${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` !== op.day.slice(5)) return { refuse: "대화방 제목이 그 날짜가 아님" };
+  if (op.how === "chat") return { doubts: [] };
   if (r.count === 0) return { missing: "그 날짜 제목의 대화방을 찾지 못함" };
   if (realDay(r.began || "") && Math.abs(Date.parse(r.began) - Date.parse(op.day)) > 864e5) return { refuse: "대화방이 시작된 날이 그 날짜와 다름(다른 해일 수 있음)" };
   const out = [];
@@ -183,7 +186,7 @@ function collect(days, op, body, odd) {
   const before = [...day.items.values()].filter(x => !x.dropped).length;
   for (const r of good) mergeItem(day, r, op, run);
   if (call) { day.calls = dayResult(day.calls, run.result, before + good.length); day.runs.push(run); days.set(op.day, day); return; } // calls say nothing about how far the chat was read
-  if (!run.doubts.length && body.result !== "fail") day.room = body.room.ref;
+  if (op.how !== "chat" && !run.doubts.length && body.result !== "fail") day.room = body.room.ref;
   if (summary && run.result !== "fail" && !(day.result === "ok" && run.result === "part")) day.summary = summary;
   day.result = dayResult(day.result, run.result, before + good.length);
   day.runs.push(run);

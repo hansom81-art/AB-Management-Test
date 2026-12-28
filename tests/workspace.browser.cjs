@@ -399,6 +399,13 @@ async function manages(browser, url) {
     assert.match(await page.textContent(".more-links [role=status]"), /같은 이름/);
     await page.click(".more-links >> text=취소");
     await fits(page, `${name} manage set`);
+    await page.goto(`${url}records/`);
+    await page.waitForSelector(".system");
+    assert.match(await page.textContent("main"), /노트북\(PC\)에서만/);
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await fits(page, `${name} records setup`);
+    if (shots) await page.screenshot({ path: `${shots}/${name}-records-setup.png`, fullPage: true });
+    if (!site) assert.match(await copied(page, "project"), /17번 방법.*업무 저장/s);
     await page.goto(`${url}plan/`);
     await page.waitForSelector(".system");
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
@@ -406,6 +413,7 @@ async function manages(browser, url) {
     if (shots) await page.screenshot({ path: `${shots}/${name}-setup.png`, fullPage: true });
     if (!site) {
       assert.match(await copied(page, "manifest"), /USER_ACCESSING/);
+      assert.equal(await copied(page, "address"), "https://script.new");
     }
     await page.click("text=링크 등록");
     await page.fill("[data-link=plan]", APP);
