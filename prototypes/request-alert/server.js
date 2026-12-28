@@ -1,7 +1,7 @@
 // Google Apps Script: reads the sheet, keeps the state, sends the alerts. Runs in the owner's account only.
 const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/";
 /** Raised by hand, only when a change is worth asking the owner to paste the code again. VERSION is added by build.py. */
-const LEVEL = 4;
+const LEVEL = 5;
 /** The public list of deployed projects. New projects and alerts change that file only, never this script. */
 const NEWS = "https://hansom81-art.github.io/AB-Management-Test/install/projects.json";
 const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.notify\.windows\.com)\//;
@@ -53,7 +53,7 @@ function readMonths(config, policy) {
   const proven = load("tabs", [config.gid]), lists = [], good = [], odd = [];
   use.forEach((t, i) => {
     const values = all[i].values ?? [];
-    try { lists.push(readRows(values, { ...config, row: headerRow(values, config) }, policy)); good.push(t); } catch (error) {
+    try { lists.push(readRows(values, { ...config, gid: t.sheetId, row: headerRow(values, config) }, policy)); good.push(t); } catch (error) {
       if (proven.includes(t.sheetId)) throw error;
       odd.push(t.title);
     }
@@ -66,7 +66,14 @@ function readSheet(config, policy) {
   if (config.month) return readMonths(config, policy);
   const list = tabs(config.sheet), tab = list.find(t => t.sheetId === config.gid);
   if (!tab) throw new Error("설정한 탭이 시트에 없습니다");
-  return { rows: readRows(table(config.sheet, tab.title), config, policy), extra: list.filter(t => !config.known.includes(t.sheetId)).map(t => t.sheetId) };
+  const values = table(config.sheet, tab.title);
+  return { rows: readRows(values, config, policy), extra: list.filter(t => !config.known.includes(t.sheetId)).map(t => t.sheetId), month: monthOf(tab.title), head: values[config.row] };
+}
+/** A connection made before months were followed, or whose tab got a month's name since: the same one, with the later months (#261). */
+function widened(config, { month, head }) {
+  const cols = { ...config.cols }, used = Object.values(cols).map(squash), names = guess([head]).cols;
+  for (const id of ["category", "ext"]) if (!cols[id] && names[id] && !used.includes(squash(names[id]))) cols[id] = names[id]; // columns that version did not offer
+  return { ...config, cols, month };
 }
 
 function locked(work) {
@@ -187,6 +194,22 @@ const triggers = name => ScriptApp.getProjectTriggers().filter(t => t.getHandler
 function newsOn() {
   if (!load("news", {}).off && !triggers("news").length) ScriptApp.newTrigger("news").timeBased().everyMinutes(5).create();
 }
+/**
+ * Google does not say which version a trigger made by an earlier deployment runs. So the first opening after the code was replaced makes
+ * them again. The new one comes first: a failure leaves the old one working. A paused check stays paused.
+ */
+function renewTriggers() {
+  if (props().getProperty("made") === VERSION) return;
+  locked(() => {
+    for (const [name, minutes] of [["tick", 1], ["news", 5]]) {
+      const old = triggers(name);
+      if (!old.length) continue;
+      ScriptApp.newTrigger(name).timeBased().everyMinutes(minutes).create();
+      old.forEach(t => ScriptApp.deleteTrigger(t));
+    }
+    props().setProperty("made", VERSION);
+  });
+}
 function setNews(on) {
   locked(() => save("news", { done: [], tries: {}, ...load("news", {}), off: !on }));
   if (on) newsOn(); else triggers("news").forEach(t => ScriptApp.deleteTrigger(t));
@@ -211,6 +234,7 @@ function tick() {
   if (!lock.tryLock(1000)) return;
   try {
     const health = load("health", {});
+    health.code = VERSION;
     try {
       check(config, policy, began, today, health);
       Object.assign(health, { ok: Date.now(), fails: 0, error: "" });
@@ -229,12 +253,23 @@ function tick() {
   }
 }
 function check(config, policy, now, today, health) {
-  const before = loadItems(), { rows, extra, good, odd, missing } = readSheet(config, policy);
+  const before = loadItems();
+  let sheet = readSheet(config, policy);
+  const wide = sheet.month ? widened(config, sheet) : null;
+  if (wide) sheet = readSheet(wide, policy);
+  const { rows, extra, good, odd, missing } = sheet;
   // Starting over in silence would mark requests nobody has read as known.
   if (!before) throw new Error("저장된 기록이 없습니다. 설정에서 다시 시작해 주세요.");
-  const { items } = compare(before, rows, now, policy, newId);
+  const { items, added } = compare(before, rows, now, policy, newId);
+  if (wide) {
+    // A month that was already there when the sheet was connected holds old requests. One made since then holds only new ones.
+    const quiet = rows.filter(r => added.includes(r.id) && Object.keys(r.place).every(g => Number(g) !== config.gid && config.known.includes(Number(g)))).map(r => r.id);
+    items.filter(x => quiet.includes(x.i)).forEach(x => { x.s = x.s ?? now; delete x.t; });
+    health.wide = { at: now, quiet: quiet.length };
+  }
   // Saved before sending: a run that dies in between repeats an alert and never loses one.
   if (JSON.stringify(before) !== JSON.stringify(items)) saveItems(items);
+  if (wide) save("config", wide); // after the requests: a run that dies in between does this step again
   if (good && String(load("tabs", [])) !== String(good.map(t => t.sheetId))) save("tabs", good.map(t => t.sheetId));
   let any = false, failed = false;
   const list = due(items, now, policy);
@@ -267,6 +302,7 @@ function check(config, policy, now, today, health) {
 function doGet(e) {
   const url = ScriptApp.getService().getUrl();
   if (/\/exec$/.test(url)) props().setProperty("app", url);
+  try { renewTriggers(); } catch (error) { /* the triggers at hand go on; the next opening tries again */ }
   try { newsOn(); } catch (error) { save("news", { done: [], tries: {}, ...load("news", {}), error: explain(error) }); }
   const { r, s, g, sub } = (e && e.parameter) ?? {};
   const start = JSON.stringify({ r, s, g, sub }).replace(/</g, "\\u003c");
@@ -370,12 +406,11 @@ function start({ sheet, gid, row, cols }) {
     props().deleteProperty("tabs");
     let found;
     try { found = readSheet(config, policy); } catch (error) { if (kept) props().setProperty("tabs", kept); throw error; }
-    let { items } = compare(null, found.rows, now, policy, newId);
-    if (before && old && plan(old) === plan(config)) items = before; // only paused: what came meanwhile is still news
-    else if (before && old && old.sheet === sheet) {
-      const unread = new Set(before.filter(waiting).map(x => x.m[TITLE]));
-      for (const x of items) if (unread.has(x.m[TITLE])) { delete x.s; x.t = working(now, policy); }
-    }
+    // Connected again: what was read, finished or still unread stays so, and what is not known yet is not news.
+    const known = before && old && old.sheet === sheet ? before : null;
+    let { items, added } = compare(known, found.rows, now, policy, newId);
+    if (known && plan(old) === plan(config)) items = before; // only paused: what came meanwhile is still news
+    else items.filter(x => added.includes(x.i)).forEach(x => { x.s = now; delete x.t; });
     saveItems(items);
     save("config", config);
     if (found.good) save("tabs", found.good.map(t => t.sheetId));
