@@ -655,9 +655,9 @@ test("months that were there at the connection are taken over in silence and cou
 test("the change to months survives a run that dies in the middle, and a tab without a month's name stays as it was", () => {
   const w = earlier();
   w.tabs.push(tab(8, "27년 1월", sheetOf(ask(1, "2027-01-02", "누수"))));
-  w.code_("var realSave = saveItems; saveItems = items => { realSave(items); throw new Error('killed'); };");
+  w.code_("var realSave = saveItems; saveItems = items => { realSave(items); throw new Error('killed'); }; var realAudit = audit; audit = () => {};"); // a killed run does not get that far
   assert.deepEqual(w.pass(1), []);
-  w.code_("saveItems = realSave;");
+  w.code_("saveItems = realSave; audit = realAudit;");
   assert.deepEqual(kinds(w.pass(1)), ["new"]);
   assert.deepEqual(w.pass(5), []);
   const v = earlier();
@@ -805,8 +805,118 @@ test("new requests at any hour is a choice of its own, and reminders still wait 
 
 test("all months are read with one call", () => {
   const w = monthly();
+  w.pass(1); // the full check, once a day, reads for itself
   w.tabs.push(tab(8, "27년 1월", sheetOf()), tab(9, "27년 2월", sheetOf()));
   w.batches = 0;
   w.pass(1);
   assert.equal(w.batches, 1);
+});
+
+// ---- The ledger and the full check of 18:00 (#269) ----
+const health = w => JSON.parse(w.props.health);
+
+test("changes are found with no page open, and the longest wait is measured", () => {
+  const w = monthly(), last = w.values.length;
+  w.pass(3);
+  assert.equal(health(w).change, undefined, "looking again changes nothing");
+  for (const [what, edit] of [["added", () => w.values.push(ask(3, "2026-12-30", "누수"))], ["edited", () => { w.values[last][6] = "누수 급함"; }],
+    ["marked", () => { w.values[last][7] = "완료"; }], ["marked", () => { w.values[last][7] = ""; }], ["gone", () => w.values.pop()]]) {
+    edit();
+    w.pass(1);
+    const { at, wait, ...found } = health(w).change;
+    assert.deepEqual([at, wait, found], [w.now, 60000, { added: 0, edited: 0, marked: 0, gone: 0, [what]: 1 }], what);
+  }
+  w.values = [...w.values.slice(0, 7), ...w.values.slice(7).reverse()];
+  w.pass(1);
+  assert.notEqual(health(w).change.at, w.now, "sorting is not a change");
+  // 18:30: every five minutes.
+  w.now = Date.parse("2026-12-30T09:30:00Z");
+  w.pass(5);
+  w.values.push(ask(4, "2026-12-30", "저녁 요청"));
+  w.pass(5);
+  assert.deepEqual([health(w).change.added, health(w).change.wait], [1, 300000]);
+});
+
+test("the full check runs once from 18:00 without a trigger of its own", () => {
+  const w = monthly({}, "2026-12-30T08:50:00Z"); // 17:50
+  w.pass(5);
+  assert.equal(health(w).audit.day, "2026-12-29", "the first one is made up for at once");
+  const made = w.triggers.length, first = health(w).audit.at;
+  w.pass(4); // 17:59
+  assert.equal(health(w).audit.at, first);
+  w.pass(1);
+  const { audit } = health(w);
+  assert.deepEqual([audit.day, audit.at, audit.rows, audit.done, audit.tabs, audit.fixed], ["2026-12-30", Date.parse("2026-12-30T09:00:00Z"), 2, 1, 1, { added: 0, edited: 0, marked: 0, gone: 0 }]);
+  w.pass(300);
+  assert.equal(health(w).audit.at, audit.at);
+  assert.equal(w.triggers.length, made);
+  assert.doesNotMatch(JSON.stringify(w.props), /전구|의자|직원 가|부서 가/);
+});
+
+test("the full check tries again until it succeeds, also when the sheet comes back the next day", () => {
+  const w = monthly({}, "2026-12-30T08:50:00Z");
+  w.pass(5);
+  w.broken = "The caller does not have permission";
+  w.pass(30);
+  assert.deepEqual([health(w).audit.day, health(w).auditError.day], ["2026-12-29", "2026-12-30"]);
+  assert.ok(health(w).auditError.tries > 1);
+  w.now = Date.parse("2026-12-31T00:00:00Z");
+  w.values.push(ask(3, "2026-12-30", "그동안 적은 요청"));
+  w.broken = null;
+  w.pass(1);
+  assert.deepEqual([health(w).audit.day, health(w).audit.rows, health(w).auditError], ["2026-12-30", 3, undefined]);
+  assert.ok(health(w).audit.gap > 14 * 3600000, "how long nothing could be read is kept");
+  assert.equal(unread(w).length, 1);
+});
+
+test("the full check puts right what the state had lost, alerts once and counts a request in two months once", () => {
+  const w = monthly({ newAnytime: true }, "2026-12-30T08:50:00Z");
+  w.tabs.push(tab(8, "27년 1월", sheetOf(ask(1, "2026-12-28", "의자 수리"))));
+  w.pass(5);
+  w.now = Date.parse("2026-12-30T08:59:30Z");
+  // A request is written between the ordinary look and the second reading.
+  const sheets = w.code_("Sheets").Spreadsheets.Values, read = sheets.batchGet;
+  let n = 0;
+  sheets.batchGet = (...a) => { if (++n === 2) w.values.push(ask(3, "2026-12-30", "누수")); return read(...a); };
+  const alerts = w.pass(1);
+  assert.deepEqual([health(w).audit.fixed.added, health(w).audit.rows, health(w).audit.twice, health(w).audit.tabs], [1, 3, 1, 2]);
+  assert.deepEqual(kinds(alerts), ["new"]);
+  assert.deepEqual(w.pass(5).length, 0);
+});
+
+test("a phone that does not answer does not hold up the ledger", () => {
+  const w = monthly({ newAnytime: true }, "2026-12-30T08:59:00Z");
+  w.values.push(ask(3, "2026-12-30", "누수"));
+  w.code = "down";
+  w.pass(3);
+  assert.deepEqual([health(w).change.added, health(w).audit.day, health(w).audit.rows], [1, "2026-12-30", 3]);
+});
+
+test("replacing the code keeps the connection and starts the ledger by itself", () => {
+  const w = earlier();
+  delete w.props.health;
+  w.props.health = JSON.stringify({ ok: w.now, fails: 0 }); // as the earlier version left it
+  const kept = [w.props.devices, w.props.vapid];
+  w.run("doGet", {});
+  assert.deepEqual(w.pass(1), []);
+  assert.deepEqual([w.props.devices, w.props.vapid], kept);
+  assert.deepEqual([health(w).audit.rows, w.triggers.length], [65, 2]);
+  assert.equal(w.run("ledger").sync.on, true);
+});
+
+test("the ledger reads the same from the script as from the exported workbook", async () => {
+  const book = require("./live_ledger_book.cjs"), core = require("../prototypes/live-ledger/core.js"), w = monthly();
+  const rows = [book.ask(1, "2026-12-01", "전구 교체"), book.ask(2, "2026-12-02", "프린터 고장", { done: "완료", note: "부품" })], old = [book.ask(1, "2026-11-02", "누수"), book.ask(2, "2026-12-01", "전구 교체")];
+  w.values = book.month(...rows);
+  w.tabs = [tab(7, "26년 12월"), tab(5, "26년 11월", book.month(...old)), tab(6, "작성 방법", book.month(book.ask(9, "2026-12-01", "예시")))];
+  const got = w.run("ledger");
+  assert.equal(got.error, undefined);
+  assert.deepEqual(w.asked, { valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
+  assert.deepEqual(core.collect(got.tabs), core.collect(await core.readBook(new Uint8Array(book.workbook([["26년 12월", w.values], ["26년 11월", w.tabs[1].values], ["작성 방법", null]])))));
+  assert.equal(core.collect(got.tabs).rows.length, 3);
+  w.broken = "The caller does not have permission";
+  assert.deepEqual([w.run("ledger").tabs, w.run("ledger").gone], [[], true]);
+  w.broken = "Internal error";
+  assert.equal(w.run("ledger").gone, false);
+  assert.equal(world("2026-12-30T01:00:00Z").run("ledger").gone, true, "nothing is connected");
 });

@@ -59,7 +59,7 @@ td.num,.st,.chip{white-space:nowrap}
 <body>
 <header class="band"><div class="wrap">
  <div class="hd"><div><h1>업무협조 요청 대장</h1><div class="mut" id="sum">원본 시트에서 직접 읽습니다</div></div>
-  <div class="act"><button class="btn" id="now" type="button">지금 확인</button><a class="link" id="sheet" target="_blank" rel="noopener noreferrer">원본 시트 열기</a></div></div>
+  <div class="act"><button class="btn" id="now" type="button">지금 확인</button><a class="link" id="requests" target="_top" hidden>업무 요청</a><a class="link" id="sheet" target="_blank" rel="noopener noreferrer">원본 시트 열기</a></div></div>
  <div id="say" role="status">시트를 읽는 중입니다. 처음이면 Google Drive 사용을 묻는 창에서 허용을 눌러 주세요.</div>
  <div id="news" hidden><span id="newsText"></span><button class="btn" id="seen" type="button">확인함</button></div>
  <div id="body1" hidden>
@@ -83,7 +83,10 @@ const FILE = "/*FILE*/", OLD = "/*OLD*/", SERVER = "Google Drive", XLSX = "appli
 const $ = id => document.getElementById(id), esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = { get(k, other) { try { return JSON.parse(localStorage.getItem(`ledger.${k}`)) ?? other; } catch { return other; } }, set(k, v) { try { localStorage.setItem(`ledger.${k}`, JSON.stringify(v)); } catch { /* works without it */ } } };
 const S = { view: "dept", month: null, pick: "", status: "", q: "", ...store.get("view", {}) };
-let data = null, diff = null, drive, stamp = "", full = 0, checked = 0, busy = false, timer = 0, last = null;
+/** Served by the owner's Apps Script (#269), the script reads the sheet. In Claude the viewer's Drive connector does. */
+const SCRIPT = typeof google === "object" && google.script ? google.script.run : null;
+const call = name => new Promise((ok, no) => SCRIPT.withSuccessHandler(ok).withFailureHandler(no)[name]());
+let server = null, drawn = "", data = null, diff = null, drive, stamp = "", full = 0, checked = 0, busy = false, timer = 0, last = null;
 const clock = ms => new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Seoul" }).format(ms);
 
 /* ---- Reading ---- */
@@ -105,41 +108,69 @@ const WHY = {
 function say(text, bad) { $("say").textContent = text; $("say").className = bad ? "bad" : ""; }
 function status() {
   if (!data) return;
+  if (SCRIPT) return sayServer();
   say(`마지막 확인 ${clock(checked)} · 시트 내용은 ${clock(full)}에 읽음${stamp ? ` · 시트 수정 ${clock(Date.parse(stamp))}` : ""} · 열어 두면 근무시간 1분, 그 밖 5분마다 확인`
     + (data.odd.length ? ` · 열 이름이 달라 읽지 못한 탭: ${data.odd.join(", ")}` : ""), data.odd.length > 0);
+}
+const DID = [["added", "새 요청"], ["edited", "수정"], ["marked", "처리 상태"], ["gone", "삭제"]], did = x => DID.filter(([k]) => x[k]).map(([k, t]) => `${t} ${x[k]}건`).join(", ");
+const wait = ms => (ms < 90000 ? `${Math.max(1, Math.round(ms / 1000))}초` : `${Math.round(ms / 60000)}분`);
+/** What this page read just now, and what the script did by itself while no page was open, are said apart. */
+function sayServer() {
+  const { on, at, change, audit, auditError, fails, error } = server, late = on && !(Date.now() - at < 20 * 60000), odd = data.odd.length > 0, missed = auditError && !(audit && audit.day >= auditError.day);
+  say([`이 화면이 시트를 읽음 ${clock(checked)}`,
+    !on ? "서버 자동 확인이 꺼져 있습니다. ‘업무 요청’의 설정에서 다시 시작하세요" : at ? `서버 자동 확인 마지막 성공 ${clock(at)}${late ? " (20분 넘게 멈춤)" : ""}` : "서버 자동 확인을 기다리는 중",
+    fails && error && `최근 자동 확인 ${fails}회 실패: ${error}`,
+    change && `마지막으로 찾은 변경 ${clock(change.at)}: ${did(change)}${change.wait ? ` (적은 뒤 길어도 ${wait(change.wait)} 안에 찾음)` : ""}`,
+    audit ? `18시 전체 점검 ${clock(audit.at)}: ${audit.rows}건 일치${did(audit.fixed) ? `, 바로잡음 ${did(audit.fixed)}` : ""}` : "18시 전체 점검 기록 없음",
+    missed && `18시 점검 ${auditError.tries}회 실패, 자동으로 다시 시도: ${auditError.text}`,
+    odd && `열 이름이 달라 읽지 못한 탭: ${data.odd.join(", ")}`].filter(Boolean).join(" · "), !on || late || odd || missed || fails > 0);
 }
 const ask = (tool, input) => drive.callTool(SERVER, tool, input, { cache: false }); // the sheet's words are not left in a cache
 /** The change time is asked first. The sheet itself is read when it changed, and every ten minutes in case that time is late. */
 async function check(force) {
   if (busy) return;
   busy = true; $("now").disabled = true; clearTimeout(timer);
-  let wait = pause(Date.now()) * 60000;
+  let rest = pause(Date.now()) * 60000;
   try {
-    drive = drive ?? await window.claude?.use("mcp");
-    if (!drive) throw { code: "off" };
-    let seen = "";
-    try { seen = modifiedOf(await ask("get_file_metadata", { fileId: FILE, excludeContentSnippets: true })); } catch (error) { if (WHY[error?.code]?.[1] || error?.code === "rate_limited") throw error; } // the read below still tells
-    if (force || !data || !seen || seen !== stamp || Date.now() - full >= FULL) {
-      const tabs = await readBook(bytesOf(await ask("download_file_content", { fileId: FILE, exportMimeType: XLSX })));
-      if (!tabs.length) throw new Error("이름이 ‘26년 12월’ 같은 탭이 없습니다");
-      const next = collect(tabs);
-      if (!next.rows.length) throw new Error("시트에서 요청을 찾지 못했습니다. 제목 줄의 열 이름을 확인하세요");
-      data = next; stamp = seen; full = Date.now();
-      const base = store.get("base", null);
-      if (!base) store.set("base", snapshot(data.rows));
-      diff = changes(base, data.rows);
-      render();
-    }
+    if (SCRIPT) await fromScript(); else await fromDrive(force);
     checked = Date.now(); last = null; status();
   } catch (error) {
-    const [text, gone] = WHY[error?.code] ?? [`시트를 읽지 못했습니다: ${error?.message ?? error}`];
-    if (gone) { data = null; stamp = ""; for (const id of ["body1", "body2", "news"]) $(id).hidden = true; for (const id of ["list", "left", "right", "kpi", "pick", "listTitle", "leftTitle", "newsText", "sum"]) $(id).replaceChildren(); }
-    wait = Math.max(wait, error?.retryAfterMs ?? 0);
+    const [text, gone] = WHY[error?.code] ?? [`시트를 읽지 못했습니다: ${error?.message ?? error}`, error?.gone];
+    if (gone) { data = null; stamp = drawn = ""; for (const id of ["body1", "body2", "news"]) $(id).hidden = true; for (const id of ["list", "left", "right", "kpi", "pick", "listTitle", "leftTitle", "newsText", "sum"]) $(id).replaceChildren(); }
+    rest = Math.max(rest, error?.retryAfterMs ?? 0);
     last = gone;
-    say(`${text}${data ? ` 아래는 ${clock(full)}에 읽은 내용입니다.` : ""}${gone ? "" : ` ${Math.ceil(wait / 60000)}분 뒤 자동으로 다시 시도합니다.`}`, true);
+    say(`${text}${data ? ` 아래는 ${clock(full)}에 읽은 내용입니다.` : ""}${gone ? "" : ` ${Math.ceil(rest / 60000)}분 뒤 자동으로 다시 시도합니다.`}`, true);
   } finally {
     busy = false; $("now").disabled = false;
-    if (!last) timer = setTimeout(() => !document.hidden && check(), wait); // what only the viewer can fix is not repeated
+    if (!last) timer = setTimeout(() => !document.hidden && check(), rest); // what only the viewer can fix is not repeated
+  }
+}
+function take(tabs, seen) {
+  if (!tabs.length) throw new Error("이름이 ‘26년 12월’ 같은 탭이 없습니다");
+  const next = collect(tabs);
+  if (!next.rows.length) throw new Error("시트에서 요청을 찾지 못했습니다. 제목 줄의 열 이름을 확인하세요");
+  data = next; stamp = seen; full = Date.now();
+  const base = store.get("base", null);
+  if (!base) store.set("base", snapshot(data.rows));
+  diff = changes(base, data.rows);
+  render();
+}
+async function fromScript() {
+  const got = await call("ledger");
+  server = got.sync;
+  if (got.app) { $("requests").href = got.app; $("requests").hidden = false; }
+  if (got.link) $("sheet").href = got.link;
+  if (got.error) throw Object.assign(new Error(got.error), { gone: got.gone });
+  const now = JSON.stringify(got.tabs);
+  if (!data || now !== drawn) { take(got.tabs, ""); drawn = now; } // the same sheet is not drawn again under the viewer's hand
+}
+async function fromDrive(force) {
+  drive = drive ?? await window.claude?.use("mcp");
+  if (!drive) throw { code: "off" };
+  let seen = "";
+  try { seen = modifiedOf(await ask("get_file_metadata", { fileId: FILE, excludeContentSnippets: true })); } catch (error) { if (WHY[error?.code]?.[1] || error?.code === "rate_limited") throw error; } // the read below still tells
+  if (force || !data || !seen || seen !== stamp || Date.now() - full >= FULL) {
+    take(await readBook(bytesOf(await ask("download_file_content", { fileId: FILE, exportMimeType: XLSX }))), seen);
   }
 }
 
@@ -200,8 +231,9 @@ $("q").addEventListener("input", e => set({ q: e.target.value }));
 $("seen").addEventListener("click", () => { store.set("base", snapshot(data.rows)); diff = changes(null); render(); });
 $("now").addEventListener("click", () => check(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !last && Date.now() - checked > 20000) check(); });
-$("sheet").href = `https://docs.google.com/spreadsheets/d/${FILE}/edit`;
+if (FILE) $("sheet").href = `https://docs.google.com/spreadsheets/d/${FILE}/edit`;
 if (/^https:/.test(OLD)) $("old").href = OLD; else $("old").hidden = true;
+if (SCRIPT) say("시트를 읽는 중입니다.");
 check();
 }
 </script>

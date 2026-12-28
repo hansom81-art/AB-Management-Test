@@ -1,7 +1,7 @@
 // Google Apps Script: reads the sheet, keeps the state, sends the alerts. Runs in the owner's account only.
 const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/";
 /** Raised by hand, only when a change is worth asking the owner to paste the code again. VERSION is added by build.py. */
-const LEVEL = 5;
+const LEVEL = 6;
 /** The public list of deployed projects. New projects and alerts change that file only, never this script. */
 const NEWS = "https://hansom81-art.github.io/AB-Management-Test/install/projects.json";
 const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.notify\.windows\.com)\//;
@@ -59,7 +59,7 @@ function readMonths(config, policy) {
     }
   });
   if (!good.length) throw new Error(`시트의 양식이 바뀌었습니다: ${odd.join(", ")}`);
-  return { rows: merge(lists), extra: [], good, odd, missing: now >= config.month && !good.some(t => month(t) === now) };
+  return { rows: merge(lists), raw: lists.reduce((n, l) => n + l.length, 0), extra: [], good, odd, missing: now >= config.month && !good.some(t => month(t) === now) };
 }
 /** Follows the tab by its number, so renaming it is harmless. */
 function readSheet(config, policy) {
@@ -246,11 +246,47 @@ function tick() {
         if (!push({ k: "stop" })) mail("업무 요청 확인이 멈췄습니다");
       }
     }
+    try { audit(began, health); } catch (error) {
+      const day = auditDay(began), last = health.auditError;
+      health.auditError = { day, at: Date.now(), tries: (last && last.day === day ? last.tries : 0) + 1, text: explain(error) };
+    }
     save("health", health);
   } finally {
     save("used", { ...used, ms: used.ms + Date.now() - began });
     lock.releaseLock();
   }
+}
+/** Notes that the saved state equals the sheet again: when, what changed, and the longest a change can have waited for this look. */
+function synced(before, items, now, health) {
+  const wait = health.sync ? now - health.sync : 0, what = differences(before, items);
+  health.gap = Math.max(health.gap ?? 0, wait);
+  if (differs(what)) health.change = { at: now, wait, ...what };
+  health.sync = now;
+}
+/**
+ * Once a day from 18:00 (#269): reads the sheet again, apart from the check a moment ago, and compares every request with what is saved.
+ * A difference is put right as any other change is, so it alerts too, and looked at once more. No trigger of its own: the time trigger that
+ * runs anyway takes the first turn after 18:00, and every later turn tries again until it has succeeded.
+ */
+function audit(now, health) {
+  const day = auditDay(now);
+  if (health.audit && health.audit.day === day) return;
+  const fixed = { added: 0, edited: 0, marked: 0, gone: 0 };
+  for (let tries = 1; tries <= 3; tries++) {
+    const config = load("config"), policy = policyNow(), sheet = readSheet(config, policy), before = loadItems(); // the check above may have widened it
+    if (!before) throw new Error("저장된 기록이 없습니다. 설정에서 다시 시작해 주세요.");
+    const what = differences(before, compare(before, sheet.rows, now, policy, newId).items);
+    if (!differs(what)) {
+      health.audit = { day, at: Date.now(), rows: sheet.rows.length, done: sheet.rows.filter(r => r.done).length, twice: (sheet.raw ?? sheet.rows.length) - sheet.rows.length,
+        tabs: sheet.good ? sheet.good.length : 1, odd: (sheet.odd ?? []).length, missing: !!sheet.missing, fixed, gap: health.gap ?? 0 };
+      health.gap = 0;
+      delete health.auditError;
+      return;
+    }
+    for (const k of Object.keys(fixed)) fixed[k] += what[k];
+    check(config, policy, Date.now(), new Date(now + KST).toISOString().slice(0, 10), health);
+  }
+  throw new Error("점검하는 동안 시트가 계속 바뀌었습니다");
 }
 function check(config, policy, now, today, health) {
   const before = loadItems();
@@ -269,6 +305,7 @@ function check(config, policy, now, today, health) {
   }
   // Saved before sending: a run that dies in between repeats an alert and never loses one.
   if (JSON.stringify(before) !== JSON.stringify(items)) saveItems(items);
+  synced(before, items, now, health);
   if (wide) save("config", wide); // after the requests: a run that dies in between does this step again
   if (good && String(load("tabs", [])) !== String(good.map(t => t.sheetId))) save("tabs", good.map(t => t.sheetId));
   let any = false, failed = false;
@@ -304,7 +341,8 @@ function doGet(e) {
   if (/\/exec$/.test(url)) props().setProperty("app", url);
   try { renewTriggers(); } catch (error) { /* the triggers at hand go on; the next opening tries again */ }
   try { newsOn(); } catch (error) { save("news", { done: [], tries: {}, ...load("news", {}), error: explain(error) }); }
-  const { r, s, g, sub } = (e && e.parameter) ?? {};
+  const { r, s, g, sub, v } = (e && e.parameter) ?? {};
+  if (v === "ledger") return HtmlService.createHtmlOutput(LEDGER).setTitle("업무협조 요청 대장 · AB WORKSPACE").addMetaTag("viewport", "width=device-width, initial-scale=1");
   const start = JSON.stringify({ r, s, g, sub }).replace(/</g, "\\u003c");
   return HtmlService.createHtmlOutput(PAGE.replace("/*START*/null", () => start)).setTitle("업무 요청 · AB WORKSPACE")
     .addMetaTag("viewport", "width=device-width, initial-scale=1");
@@ -335,6 +373,24 @@ function view() {
         state: x.d || x.x ? "done" : x.s ? "seen" : "new", inSheet: !!x.x };
     });
   } catch (error) { out.error = explain(error); }
+  return out;
+}
+
+/**
+ * The ledger page (?v=ledger, #269): every tab named after a month, as the workbook holds it, and how the checks that run without any page are doing.
+ * Read at this moment and not stored. `gone`: the sheet may not be seen any more, so the page empties itself.
+ */
+function ledger() {
+  const config = load("config"), health = load("health", {});
+  const out = { tabs: [], app: props().getProperty("app"), sync: { on: triggers("tick").length > 0, at: health.sync, change: health.change, audit: health.audit, auditError: health.auditError, fails: health.fails ?? 0, error: health.error } };
+  if (!config) return { ...out, gone: true, error: "시트가 연결되어 있지 않습니다. ‘업무 요청’ 화면의 설정에서 연결하세요." };
+  out.link = `https://docs.google.com/spreadsheets/d/${config.sheet}/edit`;
+  try {
+    const months = tabs(config.sheet).filter(t => monthOf(t.title));
+    if (!months.length) return out;
+    const all = Sheets.Spreadsheets.Values.batchGet(config.sheet, { ranges: months.map(t => range(t.title)), valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" }).valueRanges;
+    out.tabs = months.map((t, i) => ({ name: t.title.trim(), month: monthOf(t.title), rows: all[i].values ?? [] }));
+  } catch (error) { out.error = explain(error); out.gone = /permission|not found|권한|찾을 수 없/i.test(String((error && error.message) ?? error)); }
   return out;
 }
 
@@ -414,7 +470,7 @@ function start({ sheet, gid, row, cols }) {
     saveItems(items);
     save("config", config);
     if (found.good) save("tabs", found.good.map(t => t.sheetId));
-    save("health", { ok: now, fails: 0 });
+    save("health", { ok: now, sync: now, fails: 0 });
     triggers("tick").forEach(t => ScriptApp.deleteTrigger(t));
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(1).create();
     return items.filter(x => x.s && !x.g).length;

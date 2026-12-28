@@ -7,15 +7,19 @@ import re
 HERE = pathlib.Path(__file__).parent
 
 
-def page(file, old=""):
-    if not re.fullmatch(r"[\w-]{20,}", file) or (old and not re.fullmatch(r"https://claude\.ai/[\w/-]+", old)):
-        raise SystemExit("시트의 파일 번호나 이전 대장의 주소가 올바르지 않습니다")
+def join(file="", old=""):
     text = (HERE / "page.html").read_text()
     core = re.sub(r"\nif \(typeof module.*\n", "\n", (HERE / "core.js").read_text())
     for name, value in {"/*CORE*/": core, "/*FILE*/": file, "/*OLD*/": old}.items():
         assert text.count(name) == 1, name
         text = text.replace(name, value)
     return text
+
+
+def page(file, old=""):
+    if not re.fullmatch(r"[\w-]{20,}", file) or (old and not re.fullmatch(r"https://claude\.ai/[\w/-]+", old)):
+        raise SystemExit("시트의 파일 번호나 이전 대장의 주소가 올바르지 않습니다")
+    return join(file, old)
 
 
 if __name__ == "__main__":
