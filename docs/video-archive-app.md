@@ -260,7 +260,7 @@ python3 저장소/prototypes/video-knowledge-archive/firebase/local.py --tools ~
 | 남는 흔적 | 브라우저가 쓴 파일, 저장소, 화면 기록, 에뮬레이터 로그에 기록의 문장이 없음 |
 | 외부 연결 | 브라우저 0건. `firebase-tools`가 안내문을 받으려고 `firebase-public.firebaseio.com`을 부르지만 `local.py`가 막음 |
 
-보호 장치를 하나씩 뺀 복사본 7개에서 시험이 모두 실패하는 것도 확인했다. 다시 시험하는 명령은 다음과 같다. `FIREBASE_TOOLS`가 없는 GitHub Actions에서는 `model.js`와 `config.js`의 시험만 실행된다.
+보호 장치를 하나씩 뺀 복사본 8개에서 시험이 모두 실패하는 것도 확인했다. 다시 시험하는 명령은 다음과 같다. `FIREBASE_TOOLS`가 없는 GitHub Actions에서는 `model.js`와 `config.js`의 시험만 실행된다.
 
 ```
 FIREBASE_TOOLS=~/fb/node_modules python3 -m unittest tests.test_firestore_app
@@ -272,6 +272,7 @@ FIREBASE_TOOLS=~/fb/node_modules python3 -m unittest tests.test_firestore_app
 - 분석 하나의 본문이나 영상 하나의 목록용 사본이 900,000바이트를 넘으면 저장하지 않는다. Firestore 문서의 한도가 1MiB이기 때문이다.
 - 원본 주소가 없던 분석에 주소를 넣으면 이전 검수(반려)는 옮기지 않고 검수 대기로 돌아간다. 규칙이 검수가 붙은 등록을 받지 않는다.
 - 오프라인에서 화면을 여는 기능(`sw.js`)은 이 시험에서 뺐다.
+- Firestore는 `firestore-lite`로만 연결한다. 일반 SDK는 읽기에 GET을 쓰고, 그 응답이 **브라우저의 디스크 캐시에 기록 내용째 남은 것을 실제로 확인했다.** 매번 남지는 않아 시험이 앞서 통과했었다. 지금은 POST가 아닌 요청이 하나라도 나가면 시험이 실패한다.
 - `firebase-tools` 16.0.1은 Java 25를 요구한다(프로그램 코드에서 확인). 이 환경은 Java 21이라 15.0.0을 쓴다. 공식 안내 페이지는 이 환경에서 열리지 않아 원문을 대조하지 못했다. `demo-` 프로젝트가 실제 서비스를 부르지 못한다는 것은 도구가 켜질 때 직접 표시한다.
 - **실제 배포에 남은 것:** 실제 Google 로그인 화면, 프로젝트와 소유자 ID, App Check, 비공개 저장소로 옮기기, 실제 휴대폰. 에뮬레이터는 서명 없는 가짜 로그인을 받으므로 이 결과가 실제 로그인의 증거는 아니다.
 

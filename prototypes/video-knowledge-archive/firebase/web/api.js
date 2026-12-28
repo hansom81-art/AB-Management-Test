@@ -2,8 +2,9 @@
 // For Google's local emulators only (config.js). The screen starts after a login that the access rules accept.
 import { initializeApp } from "./sdk/firebase-app.js";
 import { GoogleAuthProvider, connectAuthEmulator, inMemoryPersistence, initializeAuth, onAuthStateChanged, signInWithCredential, signOut } from "./sdk/firebase-auth.js";
-import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer, initializeFirestore, limit, memoryLocalCache,
-  orderBy, query, runTransaction, setLogLevel, startAfter } from "./sdk/firebase-firestore.js";
+// The small version keeps no copy of records and only sends POST. The full one reads through a GET that browsers may keep on disk.
+import { collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, limit, orderBy, query, runTransaction, setLogLevel,
+  startAfter } from "./sdk/firebase-firestore-lite.js";
 import { local } from "./config.js";
 import * as model from "./model.js";
 
@@ -187,7 +188,7 @@ async function load(body) {
 async function everything() {
   const all = [];
   for (let last = null; ;) {
-    const got = await getDocsFromServer(query(collection(db, "videos"), orderBy("added", "desc"), ...last ? [startAfter(last)] : [], limit(PAGE)));
+    const got = await getDocs(query(collection(db, "videos"), orderBy("added", "desc"), ...last ? [startAfter(last)] : [], limit(PAGE)));
     all.push(...got.docs);
     if (got.size < PAGE) break;
     last = got.docs.at(-1);
@@ -198,9 +199,9 @@ async function everything() {
 }
 
 async function open(id) {
-  const got = await getDocFromServer(place(id));
+  const got = await getDoc(place(id));
   if (!got.exists()) fail("not_found");
-  return { d: got.data(), list: await versions(getDocFromServer, id, got.data()) };
+  return { d: got.data(), list: await versions(getDoc, id, got.data()) };
 }
 
 async function one(id) {
@@ -253,7 +254,7 @@ export async function ask(path, method = "GET", body) {
       fail("refused");
     }
     // Only our own short codes go on: the database's messages can name records.
-    fail({ unavailable: "offline", "deadline-exceeded": "offline", "not-found": "not_found", aborted: "busy" }[error.code] ?? (error.where === undefined ? "internal" : error.code), error.where);
+    fail({ unavailable: "offline", unknown: "offline" /* the request itself failed */, "deadline-exceeded": "offline", "not-found": "not_found", aborted: "busy" }[error.code] ?? (error.where === undefined ? "internal" : error.code), error.where);
   }
 }
 
@@ -270,7 +271,7 @@ function lock() {
 
 /** Whether the rules let this account in. Asks for one record at most. */
 async function mine() {
-  try { await getDocsFromServer(query(collection(db, "videos"), limit(1))); return true; } catch (error) {
+  try { await getDocs(query(collection(db, "videos"), limit(1))); return true; } catch (error) {
     if (["permission-denied", "unauthenticated"].includes(error.code)) return false;
     throw error;
   }
@@ -320,7 +321,7 @@ async function start() {
   // Kept in memory only: closing or reloading the page logs out, and no login or record is written to the browser.
   auth = initializeAuth(app, { persistence: inMemoryPersistence });
   connectAuthEmulator(auth, config.auth, { disableWarnings: true });
-  db = initializeFirestore(app, { localCache: memoryLocalCache() });
+  db = getFirestore(app);
   connectFirestoreEmulator(db, config.firestore.host, config.firestore.port);
   await login();
   const out = el("button", { type: "button", id: "logout" }, "로그아웃");

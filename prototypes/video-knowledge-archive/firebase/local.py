@@ -28,7 +28,7 @@ serve = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(serve)
 
 PROJECT, OWNER = "demo-archive", "owner-test"
-SDK = ("firebase-app.js", "firebase-auth.js", "firebase-firestore.js")
+SDK = ("firebase-app.js", "firebase-auth.js", "firebase-firestore-lite.js")
 CDN = re.compile(rb"https://www\.gstatic\.com/firebasejs/[\d.]+/(firebase-app\.js)")
 JAR = "cloud-firestore-emulator-v1.20.2.jar"  # firebase-tools 15.0.0. Newer tools need Java 25.
 

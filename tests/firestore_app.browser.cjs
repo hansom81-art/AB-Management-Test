@@ -60,6 +60,8 @@ async function main() {
       proxy: { server: `http://${inside.address}`, bypass: "localhost,127.0.0.1" } });
     context.setDefaultTimeout(10000);
     context.on("console", m => said.push(m.text()));
+    // A browser may keep the answer to a GET on disk, and sometimes did (#320).
+    context.on("request", r => { if (![new URL(on.url).port, ""].includes(new URL(r.url()).port) && !["POST", "OPTIONS"].includes(r.method())) problems.push(`${r.method()} ${r.url()}`); });
     context.on("weberror", e => problems.push(String(e.error())));
     return context;
   };
