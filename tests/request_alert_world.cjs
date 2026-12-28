@@ -70,7 +70,7 @@ function world(at) {
       w.pushes.push({ url, code, at: w.now, headers: o.headers, claim: JSON.parse(Buffer.from(claim, "base64url")), ...JSON.parse(plain.subarray(0, -1)) });
       return { getResponseCode: () => code };
     } },
-    HtmlService: { createHtmlOutput: html => ({ html, setTitle() { return this; }, addMetaTag() { return this; } }) },
+    HtmlService: { XFrameOptionsMode: { ALLOWALL: "all" }, createHtmlOutput: html => ({ html, setTitle() { return this; }, addMetaTag() { return this; }, setXFrameOptionsMode(mode) { this.frames = mode; return this; } }) },
   };
   vm.createContext(context);
   vm.runInContext(source, context);

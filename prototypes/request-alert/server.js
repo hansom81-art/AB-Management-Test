@@ -1,7 +1,7 @@
 // Google Apps Script: reads the sheet, keeps the state, sends the alerts. Runs in the owner's account only.
 const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/";
 /** Raised by hand, only when a change is worth asking the owner to paste the code again. VERSION is added by build.py. */
-const LEVEL = 6;
+const LEVEL = 7;
 /** The public list of deployed projects. New projects and alerts change that file only, never this script. */
 const NEWS = "https://hansom81-art.github.io/AB-Management-Test/install/projects.json";
 const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.notify\.windows\.com)\//;
@@ -342,7 +342,10 @@ function doGet(e) {
   try { renewTriggers(); } catch (error) { /* the triggers at hand go on; the next opening tries again */ }
   try { newsOn(); } catch (error) { save("news", { done: [], tries: {}, ...load("news", {}), error: explain(error) }); }
   const { r, s, g, sub, v } = (e && e.parameter) ?? {};
-  if (v === "ledger") return HtmlService.createHtmlOutput(LEDGER).setTitle("업무협조 요청 대장 · AB WORKSPACE").addMetaTag("viewport", "width=device-width, initial-scale=1");
+  // Only the ledger may be shown inside another page: AB WORKSPACE does so (#277). It reads and changes nothing, asks for the owner's
+  // Google login as before, and stops by itself on any other site (prototypes/live-ledger/page.html).
+  if (v === "ledger") return HtmlService.createHtmlOutput(LEDGER).setTitle("업무협조 요청 대장 · AB WORKSPACE").addMetaTag("viewport", "width=device-width, initial-scale=1")
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   const start = JSON.stringify({ r, s, g, sub }).replace(/</g, "\\u003c");
   return HtmlService.createHtmlOutput(PAGE.replace("/*START*/null", () => start)).setTitle("업무 요청 · AB WORKSPACE")
     .addMetaTag("viewport", "width=device-width, initial-scale=1");

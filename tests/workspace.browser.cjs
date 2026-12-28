@@ -145,6 +145,8 @@ async function opens(browser, url) {
     const kept = () => page.evaluate(() => localStorage.getItem("ab-workspace.links"));
     const shot = async state => { await fits(page, `${name} systems ${state}`); if (shots) await page.screenshot({ path: `${shots}/${name}-systems-${state}.png`, fullPage: true }); };
     const ready = page.locator(".launch a");
+    // The ledger is shown inside as well (#277); that is checked in hosted_ledger.browser.cjs. Here Google answers with an empty page.
+    await page.context().route("https://script.google.com/**", route => route.fulfill({ contentType: "text/html", body: "" }));
     await page.click('.cards a[href="#status"]');
     await page.waitForSelector(".system");
     assert.equal(await page.textContent(".tabs [aria-current]"), "업무현황");
@@ -192,7 +194,7 @@ async function opens(browser, url) {
       assert.equal(await tab.evaluate(() => window.opener), null);
       await tab.close();
     }
-    assert.deepEqual(asked.filter(r => r.isNavigationRequest()).map(r => r.headers().referer), [undefined, undefined, undefined]);
+    assert.deepEqual(asked.filter(r => r.isNavigationRequest() && r.headers()["sec-fetch-dest"] !== "iframe").map(r => r.headers().referer), [undefined, undefined, undefined]);
     assert.match(page.url(), /#status$/);
 
     // Change one, cancel, delete one, delete both.

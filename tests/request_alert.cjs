@@ -884,6 +884,12 @@ test("the full check puts right what the state had lost, alerts once and counts 
   assert.deepEqual(w.pass(5).length, 0);
 });
 
+test("only the ledger may be shown inside AB WORKSPACE (#277)", () => {
+  const page = world("2026-12-28T01:00:00Z").code_("doGet");
+  assert.equal(page({ parameter: { v: "ledger" } }).frames, "all");
+  for (const parameter of [{}, { r: "1" }, { v: "Ledger" }, { s: "x" }]) assert.equal(page({ parameter }).frames, undefined);
+});
+
 test("a phone that does not answer does not hold up the ledger", () => {
   const w = monthly({ newAnytime: true }, "2026-12-30T08:59:00Z");
   w.values.push(ask(3, "2026-12-30", "누수"));

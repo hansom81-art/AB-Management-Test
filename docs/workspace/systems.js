@@ -87,7 +87,40 @@ function save(system, links) {
   } catch { return false; }
 }
 
-export function card(system) {
+/**
+ * The owner's ledger itself, at the top of 업무현황 (#277). Google serves it and asks for the login; this page cannot read what is in it.
+ * A refused frame looks like a loaded one from here, so it stays out of sight until the ledger says that it is shown.
+ * Until then, and where it never comes, one press opens the same ledger in a new tab.
+ */
+function live(patience = 15000) {
+  const box = el("section", { class: "panel live", "aria-label": "업무 대장", hidden: "" }), said = el("p", { class: "soft", role: "status" });
+  const go = el("a", { class: "button", target: "_blank", rel: "noopener noreferrer" });
+  let frame = null, timer = 0;
+  const within = source => { for (let w = source, i = 0; w && i < 5; w = w.parent, i++) { if (w === frame?.contentWindow) return true; if (w === w.parent) return false; } return false; };
+  const hear = event => {
+    if (!box.isConnected) return removeEventListener("message", hear); // the person went to another screen
+    if (event.data?.ledger !== "shown" || !/^https:\/\/([\w-]+\.googleusercontent|script\.google)\.com$/.test(event.origin) || !within(event.source)) return;
+    clearTimeout(timer);
+    box.classList.add("shown");
+    frame.removeAttribute("tabindex"); frame.removeAttribute("aria-hidden");
+    said.textContent = ""; said.hidden = true; go.textContent = "업무 대장 크게 열기";
+  };
+  addEventListener("message", hear);
+  box.set = url => {
+    if (url === (frame?.src ?? null)) return;
+    clearTimeout(timer);
+    box.classList.remove("shown"); box.hidden = !url; frame = null; box.replaceChildren();
+    if (!url) return;
+    frame = el("iframe", { src: url, title: "업무 대장", tabindex: "-1", "aria-hidden": "true" });
+    go.href = url; go.textContent = "업무 대장 열기"; said.hidden = false; said.textContent = "업무 대장을 불러오는 중입니다.";
+    timer = setTimeout(() => said.replaceChildren("이 화면 안에 업무 대장을 표시하지 못했습니다. 위 버튼을 한 번 누르면 열립니다. 업무 요청 코드가 이전 버전이거나, Google에 로그인하지 않았거나, 브라우저가 다른 사이트의 쿠키를 막은 경우입니다. ",
+      el("a", { href: "alert/#update" }, "코드 바꾸는 방법")), patience);
+    box.append(el("h3", {}, "업무 대장"), go, said, frame);
+  };
+  return box;
+}
+
+export function card(system, tell = () => {}) {
   const box = el("section", { class: "panel system", "aria-label": system.name });
   const said = el("p", { class: "soft", role: "status" });
   let known = {}; // what this phone's alerts remember
@@ -107,6 +140,7 @@ export function card(system) {
       } catch (error) { if (error.name !== "AbortError") said.textContent = "보내지 못했습니다. 버튼을 다시 눌러 주세요."; }
     });
     said.textContent = message;
+    tell(links);
     box.replaceChildren(el("h3", {}, system.name), soft(system.text),
       el("div", { class: "launch" }, system.links.map(l => (links[l.id]
         ? el("a", { class: "button", href: links[l.id], target: "_blank", rel: "noopener noreferrer" }, l.name)
@@ -168,6 +202,6 @@ export function card(system) {
   return box;
 }
 
-export const systems = () => [...SYSTEMS.map(card),
+export const systems = () => { const ledger = live(); return [ledger, ...SYSTEMS.map(s => card(s, s.id === "requests" ? links => ledger.set(links.ledger) : undefined)),
   el("p", { class: "soft" }, "링크는 이 기기의 이 브라우저에만 저장되고 어디로도 보내지 않습니다. 열 때는 원래의 Google·Claude 로그인과 공유 권한이 그대로 적용됩니다."),
-  el("p", { class: "soft" }, "같은 주소(github.io)를 쓰는 다른 앱도 저장된 링크를 읽을 수 있습니다. 여럿이 쓰는 PC에는 등록하지 말고, 비밀번호나 업무 내용은 넣지 마세요.")];
+  el("p", { class: "soft" }, "같은 주소(github.io)를 쓰는 다른 앱도 저장된 링크를 읽을 수 있습니다. 여럿이 쓰는 PC에는 등록하지 말고, 비밀번호나 업무 내용은 넣지 마세요.")]; };
