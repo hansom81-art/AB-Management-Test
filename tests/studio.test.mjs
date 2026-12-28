@@ -242,6 +242,10 @@ test("a shaded part takes the exact colour, not only its hue, and keeps light an
     for (let y = 0; y < quick.height; y++) for (let x = 0; x < quick.width; x++) for (let k = 0; k < 3; k++) off += Math.abs(quick.data[(y * quick.width + x) * quick.step + k] - full.data[(y * by * full.width + x * by) * full.step + k]);
     assert.ok(quick.width === Math.ceil(full.width / by) && off / (quick.width * quick.height * 3) < 1, `${name} ${color}: ${off / (quick.width * quick.height * 3)}`);
   }
+  // Also from very dark to very light: the colour that was chosen, not a grey one.
+  const dark = render(large, { disc: { color: "#f3ead3" } }), step2 = dark.picture.step, sum = [0, 0, 0]; let count = 0;
+  for (let i = 0; i < dark.allowed.length; i++) if (dark.allowed[i]) { count++; for (let k = 0; k < 3; k++) sum[k] += dark.picture.data[i * step2 + k]; }
+  assert.ok(sum.every((v, k) => Math.abs(v / count - toRgb("#f3ead3")[k]) < 40), sum.map(v => Math.round(v / count)).join());
   // The outline of the part is remembered between two colours; another part in between must not get it.
   const fresh = async wish => render(open(await load("design/approved/nexus-logo-2.png"), book["nexus/logo@2"]), wish).picture.data;
   for (const wish of [{ ring: { color: "#dccbb0" } }, { crystal: { color: "red" }, ring: { color: "red" } }, { crystal: { color: "red" }, ring: { light: 10 } }]) assert.deepEqual(render(design, wish).picture.data, await fresh(wish));

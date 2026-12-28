@@ -279,7 +279,7 @@ function match(data, step, weights, paint, light, sat) {
   }
   const middle = Math.atan2(y, x) / (2 * Math.PI), usual = Math.max(.02, full / all), more = goal[1] / usual, from = inside(bright / all), to = inside(goal[2]);
   // Brighter: bent, so that black stays black and nothing burns out. Darker: scaled, but a glint without colour stays a glint.
-  const bend = Math.max(.15, from * (1 - to) / (to * (1 - from))), less = to / from;
+  const bend = Math.max(.03, from * (1 - to) / (to * (1 - from))), less = to / from;
   const level = (s, v) => (less >= 1 ? v / (v + bend * (1 - v)) : v * (less + (1 - less) * Math.max(0, 1 - s / usual) * v));
   for (let at = 0; at < weights.length; at++) {
     if (!weights[at]) continue;
