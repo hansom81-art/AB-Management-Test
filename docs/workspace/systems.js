@@ -1,12 +1,16 @@
-// The work systems: opens the owner's own sheet and artifact. This public app holds no real address (#264).
+// The work systems: opens the owner's own ledger, artifact and sheet. This public app holds no real address (#264).
 // The addresses are kept in this browser only and sent nowhere. Other apps on the same github.io address could read them,
 // so nothing but the addresses is kept: Google and Claude still decide who may open them.
 import { el, soft } from "./ui.js";
 
 const KEEP = "ab-workspace.links";
-/** To add a system, add an entry. A link needs the one host it may lead to and the shape of its path. */
+/**
+ * To add a system, add an entry. A link needs the one host it may lead to and the shape of its path.
+ * `page`: the part of the script to open. `door`: the alerts already keep this address on the phone (alert/door.js), so nothing has to be registered there (#271).
+ */
 export const SYSTEMS = [
-  { id: "requests", name: "업무 협조 관리", text: "대시보드로 현황을 보고, 고칠 때는 원본 시트를 엽니다.", links: [
+  { id: "requests", name: "업무 협조 관리", text: "현황은 업무 대장에서 보고, 고칠 때는 원본 시트를 엽니다. 업무 대장은 화면을 닫아도 Google에서 자동으로 확인합니다.", links: [
+    { id: "ledger", name: "업무 대장 (자동 확인)", what: "업무 요청 웹 앱", host: "script.google.com", path: /^\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/, page: "?v=ledger", door: true },
     { id: "dashboard", name: "관리 대시보드 (Claude)", what: "Claude 아티팩트", host: "claude.ai", path: /^\/(?:[\w-]+\/)*artifacts?\/[\w-]{8,}\/?$/ },
     { id: "sheet", name: "원본 업무 시트 (Google Sheets)", what: "Google Sheets", host: "docs.google.com",
       path: /^\/(?:a\/[\w.-]+\/)?spreadsheets\/(?:u\/\d+\/)?d\/[\w-]{20,}(?:\/(?:edit|view|htmlview|preview)?)?$/ }] },
@@ -17,7 +21,7 @@ export function check(link, text) {
   let url;
   try { url = new URL(String(text).trim()); } catch { return null; }
   const good = url.protocol === "https:" && url.hostname === link.host && !url.port && !url.username && !url.password && link.path.test(url.pathname);
-  return good ? url.href : null;
+  return !good ? null : link.page ? url.origin + url.pathname + link.page : url.href;
 }
 /** Finds each link's address in a pasted message, in any order. Two different addresses for one link are left to the person. */
 export function find(system, text) {
@@ -51,11 +55,12 @@ function save(system, links) {
 function card(system) {
   const box = el("section", { class: "panel system", "aria-label": system.name });
   const said = el("p", { class: "soft", role: "status" });
+  let known = {}; // what this phone's alerts remember
 
   function show(message = "", focus = false) {
-    const links = load(system), missing = system.links.filter(l => !links[l.id]);
-    const set = el("button", { type: "button" }, missing.length === system.links.length ? "링크 등록" : "링크 수정·삭제");
-    set.addEventListener("click", () => edit(links));
+    const saved = load(system), links = Object.fromEntries(system.links.map(l => [l.id, saved[l.id] ?? known[l.id] ?? null])), missing = system.links.filter(l => !links[l.id]);
+    const set = el("button", { type: "button" }, Object.values(saved).some(Boolean) ? "링크 수정·삭제" : "링크 등록");
+    set.addEventListener("click", () => edit(saved));
     said.textContent = message;
     box.replaceChildren(el("h3", {}, system.name), soft(system.text),
       el("div", { class: "launch" }, system.links.map(l => (links[l.id]
@@ -68,7 +73,7 @@ function card(system) {
 
   function edit(links) {
     const plain = { autocomplete: "off", autocapitalize: "off", spellcheck: "false" };
-    const paste = el("textarea", { ...plain, rows: "3", placeholder: "두 주소가 들어 있는 글을 그대로 붙여 넣으세요" });
+    const paste = el("textarea", { ...plain, rows: "3", placeholder: "주소가 들어 있는 글을 그대로 붙여 넣으세요" });
     const fields = system.links.map(l => {
       const input = el("input", { ...plain, type: "text", inputmode: "url", "data-link": l.id }), wrong = el("p", { class: "wrong", id: `wrong-${l.id}`, hidden: "" });
       input.setAttribute("aria-describedby", wrong.id);
@@ -85,7 +90,7 @@ function card(system) {
     });
     const cancel = el("button", { type: "button" }, "취소");
     cancel.addEventListener("click", () => show("", true));
-    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "두 주소를 한 번에 붙여 넣기", paste), fields.map(f => f.row),
+    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "주소를 한 번에 붙여 넣기", paste), fields.map(f => f.row),
       el("p", { class: "soft" }, "칸을 비우고 저장하면 그 링크가 삭제됩니다."),
       el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장"), cancel));
     form.addEventListener("submit", event => {
@@ -110,6 +115,10 @@ function card(system) {
     paste.focus();
   }
   show();
+  self.requestDoor?.get().then(app => {
+    known = Object.fromEntries(system.links.filter(l => l.door).map(l => [l.id, check(l, app)]));
+    if (Object.values(known).some(Boolean) && !box.querySelector("form")) show(said.textContent);
+  }).catch(() => {}); // unreadable: it can still be registered by hand
   return box;
 }
 
