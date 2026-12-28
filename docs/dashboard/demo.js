@@ -4,6 +4,18 @@ import { REPO } from "./model.js";
 const OWNER = { login: REPO.split("/")[0] };
 const API = `https://api.github.com/repos/${REPO}`;
 const PASS = "합성 단위 테스트: 종료 코드 0, 4초, 1회차";
+/** For the synthetic request: a laptop, with one command. */
+export const GUIDE = {
+  device: "laptop", device_why: "합성 스위치는 노트북의 명령 창에서만 켤 수 있습니다.",
+  prepare: ["합성 노트북", "claude.ai 로그인"],
+  steps: [
+    { do: "설정 화면 열기", where: "아래 주소를 노트북의 브라우저에서 엽니다.", link: "https://claude.ai/code/routines" },
+    { do: "명령 붙여 넣기", where: "검은 명령 창을 한 번 누르고 Ctrl+V를 누른 뒤 Enter를 누릅니다.", copy: [{ name: "합성 명령", text: "echo \"합성 스위치\" && echo 켜짐" }] },
+  ],
+  result: "합성 스위치\n켜짐", good: "마지막 줄에 ‘켜짐’이 나오면 정상입니다.",
+  trouble: [{ see: "아무것도 나오지 않음", fix: "Enter를 한 번 더 누릅니다." }],
+  done: "‘켜짐’을 본 뒤 아래 버튼을 누릅니다.", checked: "합성 자료",
+};
 const FAIL = "합성 단위 테스트: 종료 코드 1, 4초, 1회차";
 
 export function demo(now) {
@@ -46,7 +58,7 @@ export function demo(now) {
   record(907, "blocked", [[59, "accepted"], [50, "blocked"]], 50,
     { reason: "설정 변경에 사용자 승인이 필요함",
       needs: "권한", action: "저장소 설정에서 합성 스위치를 켜세요.",
-      purpose: "합성 기능 자동 실행", link: "https://claude.ai/code/routines" });
+      purpose: "합성 기능 자동 실행", link: "https://claude.ai/code/routines", guide: GUIDE });
   issue(908, "검증을 통과하고 병합을 기다림", 70);
   pull(909, "승인 필요: 합성 PR (#908)", 60, "open", false);
   record(908, "succeeded", [[69, "accepted"], [65, "running"], [64, PASS], [55, "succeeded"]], 55,

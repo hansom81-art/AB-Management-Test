@@ -105,6 +105,7 @@
 | 앱을 만들거나 화면을 바꿀 때의 기본 디자인과 점검표 | [app-design.md](app-design.md). Claude는 `.claude/skills/app-design/` |
 | 스킬 적용 확인, 완료 기준 대조, 전체 업무 점검 | [supervision.md](supervision.md) |
 | Muse 조사, 맡길 역할과 시험 기준 | [muse-role.md](muse-role.md) |
+| 사용자에게 부탁할 때 채우는 기기 표시와 단계별 안내 | [action-guide.md](action-guide.md) |
 | 화면의 상태 구분 | [dashboard.md](dashboard.md) |
 | 실패와 해결 기록 | [lessons.md](lessons.md) |
 

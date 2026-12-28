@@ -1,4 +1,5 @@
 """Synthetic conversations: every issue below is made up."""
+import json
 import pathlib
 import sys
 import unittest
@@ -303,6 +304,9 @@ class WorkTest(unittest.TestCase):
             self.works().follow(30, "다음", "점검", "점검하라")
 
 
+GUIDE = json.loads((pathlib.Path(__file__).parent / "action_guides.json").read_text(encoding="utf-8"))["good"][0]["guide"]
+
+
 class Review(unittest.TestCase):
     LINK = "https://claude.ai/code/routines"
 
@@ -321,10 +325,12 @@ class Review(unittest.TestCase):
             work.Works(self.gh).review(30, False, "설정 없이도 결과를 확인함")
         self.block(needs="권한", action="설정을 켠다")
         for bad in ({"user": False, "why": "짧음"}, {"user": True, "why": "사용자 계정에서만 바꿀 수 있음", "action": "켤까요?", "purpose": "목적", "link": self.LINK},
-                    {"user": True, "why": "사용자 계정에서만 바꿀 수 있음", "action": "설정 변경"}):
+                    {"user": True, "why": "사용자 계정에서만 바꿀 수 있음", "action": "설정 변경"},
+                    {"user": True, "why": "사용자 계정에서만 바꿀 수 있음", "action": "설정 변경", "purpose": "자동 실행", "link": self.LINK}):  # no guide (#301)
             with self.assertRaises(ar.RunError, msg=bad):
                 work.Works(self.gh).review(30, **bad)
-        first = work.Works(self.gh).review(30, True, "사용자 계정에서만 바꿀 수 있음", "설정 변경", "자동 실행", self.LINK)
+        first = work.Works(self.gh).review(30, True, "사용자 계정에서만 바꿀 수 있음", "설정 변경", "자동 실행", self.LINK, GUIDE)
+        self.assertIn("노트북에서만 가능", list(self.gh.pages("issues/30/comments"))[-1]["body"])
         self.assertEqual(work.Works(self.gh).review(30, False, "다른 방법으로 같은 결과를 확인함"), first)  # one comment, the newest judgement
         self.assertEqual(work.Works(self.gh).state(30), "blocked")  # the run record is not touched
 

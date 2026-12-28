@@ -61,17 +61,7 @@ Codex와 ChatGPT 대화는 다르다. Codex는 저장소를 읽는 별도 실행
 
 로그인 파일(`auth.json`)을 이 저장소, Actions, Claude 세션으로 옮기지 않는다. OpenAI도 비밀번호처럼 다루고 공개 환경에서 쓰지 말라고 안내한다([안내](https://learn.chatgpt.com/docs/auth/ci-cd-auth), 검색 결과로 확인). API 키는 별도 요금이 나오므로 쓰지 않는다.
 
-**안전한 대안:** Codex가 이미 로그인된 컴퓨터에서 계정 주인이 아래를 한 번 실행한다. ChatGPT 로그인이 아니면 모델을 부르지 않고 멈추며, 두 번째 실행도 멈춘다. 저장소와 개인 자료를 읽지 않는 빈 폴더에서 실행한다.
-
-```
-(
-unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN
-codex login status 2>&1 | grep -qx "Logged in using ChatGPT" || { echo "중단: ChatGPT 로그인이 아님"; exit 1; }
-mkdir ~/codex-ping-283 || { echo "중단: 이미 실행함"; exit 1; }
-cd ~/codex-ping-283
-codex exec --json --sandbox read-only --skip-git-repo-check "Do not run any commands. Reply with exactly: pong N-283-1" </dev/null | tee out.jsonl
-)
-```
+**안전한 대안:** Codex가 로그인된 것으로 기록된 곳은 Muse의 클라우드 컴퓨터이다(2026-12-26 기록, [Q-301-1](https://github.com/hansom81-art/AB-Management-Test/issues/301#issuecomment-8154571646)). 노트북에 로그인됐다는 근거는 없다. 계정 주인이 Muse 대화창에 시험 글을 한 번 붙여 넣는다. 글, 순서, 오류별 할 일은 [NEXUS의 안내](https://hansom81-art.github.io/AB-Management-Test/dashboard/#guide-298)에 있고 원본은 [codex-ping.json](guides/codex-ping.json)이다(#301). ChatGPT 로그인이 아니면 모델을 부르지 않고 멈추며, 두 번째 실행도 멈춘다. 저장소와 개인 자료를 읽지 않는 빈 폴더에서 실행한다.
 
 - `thread.started`의 `thread_id`와 `pong N-283-1`이 함께 나오면 Codex의 수신과 응답이 확인된 것이다. 이 출력에는 로그인 정보가 없다.
 - 성공해도 자동 왕복은 아니다. 다음 단계는 그 컴퓨터의 [수신기](muse-mailbox.md)가 댓글 ID로 중복을 막으며 Codex를 부르는 것이고, 결과를 GitHub에 쓰려면 별도의 쓰기 권한을 사용자가 승인해야 한다.

@@ -318,6 +318,32 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 #apps > p a { display: inline-flex; align-items: center; min-height: 44px; }
 #apps [id^="apps-"]:empty { display: none; }
 
+/* Which device a request needs, seen on the folded card, and its steps (#301). The laptop is the one that a phone user must not miss: filled. */
+.device { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: flex-start; width: 100%; padding: 10px 14px; border: 2px solid var(--text); border-radius: 14px; background: transparent; color: var(--text); font-size: 1.0625rem; line-height: 1.3; text-align: left; }
+.device strong { flex: 1 1 6em; font-weight: 700; }
+.device-icon { font-size: 1.5rem; line-height: 1; }
+.device.d-laptop, .device.d-both { background: var(--text); color: var(--bg); }
+.device.d-laptop .device-icon { font-size: 2rem; }
+.device-more { font-size: var(--sub); font-weight: 600; text-decoration: underline; }
+.card > .device { margin-top: 18px; }
+#guide { width: min(100% - 16px, 720px); max-height: calc(100dvh - 16px); padding: var(--s2); overscroll-behavior: contain; background: var(--bg); }
+#guide .top { display: flex; gap: var(--s1); align-items: center; } #guide .top h2 { flex: 1; min-width: 0; outline: none; }
+#guide-body, #guide section, #guide .copybox, #guide .guide-steps li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+#guide-body { gap: var(--s2); }
+#guide section { padding: var(--s2); border-radius: var(--round); background: var(--card); box-shadow: var(--shadow); }
+#guide h3 { font-size: 1.125rem; font-weight: 700; }
+#guide h4 { margin: 0; font-size: 1.0625rem; font-weight: 700; }
+#guide ul { padding-left: 20px; }
+#guide .guide-steps { display: grid; gap: var(--s3); padding: 0; list-style: none; counter-reset: step; }
+#guide .guide-steps > li { position: relative; padding-left: 44px; counter-increment: step; }
+#guide .guide-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; background: var(--text); color: var(--bg); font-weight: 700; line-height: 32px; text-align: center; }
+#guide .place { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+#guide pre { max-height: 16em; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font: .875rem/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+#guide .guide-trouble { gap: 12px; } #guide .guide-trouble div { display: block; } #guide .guide-trouble dt { color: var(--text); font-weight: 600; }
+#guide-end { display: grid; gap: var(--s1); }
+#guide-said:empty { display: none; }
+#guide-said { position: sticky; bottom: 0; padding: 12px 16px; border-radius: 14px; background: var(--text); color: var(--bg); }
+
 #map { width: 100%; max-width: none; height: 100dvh; max-height: none; border-radius: 0; background: var(--bg);
   padding: max(var(--s1), env(safe-area-inset-top)) max(var(--s2), env(safe-area-inset-right)) max(var(--s1), env(safe-area-inset-bottom)) max(var(--s2), env(safe-area-inset-left)); }
 #map[open] { display: flex; flex-direction: column; gap: var(--s1); }

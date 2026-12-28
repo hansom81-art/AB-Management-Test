@@ -10,7 +10,8 @@ import os
 import re
 import sys
 
-from agent_run import BOT, GitHub, Ledger, RunError, check_target, default_repo, user_task
+from agent_run import BOT, GUIDE_AT, GitHub, Ledger, RunError, check_target, default_repo, read_json, user_task
+from guide import DEVICES
 from supervise import left
 
 CARD = "<!-- work-card:v1 {} -->"
@@ -142,7 +143,7 @@ class Works:
         data = json.dumps({"outcome": outcome, "evidence": evidence}).replace(">", "\\u003e")
         self.put(number, VERDICT, f"### 결론: {ENDED[outcome]}\n\n근거: {evidence}\n\n{VERDICT}{data} -->")
 
-    def review(self, number, user, why, action=None, purpose=None, link=None):
+    def review(self, number, user, why, action=None, purpose=None, link=None, guide=None):
         """Judges a recorded user action again. It changes who has to act, never whether the work is finished."""
         self.issue(number)
         run, why = self.run(number), " ".join(why.split())
@@ -150,9 +151,10 @@ class Works:
             raise RunError(f"#{number}에는 사용자 조치를 기다리는 기록이 없습니다")
         if len(why) < 10:
             raise RunError("--why에 다시 판정한 근거가 필요합니다")
-        data = {"user": user, "why": why, **(user_task(action, purpose, link) if user else {})}
+        data = {"user": user, "why": why, **(user_task(action, purpose, link, guide) if user else {})}
         text = json.dumps(data, ensure_ascii=False).replace(">", "\\u003e")
-        shown = f"**{data['action']}**\n조치 목적: {data['purpose']}\n바로 가기: {link}" if user else "**사용자 조치 아님**"
+        shown = (f"**{data['action']}**\n기기: {DEVICES[guide['device']]}\n조치 목적: {data['purpose']}\n"
+                 f"단계별 안내: {GUIDE_AT.format(number)}") if user else "**사용자 조치 아님**"
         return self.put(number, REVIEW, f"### 사용자 조치 재판정\n\n{shown}\n\n근거: {why}\n\n{REVIEW}{text} -->")
 
     def reflect(self, number):
@@ -307,8 +309,8 @@ def main(argv=None):
     rev.add_argument("--issue", type=int, required=True)
     rev.add_argument("--user", choices=("yes", "no"), required=True, help="사용자만 할 수 있는 일인가")
     rev.add_argument("--why", required=True)
-    for name in ("--action", "--purpose", "--link"):
-        rev.add_argument(name)
+    for name in ("--action", "--purpose", "--link", "--guide"):
+        rev.add_argument(name, help="기기와 단계별 안내 JSON 파일. docs/action-guide.md" if name == "--guide" else None)
     for name in ("find", "show", "card"):
         sub.add_parser(name).add_argument("query", help="W-번호, #번호, 별칭 또는 제목 단어")
     args = top.parse_args(argv)
@@ -326,7 +328,8 @@ def main(argv=None):
                              ensure_ascii=False, indent=2))
             return 0
         if args.command == "review":
-            print(works.review(args.issue, args.user == "yes", args.why, args.action, args.purpose, args.link))
+            print(works.review(args.issue, args.user == "yes", args.why, args.action, args.purpose, args.link,
+                               read_json(args.guide, "--guide")))
             return 0
         if args.command == "conclude":
             works.conclude(args.issue, args.outcome, args.evidence)

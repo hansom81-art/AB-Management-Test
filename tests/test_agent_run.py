@@ -14,7 +14,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts" / "agent-ru
 import agent_run as ar  # noqa: E402
 import supervise  # noqa: E402
 
-TASK = {"purpose": "합성 기능 사용", "link": "https://claude.ai/code/routines", "tried": "이 세션의 도구로는 설정을 바꿀 수 없음"}
+TASK = {"purpose": "합성 기능 사용", "link": "https://claude.ai/code/routines", "tried": "이 세션의 도구로는 설정을 바꿀 수 없음",
+        "guide": json.loads((pathlib.Path(__file__).parent / "action_guides.json").read_text(encoding="utf-8"))["good"][0]["guide"]}
 
 
 def ago(seconds):

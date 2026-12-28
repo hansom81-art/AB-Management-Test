@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="공개 시험 저장소의 Claude 작업 상태를 보여 주는 읽기 전용 화면">
-<meta name="version" content="20261228-712f683f">
+<meta name="version" content="20261228-c8646fc5">
 <meta name="theme-color" content="#f5f5f7">
 <title>NEXUS</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -81,6 +81,12 @@
   </div>
   <p>공개 시험 저장소의 기록을 읽기만 합니다. 작동 신호는 세션이 살아 있다는 뜻이며, 일이 진척된다는 뜻은 아닙니다.</p>
 </footer>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="top"><h2 id="guide-title" tabindex="-1">조치 안내</h2><button id="guide-close" class="icon" type="button" aria-label="안내 닫기"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <p id="guide-stop" class="notice" role="alert" hidden></p>
+  <div id="guide-body"></div>
+  <p id="guide-said" role="status"></p>
+</dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">설정</h2>
   <button id="install" type="button" hidden>앱 설치</button>

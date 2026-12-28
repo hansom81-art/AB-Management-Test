@@ -1,6 +1,7 @@
 // Turns public issues, PRs and agent-run:v1 comments into what the screen shows.
 // Pure functions: no DOM, no network. State names follow scripts/agent-run/agent_run.py.
 import { flowOf, readNote, requestsOf, rolesOf, stopsOf, timelineOf } from "./flow.js";
+import { hiddenGuide, mergeGuide, readGuide } from "./guide-data.js";
 import { mask, requestOf } from "./help.js";
 
 export const REPO = "hansom81-art/AB-Management-Test";
@@ -71,7 +72,7 @@ export function readComment(raw) {
     state: rec.state, created: time(rec.created_at), beat: time(rec.heartbeat_at),
     resumed: time(rec.resumed_at), attempt: count(rec.attempt), retry: rec.retry === true,
     needs: NEEDS.includes(rec.needs) ? rec.needs : null, action: text(rec.action), waits: text(rec.waits, 30),
-    purpose: text(rec.purpose), place: placeLink(rec.link),
+    purpose: text(rec.purpose), place: placeLink(rec.link), guide: readGuide(rec.guide, rec.action),
     runId: text(rec.run_id, 100), reason: text(rec.reason, 500), pr: count(rec.pr),
     left: (Array.isArray(rec.criteria) ? rec.criteria : []).filter(c => c?.result === "left").map(c => text(c.next) || "남은 기준 확인"),
     verified: rec.evidence_kind === "GitHub Actions", evidence: evidenceLink(rec.evidence_url),
@@ -89,14 +90,14 @@ function readReview(raw, body) {
   const at = time(raw.updated_at) ?? time(raw.created_at);
   if (raw.user.login !== OWNER || typeof v?.user !== "boolean" || !at || !text(v.why)) return broken;
   return { id: raw.id, issue, review: true, user: v.user, at, why: text(v.why, 500), action: text(v.action), purpose: text(v.purpose),
-    place: placeLink(v.link) };
+    place: placeLink(v.link), guide: readGuide(v.guide, v.action) };
 }
 
 /** The record with the newest review of its request to the user. */
 function reviewed(rec, reviews) {
   const last = reviews?.findLast(r => r.at >= rec?.created);
   if (!last || rec.state !== "blocked" || !rec.needs) return rec;
-  return last.user ? { ...rec, reason: last.why, action: last.action, purpose: last.purpose, place: last.place }
+  return last.user ? { ...rec, reason: last.why, action: last.action, purpose: last.purpose, place: last.place, guide: last.guide }
     : { ...rec, needs: null, action: null, reason: last.why, spared: true };
 }
 
@@ -154,7 +155,7 @@ export function brief(c) {
   const idle = !c.next.text || /할 일은 없습니다\.$/.test(c.next.text) ? null : c.next.text;
   return [["멈춘 이유", c.status.tab === "trouble" ? c.ask?.cause || mask(c.reason) || "미확인" : null],
     ["현재 단계", c.status.tab === "trouble" ? null : c.lastStep?.text ?? null],
-    ["다음 조치", !idle || c.status.tab !== "trouble" ? null : /아님/.test(c.status.label) ? "AI 결과 검증" : c.status.label === AUTO ? "AI 검증 및 병합" : "AI 원인 조사 및 재개"]].filter(([, value]) => value);
+    ["다음 조치", !idle || c.status.tab !== "trouble" ? null : /아님/.test(c.status.label) ? "AI 결과 검증" : c.status.label === AUTO ? "AI 검증 및 병합" : c.status.label === UNGUIDED ? "AI가 조치 안내 보완" : "AI 원인 조사 및 재개"]].filter(([, value]) => value);
 }
 
 const stateOf = (raw, merged) => merged ? "merged" : raw.state === "open" ? "open" : "closed";
@@ -228,6 +229,8 @@ export const PASSING = ["pending", "unknown"];
 const heldAs = (hold, label) => PASSING.includes(hold) ? { tab: "verify", tone: "wait", label } : { tab: "trouble", tone: "bad", label };
 
 const AUTO = "PR 병합 대기 · AI 처리 대상";
+/** A request without a device and exact steps is not the user's turn yet: an AI has to finish it first (#301). */
+const UNGUIDED = "조치 안내 보완 필요 · AI 처리 대상";
 /** Only a PR that says so, or a recorded need, waits for the user. Its title is set by docs/auto-merge.md. */
 const forUser = (pull, rec) => /^(?:\[합성\] )?승인 필요/.test(pull.title) || Boolean(rec?.needs);
 
@@ -294,7 +297,7 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
   if (heir?.status.tab === "done") return passed();
   if (!issue.open) return as("past", "off", rec.state === "failed" ? "실패 후 닫힘" : "멈춘 뒤 닫힘");
   if (heir) return passed();
-  if (rec.needs && rec.action) return as("decide", "ask", `내 조치 필요 · ${rec.needs}`);
+  if (rec.needs && rec.action) return rec.guide ? as("decide", "ask", `내 조치 필요 · ${rec.needs}`) : as("trouble", "bad", UNGUIDED);
   if (rec.spared) return as("trouble", "wait", "사용자 조치 아님 · 검증 대기");
   if (mail === "waiting") return as("trouble", "wait", "GPT 답변 대기");
   if (mail === "resuming") return as("trouble", "wait", "작업 재개 대기");
@@ -325,6 +328,7 @@ function nextOf(status, rec, pull, child, mail, warned, evidence) {
   }
   if (["trouble", "verify"].includes(status.tab)) {
     if (rec?.spared) return as("남은 확인은 AI가 합니다. 필수 조치는 없습니다.", "issue", "GPT");
+    if (status.label === UNGUIDED) return as("AI가 기기와 단계별 안내를 확인해 채운 뒤에 요청합니다.", "issue", "Claude");
     if (status.label === AUTO) return as("이미 승인된 일반 병합입니다. AI가 검증하고 병합합니다.", "pull", "Claude");
     if (running || rec?.state === "queued") {
       return as("자동 감시가 실패로 정리하고 GPT에게 넘깁니다. 할 일은 없습니다.", "issue", "자동 감시");
@@ -360,6 +364,8 @@ function askOf(issue, status, rec, pull, next, asked, hidden, ended) {
     at: last?.at ?? pull?.created ?? issue.created,
     purpose: merge ? (hidden ? null : mask(pull.title.replace(/^(?:\[합성\] )?승인 필요:\s*/, "").replace(/\s*\(#\d+\)$/, "")) || null) : hidden ? null : mask(rec?.purpose) || null,
     place: merge ? `${WEB}/pull/${pull.number}` : decide ? rec.place : null,
+    guide: merge ? mergeGuide(pull.number, `${WEB}/pull/${pull.number}`) : !decide ? null
+      : hidden ? hiddenGuide(rec.guide.device, `${WEB}/issues/${issue.number}`) : rec.guide,
     link: merge ? `${WEB}/pull/${pull.number}` : rec?.url ?? `${WEB}/issues/${issue.number}`,
     waiting: ["open", "acked", "expired"].includes(asked?.state),
     // A new attempt, step or PR state makes a new key, so an old "done" mark stops counting.
