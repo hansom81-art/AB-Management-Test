@@ -175,6 +175,19 @@ class WorkTest(unittest.TestCase):
         self.run_as(32, "succeeded", evidence_url=self.URL)
         self.assertEqual(self.works().reflect(32), [31])
 
+    def test_an_open_criterion_is_never_told_as_done(self):
+        """#281 left six criteria open, and #169 was told only "완료" (#302)."""
+        self.gh.add(31, "후속: #30\n둘째")
+        self.gh.add(32, "후속: #31\n셋째")
+        rest = [{"criterion": "실제 계정", "result": "left", "next": "설치"}]
+        self.run_as(31, "succeeded", criteria=rest)
+        self.run_as(32, "succeeded", evidence_url=self.URL, criteria=[{"criterion": "시험", "result": "pass", "evidence": self.URL}, *rest])
+        self.assertEqual(self.works().reflect(32), [31, 30])  # 31 is not finished either
+        told = self.gh.comments[30][-1]["body"]
+        self.assertIn("**세션 완료 · 남은 기준 1개**", told)
+        self.assertNotIn("**완료**", told)
+        self.assertEqual(self.works().label(32), "succeeded (남은 기준 1개)")
+
     def test_watcher_passes_on_a_result_that_the_session_did_not(self):
         self.gh.add(31, "후속: #30\n둘째")          # finished by a session with older code (#108)
         self.gh.add(32, "후속: #31\n셋째")

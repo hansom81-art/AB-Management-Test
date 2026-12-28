@@ -1,6 +1,7 @@
 import { PLAN, card } from "../systems.js";
-import * as parts from "./code.js";
+import * as made from "./code.js";
 
+const parts = { ...made, address: "https://script.new" };
 const said = document.getElementById("said");
 document.getElementById("open").replaceWith(card(PLAN));
 document.getElementById("version").textContent = parts.code.split("\n", 1)[0].replace(/^\/\/ /, "");
