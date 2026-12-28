@@ -16,8 +16,11 @@ from agent_run import ACTIVE, Ledger, RunError, expired, for_muse, now, parent_o
 SKILL = pathlib.Path(__file__).parents[2] / ".claude/skills/proactive-collaboration/SKILL.md"
 CODE = re.compile(r"^적용 코드: `(\w+)`$", re.M)
 REVIEW = "<!-- work-review:v1 "  # written by work.py
+VERDICT = "<!-- work-verdict:v1 "        # how an issue ended; written by work.py, read by docs/dashboard/model.js too
+ENDED = {"verified": "검증 완료", "hold": "검증 완료 · 도입 보류"}
 RUN = re.compile(r"/actions/runs/(\d+)")
 MAX_CRITERIA = 20
+CONCLUDED, MET, PASSED = "결론 기록됨", "요청했던 조치는 모두 끝남", "이전 세션은 멈춘 채 끝남"  # how a stage begins
 
 
 def digest(text):
@@ -92,7 +95,60 @@ def gate(ledger, run_id, state, criteria=None):
     return check_criteria(ledger.gh, criteria, Mailbox(ledger.gh, ledger.issue).questions())
 
 
-def user_turn(rec, comments, owner):
+def verdict(run, comments, owner):
+    """The recorded ending, unless a session took the issue up again afterwards."""
+    found = None
+    for c in comments:
+        text = c["body"] or ""
+        if c["user"]["login"] != owner or VERDICT not in text:
+            continue
+        try:
+            data = json.loads(text.split(VERDICT, 1)[1].split(" -->", 1)[0])
+            known = data["outcome"] in ENDED
+        except (ValueError, KeyError, TypeError):
+            continue
+        if known and run.get("state") not in ACTIVE and c["updated_at"] >= run.get("created_at", ""):
+            found = data
+    return found
+
+
+# Before run records existed, a session named itself in its own comment (#16, #19, #26).
+RECEIVED = re.compile(r"^\W*(?:실행 세션(?: URL)?|세션 ID)\W+(?:https://claude\.ai/code/)?(session_\w+)", re.M)
+
+
+def received(comments, owner):
+    """The session that says in this issue that it runs it, or None. A mention elsewhere is no receipt."""
+    for c in comments:
+        found = RECEIVED.search(c["body"] or "")
+        app = (c.get("performed_via_github_app") or {}).get("slug")
+        if found and "<!-- " not in c["body"] and c["user"]["login"] == owner and app == "claude":
+            return found.group(1)
+    return None
+
+
+# The only wordings that ask for nothing but a merge, or for something another issue tracks.
+MERGE = re.compile(r"(?:이어서 )?PR #(\d+)( 보완 또는)?( 병합(?: 승인| 여부 결정| 결정)?)?(?: 대기| 필요)?(?:\([^)]*\))?")
+TRACKED = re.compile(r"[^#]+\(#(\d+)\)")
+
+
+def met(request, merged, ended):
+    """What a request asked for, when GitHub shows every part of it as done. Else None: a record is never
+    rewritten after a merge (#14, #17, #23), but one part that cannot be checked keeps the request open (#87)."""
+    asked = re.split(r"\.(?:\s|$)", request or "", maxsplit=1)[0].split(":", 1)[-1]
+    done, merge = [], False
+    for part in asked.split(","):
+        pull, issue = MERGE.fullmatch(part.strip()), TRACKED.fullmatch(part.strip())
+        if pull and int(pull[1]) in merged:
+            merge = merge or bool(pull[3])
+            done.append(f"PR #{pull[1]} 병합됨")
+        elif not pull and issue and int(issue[1]) in ended:
+            done.append(f"#{issue[1]} 검증 완료")
+        else:
+            return None
+    return ", ".join(done) if merge or not any(d.startswith("PR") for d in done) else None
+
+
+def user_turn(rec, comments, owner, merged=(), ended=()):
     """Whether a recorded request really waits for the user: the newest review counts more than the run (#199, #301)."""
     guide = rec.get("guide")
     for c in comments:
@@ -106,6 +162,9 @@ def user_turn(rec, comments, owner):
             continue
         if not user:
             return "사용자 조치 아님 · 검증 대기"
+    done = met(rec.get("action"), merged, ended)
+    if done:
+        return f"요청한 조치는 끝남({done}) · 결과 검증 대기"
     return f"사용자 조치 대기 · {rec['needs']}" if guide else "조치 안내 보완 필요 · 기기나 단계별 안내 없음"
 
 
@@ -113,7 +172,7 @@ def left(rec):
     return [c for c in rec.get("criteria") or [] if c["result"] == "left"]
 
 
-def stage(issue, comments, owner, heirs=()):
+def stage(issue, comments, owner, heirs=(), merged=(), ended=()):
     """(stage, needs attention) of one issue, from GitHub's own data. Registering is never "received"."""
     from ask import OPEN, began, notes, orders, parse as question, update
     found = sorted(filter(None, (record(c, owner) for c in comments)),
@@ -122,8 +181,11 @@ def stage(issue, comments, owner, heirs=()):
     for q in asked:
         update(q, comments, owner)
     rec = found[-1] if found else None
-    if not rec:
-        text, bad = "등록만 됨 · 수신 기록 없음", True
+    end, came = verdict(rec or {}, comments, owner), None if rec else received(comments, owner)
+    if end and not (rec and left(rec)):
+        text, bad = f"{CONCLUDED} · {ENDED[end['outcome']]}", False
+    elif not rec:
+        text, bad = "세션 수신 확인 · 실행 기록과 결론 없음" if came else "등록만 됨 · 수신 기록 없음", True
     elif rec["state"] == "queued":
         text, bad = "시작 대기 · 아직 수신 안 됨", True
     elif rec["state"] in ACTIVE:
@@ -134,9 +196,12 @@ def stage(issue, comments, owner, heirs=()):
                 else "수신 · 실행 증거 아직 없음") + (" · 이전 실패의 복구 확인 전" if again else "")
         bad = bool(why)
     elif rec["state"] == "blocked":
-        text = (user_turn(rec, comments, owner) if rec.get("needs")
-                else f"GPT 답변 대기 · {rec['waits']}" if rec.get("waits") else f"멈춤 · {rec.get('reason')}"[:80])
-        bad = True
+        done = None if rec.get("needs") or rec.get("waits") else met(rec.get("reason"), merged, ended)
+        text = (user_turn(rec, comments, owner, merged, ended) if rec.get("needs")
+                else f"GPT 답변 대기 · {rec['waits']}" if rec.get("waits")
+                else f"{MET}({done}) · 완료 기록 없음" if done
+                else PASSED if heirs else f"멈춤 · {rec.get('reason')}"[:80])
+        bad = not done
     elif rec["state"] == "failed":
         text, bad = f"실패 · {rec.get('reason')}", not (rec.get("reason") or "").startswith("중복")
     else:
@@ -156,7 +221,13 @@ def stage(issue, comments, owner, heirs=()):
         text += f" · 답 없는 질문 {', '.join(open_)}"
     if unread:
         text += f" · 확인 안 된 GPT 글 {', '.join(unread)}"
-    return text, bad or bool(open_ or unread), rec and rec.get("run_id")
+    return text, bad or bool(open_ or unread), rec.get("run_id") if rec else came
+
+
+def titled(issue):
+    """Before `후속:` existed, only the title named the earlier issue (#85, #87, #89)."""
+    found = re.match(r"#(\d+) 후속", issue.get("title") or "")
+    return int(found[1]) if found and int(found[1]) < issue["number"] else None
 
 
 def audit(gh):
@@ -164,15 +235,25 @@ def audit(gh):
     by = {}
     for c in gh.pages("issues/comments?sort=created&direction=asc"):
         by.setdefault(int(c["issue_url"].rsplit("/", 1)[1]), []).append(c)
-    rows, heirs = [], {}
-    issues = [i for i in gh.pages(f"issues?state=all&creator={gh.owner}") if "pull_request" not in i]
+    rows, heirs, merged, ended = [], {}, set(), set()
+    issues = []
+    for item in gh.pages(f"issues?state=all&creator={gh.owner}"):
+        if "pull_request" not in item:
+            issues.append(item)
+        elif item["pull_request"].get("merged_at"):
+            merged.add(item["number"])
     for issue in issues:
+        said = by.get(issue["number"], [])
+        newest = max(filter(None, (record(c, gh.owner) for c in said)), key=lambda r: r["created_at"], default={})
+        if (verdict(newest, said, gh.owner) or {}).get("outcome") == "verified":
+            ended.add(issue["number"])
         # A follow-up that was closed without a result took nothing over.
         if issue["state"] == "open" or issue.get("state_reason") == "completed":
-            heirs.setdefault(parent_of(issue["body"], issue["number"]), []).append(issue["number"])
+            heirs.setdefault(parent_of(issue["body"], issue["number"]) or titled(issue), []).append(issue["number"])
     for issue in issues:
         if issue["state"] == "open" and issue["user"]["login"] == gh.owner and not for_muse(issue):
-            text, attention, session = stage(issue, by.get(issue["number"], []), gh.owner, heirs.get(issue["number"], ()))
+            text, attention, session = stage(issue, by.get(issue["number"], []), gh.owner,
+                                             heirs.get(issue["number"], ()), merged, ended)
             rows.append({"issue": issue["number"], "stage": text, "attention": attention, "session": session})
     return sorted(rows, key=lambda r: -r["issue"])
 
@@ -183,6 +264,12 @@ def publish(rows, path=None):
     lines = [f"### 업무 감독: 열린 업무 {len(rows)}건 중 끝나지 않은 {len(shown)}건", "",
              "| 업무 | 실제 단계 | 수신 세션 |", "|---|---|---|"]
     lines += [f"| #{r['issue']} | {r['stage'].replace('|', '/')} | {r['session'] or '없음'} |" for r in shown]
+    # Records that read as unfinished by themselves. Shown so that the judgement can be checked (#315).
+    again = [r for r in rows if r not in shown and r["stage"].startswith((CONCLUDED, MET, PASSED))]
+    if again:
+        lines += ["", f"#### 이전 기록을 다시 판정해 뺀 업무 {len(again)}건 (사용자 조치 없음)", "",
+                  "| 업무 | 판정 | 수신 세션 |", "|---|---|---|"]
+        lines += [f"| #{r['issue']} | {r['stage'].replace('|', '/')} | {r['session'] or '없음'} |" for r in again]
     text = "\n".join(lines) + "\n"
     path = path or os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
