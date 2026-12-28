@@ -57,7 +57,7 @@ ChatGPT의 에이전트 모드는 종료됐고 클라우드 브라우저가 대�
 
 ## Gemini 앱 Tasks 예약 (2026-12-28 확인)
 
-GPT가 찾은 새 경로를 문서로만 대조했다([지시](https://github.com/hansom81-art/AB-Management-Test/issues/70#issuecomment-8157015594)). **실제 계정에서 실행하지 않았다.** `support.google.com`은 Claude의 네트워크 정책에 막혀 있어 `검색`은 검색 요약, `GPT`는 GPT가 원문을 봤다고 적은 것이다. 도움말이 언어와 시기별로 여러 판이라 서로 다른 내용이 있다. Antigravity의 `/automation`([설명](gemini-relay.md#클라우드-예약을-처음-시험할-때))과는 다른 기능이다.
+GPT가 찾은 새 경로를 문서로만 대조했다([지시](https://github.com/hansom81-art/AB-Management-Test/issues/70#issuecomment-8157015594), [보완](https://github.com/hansom81-art/AB-Management-Test/issues/70#issuecomment-8158677911)). **실제 계정에서 실행하지 않았다.** `support.google.com`은 Claude의 네트워크 정책에 막혀 있어 `검색`은 검색 요약, `GPT`는 GPT가 원문을 봤다고 적은 것이다. 도움말이 언어와 시기별로 여러 판이라 서로 다른 내용이 있다. Antigravity의 `/automation`([설명](gemini-relay.md#클라우드-예약을-처음-시험할-때))과는 다른 기능이다.
 
 | 확인할 것 | 결과 | 근거 |
 |---|---|---|
@@ -67,7 +67,8 @@ GPT가 찾은 새 경로를 문서로만 대조했다([지시](https://github.co
 | 한 번 시험하고 끄기 | 예약의 `More > Run now`로 시험, `Pause`와 `Delete`로 끔. 대화를 지우면 그 안의 예약도 지워짐 | GPT, 검색 |
 | 실행이 안 되는 때 | 사용 한도를 다 썼거나 이미 15개가 실행 중이면 건너뜀. 시각은 대략적임 | 검색 |
 | 결과를 Docs로 받기 | Tasks가 Docs를 만들고 파일을 작업 대화에 남긴다고 안내함. **예약된 실행이 Docs를 자동으로 만든다는 문장은 찾지 못함** | 검색 |
-| 결과를 Gmail로 보내기 | **지원 문장을 찾지 못함.** 되는 것으로 보지 않는다 | - |
+| 결과를 Gmail로 보내기 | **무인 발송은 되지 않는 것으로 본다.** 메시지 발송과 자료 수정·삭제 등은 Gemini가 사용자에게 확인을 받는다. 공유 Docs 편집도 확인이 필요하다 | GPT, 검색: [Tasks](https://support.google.com/gemini/answer/17094507?hl=en). 공유 Docs 편집은 GPT만 확인 |
+| Gemini에 메일로 직접 요청하기 | **한국 계정은 제외.** 미국 기반 개인 계정만 되고, 답장은 결과가 아니라 작업 링크이다. 지역 제한을 우회하지 않는다. 자동 전달·위임 메일로는 요청할 수 없고, 메일로 상태 조회나 대화도 할 수 없다 | GPT, 검색: [이메일 요청](https://support.google.com/gemini/answer/18745518?hl=en). 마지막 문장은 GPT만 확인 |
 | Deep Research를 예약하기 | **지원 문장을 찾지 못함.** Tasks의 조사는 일반 조사로 본다. Deep Research는 계획을 확인하고 `Start research`를 누르는 별도 기능이고, 끝나면 `Share & export > Export to Docs`로 내보낸다 | 검색: [Deep Research](https://support.google.com/gemini/answer/15719111?hl=en) |
 
 ### 처음 시험할 때
