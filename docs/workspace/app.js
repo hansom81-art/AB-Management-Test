@@ -5,7 +5,11 @@ import { badge, el, soft } from "./ui.js";
 import { links } from "./links.js";
 import { planner } from "./planner.js";
 import { judge, replay } from "./schedule.js";
-import { planApp, systems } from "./systems.js";
+import collected from "./recorddemo.js";
+import { planSync } from "./recordplan.js";
+import { replayDays } from "./records.js";
+import { recorder } from "./recordview.js";
+import { planApp, recordApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -41,6 +45,33 @@ const plans = { ...replay(schedule), ops: [...schedule], me: { name: "팀원 A",
     return { ok: true };
   } };
 
+// Made-up personal records, in memory too. The real ones are in the owner's private sheet: prototypes/work-records.
+const notes = { ...replayDays(collected), ops: [...collected], since: "2026-12-19", today: () => example.today,
+  async save({ id, day, ...fix }) {
+    const ops = [...notes.ops, { id, day, how: "fix", at: new Date().toISOString(), body: JSON.stringify({ synthetic: true, ...fix }) }], next = replayDays(ops), bad = next.odd.find(o => o.id === id);
+    if (bad) return { ok: false, why: bad.why };
+    Object.assign(notes, next, { ops });
+    follow();
+    return { ok: true };
+  } };
+/** As in the private app: settled schedules of the records go to the shared schedule by themselves. */
+function follow() {
+  const { ops, marks } = planSync(notes.days, plans.ops, plans.me.name, new Date().toISOString());
+  plans.ops.push(...ops);
+  Object.assign(plans, replay(plans.ops));
+  notes.marks = marks;
+}
+follow();
+const outside = (href, text) => el("a", { class: "button", href, target: "_blank", rel: "noopener noreferrer" }, text);
+function records({ day }) {
+  follow(); // the calendar may have been changed meanwhile
+  return [el("div", { class: "head" }, el("a", { class: "up", href: "#manage" }, "‹ 통합관리"), el("h2", { class: "title" }, "날짜별 개인 업무자료"),
+      el("p", { class: "soft" }, "날짜마다 GPT가 모은 업무 대화, 업무 검색, 조치, 후속 일정. 실제 자료는 본인만 여는 비공개 앱에 있습니다."),
+      recordApp("") ? null : el("a", { class: "button", href: "records/" }, "실제 자료 준비하기")),
+    recorder({ store: notes, start: day, hint: "예시 자료입니다. 여기서 고친 것은 저장되지 않습니다.", moved: d => history.replaceState(null, "", `#records/${d}`),
+      beside: d => (recordApp(d) ? outside(recordApp(d), "이 날의 실제 자료 열기") : null) })];
+}
+
 function home() {
   const shown = open(data), all = days(shown.cases), real = planApp();
   const others = month => [...all].filter(([d]) => d.startsWith(month)).flatMap(([d, list]) => list.filter(e => e.plan && e.case.stage !== "done")
@@ -49,7 +80,8 @@ function home() {
     el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
     el("div", { class: "cards" }, ...Object.entries(HUBS).map(([id, h]) =>
       el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
-    el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다." }),
+    el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다.",
+      under: d => (d > example.today ? null : el("a", { class: "more", href: `#records/${d}` }, "이 날의 개인 업무자료")) }),
       real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")))];
 }
 const menu = list => el("ul", { class: "list" }, list.map(([href, name, text]) => el("li", {}, el("a", { class: "row", href }, el("span", { class: "words" }, el("strong", {}, name), soft(text))))));
@@ -86,11 +118,11 @@ function draw() {
   const where = place(location.hash), now = where.area;
   $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(HUBS).map(([id, h]) => [id, h.tab])]
     .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : HUBS[id]?.under.includes(now) ? { "aria-current": "true" } : {}) }, name)));
-  $("view").replaceChildren(...(now === "home" ? home() : HUBS[now] ? hub(now) : area(where)));
+  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : HUBS[now] ? hub(now) : area(where)));
   $("sample").hidden = !AREAS[now];
   $("sample").textContent = sample ? "예시 숨기기" : "예시 보기";
   $("receive").hidden = now !== "work" || !sample;
-  document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now]).name} · AB WORKSPACE`;
+  document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now])?.name ?? "날짜별 개인 업무자료"} · AB WORKSPACE`;
 }
 
 addEventListener("hashchange", () => {

@@ -120,6 +120,20 @@ legend { padding: 0; color: var(--soft); font-size: var(--sub); }
   .rest { display: block; color: var(--soft); font-size: .75rem; text-align: left; }
 }
 
+/* Personal work records by day (issue 281) */
+.records, .records .split { min-width: 0; }
+.records h4 { margin: 0; }
+.records .count { color: var(--soft); font-size: .75rem; }
+.records .cell:disabled { background: none; color: var(--soft); }
+.records .notice .bar { margin-top: 8px; }
+.records .bar { gap: 8px; }
+.records .month .bar { gap: 4px; }
+.records .month { align-self: start; }
+.tally { font-weight: 600; }
+.records .day > details.history, .records .panel > details { box-shadow: none; border: 1px solid var(--line); }
+.records .body .history { box-shadow: none; border: 1px solid var(--line); }
+.records .words > span:first-child { font-size: var(--sub); }
+
 .more-links .links li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-block: 4px; border-top: 1px solid var(--line); }
 .more-links .links a { border: 0; }
 .unset { display: flex; flex-wrap: wrap; gap: 0 12px; }

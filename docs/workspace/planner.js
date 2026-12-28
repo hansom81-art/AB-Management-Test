@@ -18,9 +18,10 @@ const press = (text, does, more = {}) => { const b = el("button", { type: "butto
 
 /**
  * store: { me, team, events, odd, now(), save(op) → { ok, why, code } }. save() is ok only after the record was read back.
+ * under(day): something to put below the list of the chosen day.
  * others(month): dated plans of the cases, so that they are shown but not written twice: [{ day, title, href, id }].
  */
-export function planner({ store, others = () => [], cases = [], hint = "" }) {
+export function planner({ store, others = () => [], cases = [], hint = "", under = () => null }) {
   const box = el("section", { "aria-label": "공동 일정" }), page = el("div", { class: "planner" }), dialog = el("dialog", { "aria-labelledby": "plan-title" });
   box.append(page, dialog); // apart, because moving an open dialog would close it
   const today = () => store.now().slice(0, 10);
@@ -70,7 +71,7 @@ export function planner({ store, others = () => [], cases = [], hint = "" }) {
       el("p", { class: "soft", id: "plan-said", role: "status" }, note),
       el("div", { class: "beside" },
         el("section", { class: "day", "aria-labelledby": "day" }, el("h3", { id: "day", tabindex: "-1" }, `${date(chosen)}${chosen === now ? " · 오늘" : ""}`),
-          entries.length ? el("ul", { class: "list" }, entries) : el("p", { class: "panel soft" }, "이 날의 일정이 없습니다.")),
+          entries.length ? el("ul", { class: "list" }, entries) : el("p", { class: "panel soft" }, "이 날의 일정이 없습니다."), under(chosen)),
         el("section", { class: "day soon", "aria-label": "임박 일정" }, el("h3", {}, "임박 일정"),
           next.length ? el("ul", { class: "list" }, next.map(line)) : el("p", { class: "panel soft" }, "다가오는 일정이 없습니다."))),
       ...trouble());

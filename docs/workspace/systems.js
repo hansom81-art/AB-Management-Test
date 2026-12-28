@@ -20,6 +20,10 @@ export const SYSTEMS = [
 export const PLAN = { id: "schedule", name: "실제 공동 일정", text: "승인된 팀원이 함께 쓰는 비공개 일정입니다. 본인의 Google 계정으로만 열립니다.", links: [
   { id: "plan", name: "공동 일정 열기", what: "공동 일정 웹 앱", host: "script.google.com", path: SYSTEMS[0].links[0].path }] };
 
+/** The owner's private work records by day (#281): prototypes/work-records. Registered on the page records/. */
+export const RECORDS = { id: "records", name: "실제 개인 업무자료", text: "본인의 Google 계정으로만 열리는 비공개 자료입니다.", links: [
+  { id: "days", name: "개인 업무자료 열기", what: "개인 업무자료 웹 앱", host: "script.google.com", path: SYSTEMS[0].links[0].path }] };
+
 /** The address to open, or null when it does not lead to this link's own service. */
 export function check(link, text) {
   let url;
@@ -51,6 +55,8 @@ export async function requestApp() {
   return found && found.slice(0, -link.page.length);
 }
 export const planApp = () => load(PLAN).plan;
+/** The owner's records, opened at one day. */
+export const recordApp = day => { const found = load(RECORDS).days; return found && `${found.split(/[?#]/)[0]}?d=${day}`; };
 
 /** Links the person named (#274). Any https address: the screen shows its host, and the list is checked each time it is read. */
 export function checkMore(name, text) {
