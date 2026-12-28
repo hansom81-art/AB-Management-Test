@@ -70,7 +70,7 @@ td a.selected { box-shadow: inset 0 0 0 2px var(--go); }
 main > .button { justify-self: start; }
 .tries { display: flex; flex-wrap: wrap; gap: var(--s1); }
 
-/* The shared schedule: the calendar is the largest thing on the home screen (#274). */
+/* The shared schedule: the calendar is the largest thing on the home screen (issue 274). */
 .home, .main-plan, .planner, .beside { display: grid; align-content: start; gap: var(--s2); min-width: 0; }
 .main-plan > .button { justify-self: start; }
 .planner h3 { outline: 0; }

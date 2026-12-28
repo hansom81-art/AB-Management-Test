@@ -19,7 +19,7 @@ function box() {
   }
   function edit(at, link) {
     const plain = { autocomplete: "off", autocapitalize: "off", spellcheck: "false", type: "text" };
-    const name = el("input", { ...plain, maxlength: "40" }), url = el("input", { ...plain, inputmode: "url", placeholder: "https://" });
+    const name = el("input", { ...plain, maxlength: "40" }), url = el("input", { ...plain, inputmode: "url" });
     name.value = link.name; url.value = link.url;
     const store = (list, words) => { if (saveMore(list)) show(words); else said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요."; };
     const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "이름", name), el("label", {}, "주소", url),
