@@ -9,8 +9,9 @@ export const AREAS = {
 export const HUBS = {
   status: { name: "경영지원 업무현황", tab: "업무현황", text: "업무 대장, 업무일지, 협조 요청, 프로젝트", under: ["work", "projects"], list: [
     ["#work", "업무일지", "날짜별 업무 기록과 달력"], ["#work/requests", "협조 요청", "다른 부서의 요청과 연결된 안건"],
-    ["#work/cases", "안건", "발생부터 완료까지 이어 보기"], ["#projects", "프로젝트", "프로그램 개발 및 개선 과정"], ["alert/", "업무 요청 알림", "새 요청을 휴대폰으로 받기"]] },
-  manage: { name: "경영지원 통합관리", tab: "통합관리", text: "내선번호대장, 관리 앱과 대장, AI Lab, 자료실", under: ["lab", "library"], list: [
+    ["#work/cases", "안건", "발생부터 완료까지 이어 보기"], ["#records/todo", "업무 채팅의 할 일", "날짜별 자료에서 아직 끝나지 않은 할 일과 일정"], ["#projects", "프로젝트", "프로그램 개발 및 개선 과정"], ["alert/", "업무 요청 알림", "새 요청을 휴대폰으로 받기"]] },
+  manage: { name: "경영지원 통합관리", tab: "통합관리", text: "개인 업무자료, 내선번호대장, 관리 앱, AI Lab, 자료실", under: ["records", "lab", "library"], list: [
+    ["#records", "날짜별 개인 업무자료", "날짜마다 모은 업무 대화, 검색, 조치, 후속 일정"],
     ["#lab", "AI Lab", "AI 활용 사례와 연구"], ["#library", "자료실", "매뉴얼 및 업무 지식"]] },
 };
 /** Stage of a case: the word people read, the colour class that repeats it, and its mark on the calendar. */
@@ -134,6 +135,7 @@ export function place(hash) {
   const [area, view = "", id = ""] = hash.slice(1).split("/");
   if (area === "systems") return { area: "status" }; // the address before #274
   if (Object.hasOwn(HUBS, area)) return { area };
+  if (area === "records") return { area, day: /^(?:20\d\d-\d\d-\d\d|todo)$/.test(view) ? view : "" };
   if (!Object.hasOwn(AREAS, area)) return { area: "home" };
   if (area === "projects" && view) return { area, view: "case", id: view };
   if (area !== "work") return { area };

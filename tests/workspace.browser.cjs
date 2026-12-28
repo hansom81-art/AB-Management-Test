@@ -413,6 +413,98 @@ async function manages(browser, url) {
   }
 }
 
+/** The personal work records by day (#281): from the menu and from the calendar, with made-up records. */
+async function records(browser, url) {
+  const APP = "https://script.google.com/macros/s/SYNTHETIC/exec";
+  for (const [name, width, extra] of [["344", 344], ["1280", 1280], ["dark", 344, { colorScheme: "dark" }], ["large", 344]]) {
+    const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, permissions: site ? [] : ["clipboard-read", "clipboard-write"], ...extra });
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    const day = () => page.textContent(".records .day"), label = d => page.getAttribute(`[data-day="${d}"]`, "aria-label");
+    await page.click(".tabs a[href='#manage']");
+    await page.click("main .list a[href='#records']");
+    await page.waitForSelector(".records");
+    assert.equal(await page.textContent(".tabs [aria-current]"), "통합관리");
+    for (const [d, want] of [["2026-12-19", "업무 없음"], ["2026-12-20", "수집 안 됨"], ["2026-12-21", "검색 범위 수집, 자료 7건"], ["2026-12-23", "수집 실패"], ["2026-12-24", "일부만 수집, 자료 2건"], ["2026-12-26", "기록 없음"]]) assert.ok((await label(d)).endsWith(want), `${d} ${want}`);
+    assert.equal(await page.isDisabled('[data-day="2026-12-27"]'), true);
+    assert.match(await page.textContent(".records .notice"), /수집하지 않은 날 1일/);
+    await fits(page, `${name} records`);
+    // A date typed as the person says it. The address follows, so that it can be opened again.
+    await page.fill(".records [placeholder^='12/21']", "12/32");
+    await page.click(".records >> text=보기");
+    assert.match(await page.textContent(".records [role=alert]"), /12\/21처럼/);
+    await page.fill(".records [placeholder^='12/21']", "12/21");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => /12월 21일/.test(document.activeElement.textContent));
+    assert.match(page.url(), /#records\/2026-12-21$/);
+    assert.match(await day(), /대화 원문 대조확인 못 함.*개인 대화 5건, 민감정보 1건/);
+    assert.match(await day(), /저장 7건 · 달력 등록 1건 · 남은 할 일 1건 · 확인 필요 0건.*업무 통화: 검색 범위 수집.*업무 대화 2건.*업무 검색 1건.*조치 1건.*기억할 것 1건.*요청·할 일 1건.*일정 1건/);
+    for (const s of await page.$$(".records .day > .list > li > details > summary")) await s.click();
+    assert.match(await day(), /상태: 완료 → 진행 중/);
+    await fits(page, `${name} records day`);
+    if (shots) await page.screenshot({ path: `${shots}/${name}-records.png`, fullPage: true });
+    // Correct one, then take one out. What stays open stays open.
+    await page.click(".day li:has(strong:text-is('수도꼭지 패킹 교체')) >> text=고치기");
+    await page.selectOption("dialog select >> nth=0", "done");
+    await fits(page, `${name} records form`);
+    if (shots) await page.screenshot({ path: `${shots}/${name}-records-form.png` });
+    await page.click("dialog [type=submit]");
+    await page.waitForFunction(() => !document.querySelector(".records dialog").open);
+    assert.match(await page.textContent("#rec-said"), /고쳤습니다/);
+    assert.match(await page.textContent(".day li:has(strong:text-is('수도꼭지 패킹 교체'))"), /완료 .*확인.*상태: 진행 중 → 완료/);
+    await page.click(".day li:has(strong:text-is('수도꼭지 패킹 규격')) >> text=고치기");
+    await page.click("dialog >> text=삭제");
+    await page.click("dialog >> text=정말 삭제");
+    await page.waitForFunction(() => !document.querySelector(".records dialog").open);
+    assert.match(await label("2026-12-21"), /자료 6건/);
+    // What is left to do, from every day. The schedule moved on the next day is one.
+    await page.click(".records >> text=남은 할 일과 일정");
+    assert.match(await page.textContent(".records .day"), /남은 할 일과 일정 4건/);
+    await page.click(".records >> text=달력으로 돌아가기");
+    // Every day at once, narrower, and back to one day.
+    await page.locator("[type=search]").pressSequentially("가상");
+    assert.equal(await page.inputValue("[type=search]"), "가상");
+    assert.match(await page.textContent("#found"), /찾은 자료 11건/);
+    await page.click(".records summary >> text=좁히기");
+    await page.selectOption("[data-find=topic]", "문서");
+    assert.match(await page.textContent("#found"), /찾은 자료 2건/);
+    await fits(page, `${name} records search`);
+    await page.click(".records .day summary >> nth=0");
+    await page.click("text=이 날 보기");
+    assert.match(await page.textContent("#day"), /12월 22일/);
+    assert.equal(await page.inputValue("[type=search]"), "");
+    // From the schedule's calendar to the same day.
+    await page.goto(`${url}#home`);
+    await page.waitForSelector(".planner .month");
+    // The settled schedule is on the shared calendar by itself, once, on the day it was moved to.
+    assert.match(await label("2026-12-30"), /예정 수리 업체 방문/);
+    assert.doesNotMatch(await label("2026-12-29"), /수리 업체 방문/);
+    await page.click('[data-day="2026-12-24"]');
+    await page.click("text=이 날의 개인 업무자료");
+    await page.waitForSelector(".records");
+    assert.match(await page.textContent("#day"), /12월 24일/);
+    // The setup page, and the owner's own app once its address is on this device.
+    await page.click("text=실제 자료 준비하기");
+    await page.waitForSelector(".system");
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await fits(page, `${name} records setup`);
+    if (!site) for (const [what, want] of [["manifest", /MYSELF/], ["chat", /12\/21처럼/], ["daily", /오전 7시/], ["code", /function recordRead/]]) {
+      await page.click(`[data-copy=${what}]`);
+      await page.waitForFunction(() => /복사했습니다/.test(document.getElementById("said").textContent));
+      await page.waitForTimeout(50);
+      assert.match(await page.evaluate(() => navigator.clipboard.readText()), want);
+    }
+    await page.click("text=링크 등록");
+    await page.fill("[data-link=days]", `${APP}?x=1`);
+    await page.click("button[type=submit]");
+    await page.goto(`${url}#records/2026-12-22`);
+    await page.waitForSelector(".records");
+    assert.equal(await page.getAttribute("text=이 날의 실제 자료 열기", "href"), `${APP}?d=2026-12-22`);
+    assert.equal(await page.locator("text=실제 자료 준비하기").count(), 0);
+    assert.deepEqual(page.problems, [], name);
+    await page.context().close();
+  }
+}
+
 async function main() {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const root = site ? new URL("../", site).href : `http://localhost:${server.address().port}${BASE}`;
@@ -467,7 +559,7 @@ async function main() {
     await page.context().close();
   }
 
-  await Promise.all([works(browser, url), opens(browser, url), plans(browser, url), manages(browser, url)]);
+  await Promise.all([works(browser, url), opens(browser, url), plans(browser, url), manages(browser, url), records(browser, url)]);
 
   // Tabs, the back button, the keyboard and the empty state.
   const page = await open(browser, url);

@@ -4,7 +4,7 @@ export const PLAN_KINDS = { work: "업무", leave: "연차", event: "행사", me
 /** The word people read, its badge colour and its mark. A date that has passed never makes a schedule done. */
 export const PLAN_STATES = { plan: ["예정", "", "plan"], doing: ["진행 중", "go", "doing"], done: ["완료", "ok", "done"], off: ["취소", "", "off"] };
 export const PLAN_ACTS = { add: "등록", edit: "수정", drop: "삭제" };
-export const PLAN_VIAS = { app: "앱", text: "GPT 글", voice: "GPT 음성" };
+export const PLAN_VIAS = { app: "앱", text: "GPT 글", voice: "GPT 음성", days: "업무자료" };
 /** The sheet's columns, in order. A row is one record. The first seven say who did what, the rest say what the schedule is after it. */
 export const PLAN_COLUMNS = { id: "기록 ID", event: "일정 ID", act: "동작", at: "기록 시각", by: "등록자", via: "경로", base: "기준 판",
   title: "제목", kind: "분류", start: "시작", end: "종료", who: "담당", place: "장소", text: "내용", state: "상태", link: "연결 안건" };
@@ -13,7 +13,7 @@ const PLAN_LIMITS = { title: 100, who: 40, place: 100, text: 1000, link: 60 };
 const owns = (table, k) => Object.prototype.hasOwnProperty.call(table, k); // Apps Script refuses newer words: tests/apps_script_syntax.cjs
 const KEY = /^[\w-]{6,64}$/;
 
-const realDay = d => /^20\d\d-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+export const realDay = d => /^20\d\d-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 /** "2026-12-29" is a whole day, "2026-12-29 14:00" is a time in Korea. Anything else is null. */
 function moment(text) {
   const [, d, t] = /^(\d{4}-\d\d-\d\d)(?:[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::00)?)?$/.exec(text) ?? [];
@@ -22,7 +22,7 @@ function moment(text) {
 /** Korea is always UTC+9. */
 export const seoul = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
 export const allDay = e => e.start.length === 10;
-const squeeze = text => String(text ?? "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}]/gu, "");
+export const squeeze = text => String(text ?? "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}]/gu, "");
 const wordTo = (table, word) => Object.keys(table).find(k => k === word || [table[k]].flat()[0] === word);
 
 /** The fields as they are kept, or the reason why they cannot be. */

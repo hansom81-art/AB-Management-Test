@@ -150,7 +150,11 @@ def choose(items, words, wanted=(), root=ROOT):
     answer = find(items, words, wanted)
     now, never = answer["current"], "다른 시안, 이전 버전, 비슷한 이미지를 대신 보여 주거나 쓰지 마세요"
     if not now:
-        return 3, {"decision": "missing", "missing": answer["missing"], "rule": never}
+        # Not in place of the set (#191): only the names under which its brands were approved one by one.
+        single = [i["id"] for w in answer["missing"] for i in items
+                  if i["state"] == "approved" and i["asset"] == "logo" and not i["covers"] and i["project"] in (w["covers"] or ())]
+        return 3, {"decision": "missing", "missing": answer["missing"], "rule": never,
+                   **({"approved_separately": single, "next": "합본은 미확보라고 답하고, 따로 승인된 로고는 하나씩 open으로 여세요"} if single else {})}
     names = {(i["project"], i["asset"]) for i in now}
     newer = [w for w in answer["missing"] if (w["project"], w["asset"]) in names]
     if newer and len(names) == 1:  # the user approved a later version (#244): the registered one is no longer the final one
