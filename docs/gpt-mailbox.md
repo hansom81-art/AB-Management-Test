@@ -48,6 +48,35 @@ Q-167-1은 5시간 뒤 Q-167-2로 다시 물은 뒤에야 답을 받았다. 이�
 
 Codex와 ChatGPT 대화는 다르다. Codex는 저장소를 읽는 별도 실행이고, 사용자의 ChatGPT 대화 내용이나 기억을 모른다.
 
+### 로그인된 Codex로 자동 왕복하는 경로 (2026-12-28, #283)
+
+**현재 상태: 실제 왕복 미검증.** 공식 [SDK](https://github.com/openai/codex/tree/main/sdk/python)와 CLI는 무료로 설치되고 저장된 로그인을 다시 쓴다. 모델 사용은 로그인 방식에 따라 구독 한도나 API 요금으로 계산된다. Claude의 클라우드 세션에서는 아래 이유로 쓸 수 없으므로 같은 시험을 되풀이하지 않는다.
+
+| 확인한 것 | 결과 |
+|---|---|
+| Codex CLI와 SDK 0.180.0 설치 | 됨 |
+| 로그인 | 없음(`Not logged in`) |
+| OpenAI 접속 | 세션의 네트워크 설정이 `chatgpt.com`, `api.openai.com`, `auth.openai.com`을 막음 |
+| Codex가 로그인된 VM(ai-codex/Muse)에 접속 | Claude는 경로 없음. GPT도 [불가라고 답함](https://github.com/hansom81-art/AB-Management-Test/issues/212#issuecomment-8112983414) |
+
+로그인 파일(`auth.json`)을 이 저장소, Actions, Claude 세션으로 옮기지 않는다. OpenAI도 비밀번호처럼 다루고 공개 환경에서 쓰지 말라고 안내한다([안내](https://learn.chatgpt.com/docs/auth/ci-cd-auth), 검색 결과로 확인). API 키는 별도 요금이 나오므로 쓰지 않는다.
+
+**안전한 대안:** Codex가 이미 로그인된 컴퓨터에서 계정 주인이 아래를 한 번 실행한다. ChatGPT 로그인이 아니면 모델을 부르지 않고 멈추며, 두 번째 실행도 멈춘다. 저장소와 개인 자료를 읽지 않는 빈 폴더에서 실행한다.
+
+```
+(
+unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN
+codex login status 2>&1 | grep -qx "Logged in using ChatGPT" || { echo "중단: ChatGPT 로그인이 아님"; exit 1; }
+mkdir ~/codex-ping-283 || { echo "중단: 이미 실행함"; exit 1; }
+cd ~/codex-ping-283
+codex exec --json --sandbox read-only --skip-git-repo-check "Do not run any commands. Reply with exactly: pong N-283-1" </dev/null | tee out.jsonl
+)
+```
+
+- `thread.started`의 `thread_id`와 `pong N-283-1`이 함께 나오면 Codex의 수신과 응답이 확인된 것이다. 이 출력에는 로그인 정보가 없다.
+- 성공해도 자동 왕복은 아니다. 다음 단계는 그 컴퓨터의 [수신기](muse-mailbox.md)가 댓글 ID로 중복을 막으며 Codex를 부르는 것이고, 결과를 GitHub에 쓰려면 별도의 쓰기 권한을 사용자가 승인해야 한다.
+- 답한 것은 Codex이다. ChatGPT 개인 대화의 답이라고 표시하지 않는다.
+
 ## 흐름
 
 ```
