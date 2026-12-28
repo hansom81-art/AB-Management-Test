@@ -18,9 +18,28 @@ CODE, VERSION = supervise.skill_facts(supervise.SKILL.read_text(encoding="utf-8"
 PASS = {"criterion": "저장된다", "result": "pass", "evidence": URL}
 
 
+class TimerGitHub(FakeGitHub):
+    """What the timer's token sees: git data, but no PRs, neither listed nor by number (run 52353784568)."""
+    def __init__(self):
+        super().__init__()
+        self.heads = {}  # PR number -> how its last commit compares with main
+
+    def call(self, path, method="GET", body=None):
+        if path.startswith("pulls/"):
+            raise ar.RunError("Resource not accessible by integration")
+        if path.startswith("git/ref/pull/"):
+            number = int(path.split("/")[3])
+            if number not in self.heads:
+                raise ar.RunError("Not Found")
+            return {"object": {"sha": f"sha{number}"}}
+        if path.startswith("compare/main...sha"):
+            return {"status": self.heads[int(path.split("sha")[1])]}
+        return super().call(path, method, body)
+
+
 class SuperviseTest(unittest.TestCase):
     def setUp(self):
-        self.gh = FakeGitHub()
+        self.gh = TimerGitHub()
         self.gh.issues[7].update(created_at=ago(60), title="일", html_url="https://github.com/owner/repo/issues/7")
         self.gh.runs[9] = {"conclusion": "success"}
         self.led = ar.Ledger(self.gh, 7)
@@ -250,9 +269,8 @@ class SuperviseTest(unittest.TestCase):
     def rows(self):
         return {r["issue"]: r for r in supervise.audit(self.gh)}
 
-    def merge(self, *numbers, at="2026-12-25T01:59:24Z"):
-        for n in numbers:
-            self.gh.issues[n] = {**self.gh.issue(n), "state": "closed", "pull_request": {"merged_at": at}}
+    def merge(self, *numbers, status="behind"):
+        self.gh.heads.update(dict.fromkeys(numbers, status))
 
     def test_a_request_that_github_shows_as_done_is_not_asked_again(self):  # regression: #14, #17, #23
         self.old_issue(10, state="closed", state_reason="completed")
@@ -263,7 +281,7 @@ class SuperviseTest(unittest.TestCase):
             self.old_issue(n)
             self.past(n, reason)
         self.merge(15, 18, 24)
-        self.merge(25, at=None)  # closed or open without a merge
+        self.merge(25, status="diverged")  # closed or open without a merge
         rows = self.rows()
         self.assertTrue(all(rows[n]["attention"] and rows[n]["stage"].startswith("멈춤") for n in reasons))
         self.merge(25)

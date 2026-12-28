@@ -224,6 +224,22 @@ def stage(issue, comments, owner, heirs=(), merged=(), ended=()):
     return text, bad or bool(open_ or unread), rec.get("run_id") if rec else came
 
 
+class Merged:
+    """The PRs whose last commit is in main. The timer's token may read the code but not PRs: its issue list
+    leaves them out without an error (#315). So this asks git. What cannot be read is not merged."""
+    def __init__(self, gh):
+        self.gh, self.known = gh, {}
+
+    def __contains__(self, number):
+        if number not in self.known:
+            try:
+                head = self.gh.call(f"git/ref/pull/{number}/head")["object"]["sha"]
+                self.known[number] = self.gh.call(f"compare/main...{head}")["status"] in ("behind", "identical")
+            except RunError:
+                self.known[number] = False
+        return self.known[number]
+
+
 def titled(issue):
     """Before `후속:` existed, only the title named the earlier issue (#85, #87, #89)."""
     found = re.match(r"#(\d+) 후속", issue.get("title") or "")
@@ -235,13 +251,8 @@ def audit(gh):
     by = {}
     for c in gh.pages("issues/comments?sort=created&direction=asc"):
         by.setdefault(int(c["issue_url"].rsplit("/", 1)[1]), []).append(c)
-    rows, heirs, merged, ended = [], {}, set(), set()
-    issues = []
-    for item in gh.pages(f"issues?state=all&creator={gh.owner}"):
-        if "pull_request" not in item:
-            issues.append(item)
-        elif item["pull_request"].get("merged_at"):
-            merged.add(item["number"])
+    rows, heirs, merged, ended = [], {}, Merged(gh), set()
+    issues = [i for i in gh.pages(f"issues?state=all&creator={gh.owner}") if "pull_request" not in i]
     for issue in issues:
         said = by.get(issue["number"], [])
         newest = max(filter(None, (record(c, gh.owner) for c in said)), key=lambda r: r["created_at"], default={})
