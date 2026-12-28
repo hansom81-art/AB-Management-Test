@@ -70,7 +70,7 @@ const [system] = SYSTEMS, [ledger, board, sheet] = system.links, id = "SYNTHETIC
 const B = "https://claude.ai/artifact/SYNTHETIC123", S = `https://docs.google.com/spreadsheets/d/${id}/edit?usp=sharing#gid=0`;
 const D = "https://docs.google.com", A = "https://script.google.com/macros/s/SYNTHETIC/exec";
 console.log(JSON.stringify({
-  page: [A, `${A}?v=ledger`, `${A}?r=1#x`, A.replace("/macros", "/a/macros/example.com")].map(u => check(ledger, u)),
+  page: [A, `${A}?v=ledger`, `${A}?r=1#x`, A.replace("/macros", "/a/macros/example.com"), A.replace("/macros", "/macros/u/1")].map(u => check(ledger, u)),
   good: [[board, B], [board, ` ${B} `], [board, "https://claude.ai/public/artifacts/SYNTHETIC123"], [board, "https://claude.ai/code/artifact/SYNTHETIC123"],
     [sheet, S], [sheet, `${D}/spreadsheets/d/${id}`], [sheet, `${D}/spreadsheets/u/1/d/${id}/edit`], [sheet, `${D}/a/example.com/spreadsheets/d/${id}/edit`]].map(([l, u]) => Boolean(check(l, u))),
   bad: [[board, S], [sheet, B], [ledger, B], [ledger, A.replace("exec", "dev")], [ledger, A.replace("script.", "script.google.com.")], [board, "http://claude.ai/artifact/SYNTHETIC123"], [board, "https://claude.ai.example.com/artifact/SYNTHETIC123"],
@@ -221,7 +221,7 @@ class Workspace(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         got = json.loads(done.stdout)
         ledger = "https://script.google.com/macros/s/SYNTHETIC/exec?v=ledger"  # always the ledger, never one request (#271)
-        self.assertEqual(got["page"], [ledger] * 3 + [ledger.replace("/macros", "/a/macros/example.com")])
+        self.assertEqual(got["page"], [ledger] * 3 + [ledger.replace("/macros", "/a/macros/example.com"), ledger.replace("/macros", "/macros/u/1")])
         self.assertEqual(got["good"], [True] * len(got["good"]))
         self.assertEqual(got["bad"], [None] * len(got["bad"]))
         self.assertEqual(got["both"], ["dashboard", "sheet"])

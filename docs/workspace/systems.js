@@ -10,7 +10,7 @@ const KEEP = "ab-workspace.links";
  */
 export const SYSTEMS = [
   { id: "requests", name: "업무 협조 관리", text: "현황은 업무 대장에서 보고, 고칠 때는 원본 시트를 엽니다. 업무 대장은 화면을 닫아도 Google에서 자동으로 확인합니다.", links: [
-    { id: "ledger", name: "업무 대장 (자동 확인)", what: "업무 요청 웹 앱", host: "script.google.com", path: /^\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/, page: "?v=ledger", door: true },
+    { id: "ledger", name: "업무 대장 (자동 확인)", what: "업무 요청 웹 앱", host: "script.google.com", path: /^\/(?:a\/macros\/[\w.-]+|macros(?:\/u\/\d+)?)\/s\/[\w-]+\/exec$/, page: "?v=ledger", door: true },
     { id: "dashboard", name: "관리 대시보드 (Claude)", what: "Claude 아티팩트", host: "claude.ai", path: /^\/(?:[\w-]+\/)*artifacts?\/[\w-]{8,}\/?$/ },
     { id: "sheet", name: "원본 업무 시트 (Google Sheets)", what: "Google Sheets", host: "docs.google.com",
       path: /^\/(?:a\/[\w.-]+\/)?spreadsheets\/(?:u\/\d+\/)?d\/[\w-]{20,}(?:\/(?:edit|view|htmlview|preview)?)?$/ }] },
@@ -40,6 +40,12 @@ function load(system) {
   try { all = JSON.parse(localStorage.getItem(KEEP))?.[system.id] ?? {}; } catch { /* unreadable: shown as not set */ }
   return Object.fromEntries(system.links.map(l => [l.id, check(l, all[l.id] ?? "")]));
 }
+/** The owner's request app, as registered here or as this phone's alerts remember it. Null when this device knows neither. */
+export async function requestApp() {
+  const [system] = SYSTEMS, link = system.links.find(l => l.door);
+  const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null));
+  return found && found.slice(0, -link.page.length);
+}
 function save(system, links) {
   try {
     let all = {};
@@ -61,13 +67,24 @@ function card(system) {
     const saved = load(system), links = Object.fromEntries(system.links.map(l => [l.id, saved[l.id] ?? known[l.id] ?? null])), missing = system.links.filter(l => !links[l.id]);
     const set = el("button", { type: "button" }, Object.values(saved).some(Boolean) ? "링크 수정·삭제" : "링크 등록");
     set.addEventListener("click", () => edit(saved));
+    // The addresses are private, so the person hands them to their other device. Pasting that text there registers all of them.
+    const send = el("button", { type: "button" }, "다른 기기로 주소 보내기");
+    send.addEventListener("click", async () => {
+      const text = system.links.filter(l => links[l.id]).map(l => `${l.name}: ${links[l.id]}`).join("\n");
+      try {
+        if (navigator.share) await navigator.share({ text });
+        else await navigator.clipboard.writeText(text);
+        said.textContent = `${navigator.share ? "보냈습니다" : "복사했습니다"}. 다른 기기의 이 화면에서 ‘링크 등록’에 그대로 붙여 넣으세요. 본인에게만 보내세요.`;
+      } catch (error) { if (error.name !== "AbortError") said.textContent = "보내지 못했습니다. 버튼을 다시 눌러 주세요."; }
+    });
     said.textContent = message;
     box.replaceChildren(el("h3", {}, system.name), soft(system.text),
       el("div", { class: "launch" }, system.links.map(l => (links[l.id]
         ? el("a", { class: "button", href: links[l.id], target: "_blank", rel: "noopener noreferrer" }, l.name)
         : el("button", { type: "button", disabled: "" }, l.name)))),
-      ...(missing.length ? [el("p", { class: "notice" }, `이 기기에 등록하지 않은 링크: ${missing.map(l => l.name).join(", ")}. 아래 버튼에서 한 번 등록하면 바로 열 수 있습니다.`)] : []),
-      set, said);
+      ...(missing.length ? [el("p", { class: "notice" }, `이 기기에 등록하지 않은 링크: ${missing.map(l => l.name).join(", ")}. 아래 버튼에서 한 번 등록하면 바로 열 수 있습니다.${links.ledger === null
+        ? " 업무 대장은 알림을 받는 휴대폰의 이 화면에서 ‘다른 기기로 주소 보내기’로 받은 글이나, 업무 요청 화면을 연 창의 주소를 붙여 넣으면 됩니다." : ""}`)] : []),
+      set, ...(missing.length < system.links.length ? [send] : []), said);
     if (focus) set.focus();
   }
 
