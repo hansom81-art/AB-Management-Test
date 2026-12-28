@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import stat
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -695,6 +696,15 @@ class Files(unittest.TestCase):
         if subprocess.run(["node", "-e", "require('playwright')"], cwd=ROOT, capture_output=True).returncode:
             self.skipTest("Playwright가 없습니다")
         done = subprocess.run(["node", "tests/video_archive.browser.cjs"], cwd=ROOT, capture_output=True, text=True, timeout=240)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_private_file_in_browser(self):
+        """A made-up private file: local analysis, import, search, and nothing sent out or left in the browser (#297)."""
+        if subprocess.run(["node", "-e", "require('playwright')"], cwd=ROOT, capture_output=True).returncode:
+            self.skipTest("Playwright가 없습니다")
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("ffmpeg가 없습니다")
+        done = subprocess.run(["node", "tests/video_archive_private.browser.cjs"], cwd=ROOT, capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def test_screen_code_treats_content_as_text(self):
