@@ -8,11 +8,14 @@ an instruction, and a link on its own only asks to be analysed and kept.
 import argparse
 import collections
 import datetime
+import fcntl
 import hashlib
 import html
 import json
+import os
 import pathlib
 import re
+import shutil
 import sys
 
 import analyze
@@ -24,7 +27,7 @@ from archive import Archive, Bad
 
 SCHEMA = "bch-desk/1"
 EMPTY = {"schema": SCHEMA, "base": None, "saved_at": None, "seen": {}, "queue": {}, "info": {}, "answers": {},
-         "ideas": [], "suggested": [], "forgotten": [], "calls": {}, "channels": {}}
+         "ideas": [], "suggested": [], "forgotten": [], "calls": {}, "channels": {}, "due": {}}
 LINK = re.compile(r"(?:https?://|(?<![\w./@-])(?=(?:www\.|m\.)?youtube\.com/|youtu\.be/))[^\s<>\"'|)\]]+", re.I)
 DATE = re.compile(r"20\d\d-[01]\d-[0-3]\d")
 LIMITS = {"rate_limit", "daily_limit"}            # wait for the free quota; never counts as a failure
@@ -43,6 +46,25 @@ SCREEN = {"confirmed": "다시 봐도 같음", "partly": "일부 같음", "uncon
 
 def clock():
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+
+def write(path, text):
+    """All of the file or none of it, also when the machine stops halfway."""
+    part = path.with_name(f".{path.name}.part")
+    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(part, path)
+
+
+def when(text):
+    return datetime.datetime.fromisoformat(text)
+
+
+def after(at, step, now):
+    """The first deadline still ahead, on the same rhythm. Missed ones become one, not many."""
+    return at + step * ((now - at) // step + 1)
 
 
 def links(text):
@@ -68,8 +90,7 @@ class Desk:
         self.data = {**json.loads(json.dumps(EMPTY)), **(json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {})}
 
     def save(self):
-        self.path.write_text(json.dumps(self.data, ensure_ascii=False, indent=1), encoding="utf-8")
-        self.path.chmod(0o600)
+        write(self.path, json.dumps(self.data, ensure_ascii=False, indent=1))
 
     # Moving between sessions
 
@@ -99,6 +120,9 @@ class Desk:
         for key, channel in body.get("channels", {}).items():
             if key not in mine["channels"] or channel["at"] > mine["channels"][key]["at"]:
                 mine["channels"][key] = channel
+        for key, plan in body.get("due", {}).items():  # The later deadline: what one session has done is not due in the other.
+            if key not in mine["due"] or when(plan["at"]) > when(mine["due"][key]["at"]):
+                mine["due"][key] = plan
         for key, job in body.get("queue", {}).items():
             if key not in mine["queue"] or job["state"] == "done":
                 mine["queue"][key] = job
@@ -118,13 +142,16 @@ class Desk:
         self.save()
         return {"videos": self.store.find()["total"], "waiting": len(self.waiting())}
 
-    def pack(self):
-        """One file with everything, under a name that sorts by time."""
+    def pack(self, folder=None):
+        """One file with everything, under a name that sorts by time and always after the one it was made from."""
         at = self.now()
+        before = re.match(r"desk-(\d{8}T\d{6})Z-", self.data["base"] or "")
+        if before:
+            at = max(at, datetime.datetime.strptime(before[1] + "+0000", "%Y%m%dT%H%M%S%z") + datetime.timedelta(seconds=1))
         body = {**self.data, "saved_at": at.isoformat(), "archive": self.store.export()}
         text = json.dumps(body, ensure_ascii=False, indent=1)
-        path = self.folder / f"desk-{at:%Y%m%dT%H%M%SZ}-{hashlib.sha256(text.encode()).hexdigest()[:8]}.json"
-        path.write_text(text, encoding="utf-8")
+        path = (folder or self.folder) / f"desk-{at:%Y%m%dT%H%M%SZ}-{hashlib.sha256(text.encode()).hexdigest()[:8]}.json"
+        write(path, text)
         return {"file": str(path), "sha256": hashlib.sha256(text.encode()).hexdigest(), "base": self.data["base"]}
 
     # Links in
@@ -208,6 +235,25 @@ class Desk:
                 self.store.learn(video, item["title"], item["channel"] or chosen["name"] or None)
         self.save()
         return {"result": "read", **got, "videos": new}
+
+    def gather(self, get, every):
+        """Collects each chosen channel whose time has come. One that fails is asked again later and holds up nobody else."""
+        got, now = collections.Counter(channels=0, failed=0, new=0), self.now()
+        why = collections.Counter()
+        for key, chosen in self.data["channels"].items():
+            plan = self.data["due"].setdefault(key, {"at": chosen["at"], "retry": None, "tries": 0})
+            if not chosen["on"] or now < when(plan["retry"] or plan["at"]):
+                continue
+            got["channels"] += 1
+            try:
+                got["new"] += self.collect(key, get(key))["new"]
+                plan.update(at=after(when(plan["at"]), every, now).isoformat() if when(plan["at"]) <= now else plan["at"], retry=None, tries=0)
+            except (Bad, OSError) as error:
+                got["failed"] += 1
+                why[f"{error} {getattr(error, 'where', '')}".strip() if isinstance(error, Bad) else "no feed file"] += 1
+                plan["tries"] += 1
+                plan["retry"] = (now + min(datetime.timedelta(hours=plan["tries"]), every)).isoformat()
+        return {**got, **({"why": dict(why)} if why else {})}
 
     def mark(self, key, interest, tags=None):
         """The owner's own mark, 0 to take it away. Recommendations follow from these alone."""
@@ -505,10 +551,11 @@ class Desk:
             out += [h("h2", "이전에 받은 설명 (확인하지 않음)"), p(esc(info["before"]))]
         return page(view["title"], out)
 
-    def brief(self, days=7):
+    def brief(self, days=7, since=None):
         """What changed against the stretch of the same length before it. Says nothing when nothing came."""
         until = self.now()
-        start, before = until - datetime.timedelta(days=days), until - datetime.timedelta(days=2 * days)
+        start = since or until - datetime.timedelta(days=days)
+        before, days = start - (until - start), max(1, round((until - start) / datetime.timedelta(days=1)))
         everything = self.store.find()["videos"]
         views = [v for v in everything if not self.data["info"].get(v["id"], {}).get("via")]  # What the owner sent.
         within = lambda lo, hi: [v for v in views if lo.isoformat() < self.received(v) <= hi.isoformat()]
@@ -554,6 +601,9 @@ class Desk:
         if fresh or found:
             self.save()
         waiting = collections.Counter(WHY.get(j["why"], "차례를 기다림" if j["state"] == "waiting" else j["why"]) for j in self.data["queue"].values() if j["state"] != "done")
+        lost = sum(bool(self.data["due"].get(k, {}).get("tries")) for k, c in self.data["channels"].items() if c["on"])
+        if lost:  # Otherwise a channel that could not be read would look like one without news.
+            waiting["새 영상을 확인하지 못한 채널"] = lost
         if waiting:
             out += [h("h2", "아직 끝나지 않은 것"), ul(f"{esc(w)}: {n}개" for w, n in waiting.items())]
         return page(title, out)
@@ -619,6 +669,56 @@ def page(title, body):
     return f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{esc(title)}</title></head><body>{"".join(body)}</body></html>\n'
 
 
+def tick(kept, get, every, days, now=clock):
+    """One round: collect what is due, brief when that is due, keep the result. Nothing starts it by itself.
+
+    The newest kept file is the state, and the new one appears whole at the very end. So a round that is cut off anywhere
+    has not happened, and the next one does it again: a brief of the same deadline then replaces the file of the same name.
+    """
+    kept = pathlib.Path(kept).expanduser().resolve()
+    if any((p / ".git").exists() for p in (kept, *kept.parents)):
+        raise PermissionError("the store may not be inside a git repository")
+    if every <= datetime.timedelta(0) or days <= 0:
+        raise Bad("schema", "period")
+    if not kept.is_dir():
+        raise Bad("not_found", "kept folder")
+    if (kept / "desk.json").exists():  # What a session did there without pack would be passed over in silence.
+        raise Bad("schema", "a session's work folder")
+    with open(kept / ".lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # The system lets go of it when the process ends, however it ends.
+        except BlockingIOError:
+            raise Bad("busy") from None
+        files = sorted(kept.glob("desk-*.json"), reverse=True)
+        if not files:
+            raise Bad("not_found", "desk-*.json")
+        scratch = kept / ".round"
+        shutil.rmtree(scratch, ignore_errors=True)  # Left by a round that was cut off; the lock says nobody uses it.
+        try:
+            desk = Desk(scratch, now)
+            last = json.loads(files[0].read_text(encoding="utf-8"))
+            for path in files:  # The newest, and any that another session made next to it from the same base.
+                if path == files[0] or last.get("base") and path.name > last["base"]:
+                    desk.load(json.loads(path.read_text(encoding="utf-8")), path.name)
+            desk.data["base"] = files[0].name
+            at = now()
+            got = {"collect": desk.gather(get, every), "brief": "not_due"}
+            plan = desk.data["due"].setdefault("brief", {"at": last["saved_at"], "told": None})
+            due = when(plan["at"]) <= at
+            if due:
+                text = desk.brief(days, when(plan["told"]) if plan["told"] else None)
+                got["brief"] = "nothing_new"
+                if text:
+                    path = kept / f"brief-{when(plan['at']):%Y%m%d}.html"
+                    write(path, text)
+                    got["brief"] = {"file": str(path), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+                plan.update(at=after(when(plan["at"]), datetime.timedelta(days=days), at).isoformat(), told=at.isoformat())
+            got["kept"] = desk.pack(kept) if due or got["collect"]["channels"] else None
+            return got
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+
 def connect(kind):
     """The private connection when there is one. Both only ever take the public test videos."""
     direct = gemini_relay.Direct(deep=True)
@@ -655,6 +755,12 @@ def main(argv=None):
     cmd.add_argument("channel")
     cmd.add_argument("file", type=pathlib.Path, nargs="?")
     cmd.add_argument("--network", action="store_true", help="ask YouTube for the feed; off unless given")
+    cmd = sub.add_parser("tick", help="one round of what is due: channels, then the brief; --work is the folder with the desk-*.json files")
+    cmd.add_argument("--feeds", type=pathlib.Path, help="folder with a file UC….xml for each channel")
+    cmd.add_argument("--network", action="store_true", help="ask YouTube for the feeds; off unless given")
+    cmd.add_argument("--every", type=float, default=24, help="hours between two readings of a channel")
+    cmd.add_argument("--days", type=int, default=7, help="days between two briefs")
+    cmd.add_argument("--at", help="a made-up time with its zone, for tests; only with --feeds")
     cmd = sub.add_parser("mark", help="how much a video interests the owner, in the owner's own words")
     cmd.add_argument("video")
     cmd.add_argument("interest", type=int, choices=range(4))
@@ -668,6 +774,16 @@ def main(argv=None):
         sub.add_parser(name)
     args = top.parse_args(argv)
     try:
+        if args.do == "tick":
+            if bool(args.feeds) == args.network or args.at and args.network:
+                raise Bad("schema" if args.feeds or args.at else "network_off", "--feeds or --network")
+            moment = when(args.at) if args.at else None
+            if moment and not moment.tzinfo:
+                raise Bad("schema", "--at")
+            got = tick(args.work, (lambda key: (args.feeds / f"{key}.xml").read_bytes()) if args.feeds else feed.fetch,
+                       datetime.timedelta(hours=args.every), args.days, (lambda: moment.astimezone(datetime.timezone.utc)) if moment else clock)
+            print(json.dumps(got, ensure_ascii=False, indent=1))  # Counts only: a log may be public.
+            return 5 if got["collect"]["failed"] else 0
         desk = Desk(args.work)
         if args.do in ("load", "idea"):
             body = json.loads(args.file.read_text(encoding="utf-8"))
@@ -707,7 +823,7 @@ def main(argv=None):
     except (Bad, ValueError, OSError) as error:
         where = getattr(error, "where", "")
         print(f"거부: {error}{f' ({where})' if where else ''}", file=sys.stderr)
-        return 2
+        return 4 if str(error) == "busy" else 2
     print(json.dumps(got, ensure_ascii=False, indent=1))
     return 0
 
