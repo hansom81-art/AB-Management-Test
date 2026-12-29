@@ -106,7 +106,12 @@ def fetch(key, get=urllib.request.build_opener(Stay).open):
     for url, spare in ((ADDRESS + key, OLDER + key), (OLDER + key, None)):
         try:
             with get(url, timeout=20) as reply:
-                return reply.read(SIZE + 1)
+                raw = reply.read(SIZE + 1)
+            # The guide's address answers 200 with a feed that holds no video, also for a channel that has many (#325).
+            # Taken as it is, that would look like "nothing new" for ever.
+            if spare and b"<entry" not in raw:
+                continue
+            return raw
         except urllib.error.HTTPError as error:
             error.close()
             if not (spare and leads(error, url, spare)):

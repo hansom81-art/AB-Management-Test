@@ -121,8 +121,8 @@ export async function backup() {
     doc: pack(all.doc), photos: Object.fromEntries(parts) })], { type: "application/json" });
 }
 
-/** Replaces everything, but only after the whole file was opened with the passphrase and `accept` took it. */
-export async function restore(text, passphrase, accept) {
+/** Opens a whole backup file without storing anything: every record and photo, or an error. */
+async function openBackup(text, passphrase) {
   let file, lock, doc, photos;
   try {
     file = JSON.parse(text);
@@ -131,10 +131,26 @@ export async function restore(text, passphrase, accept) {
     doc = unpack(file.doc);
     photos = Object.entries(file.photos).map(([name, box]) => [name, unpack(box)]);
   } catch { throw new Error("LIFE SOLVER 백업 파일이 아니거나 손상되었습니다"); }
-  const [key, value] = await enter(passphrase, lock, doc);
+  const [key, value] = await enter(passphrase, lock, doc), blobs = {};
+  try {
+    for (const [name, box] of photos) {
+      if (!name.startsWith("photo:")) throw 0;
+      blobs[name.slice(6)] = new Blob([await unseal(key, name, box)], { type: "image/jpeg" });
+    }
+  } catch { throw new Error("백업의 사진이 손상되었습니다. 아무것도 바꾸지 않았습니다"); }
+  return { key, value, lock, doc, photos, blobs };
+}
+export const isBackup = value => value?.format === FORMAT;
+/** What is in a backup, for bringing it in next to what is already here. Nothing is stored. */
+export async function peek(text, passphrase) {
+  const { value, blobs } = await openBackup(text, passphrase);
+  return { value, blobs };
+}
+
+/** Replaces everything, but only after the whole file was opened with the passphrase and `accept` took it. */
+export async function restore(text, passphrase, accept) {
+  const { key, value, lock, doc, photos } = await openBackup(text, passphrase);
   accept(value);
-  try { for (const [name, box] of photos) { if (!name.startsWith("photo:")) throw 0; await unseal(key, name, box); } }
-  catch { throw new Error("백업의 사진이 손상되었습니다. 아무것도 바꾸지 않았습니다"); }
   const rev = crypto.randomUUID();
   await transact("readwrite", async s => {
     s.clear();

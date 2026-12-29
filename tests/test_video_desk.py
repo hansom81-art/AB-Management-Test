@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 import urllib.response
 from unittest import mock
@@ -28,6 +29,16 @@ START = datetime.datetime(2026, 12, 27, 1, tzinfo=datetime.timezone.utc)
 URL = "https://youtu.be/%s"
 PUBLIC = "https://www.youtube.com/watch?v=WP6g1zump_o"
 A, B, C = "AAAAAAAAAAA", "BBBBBBBBBBB", "CCCCCCCCCCC"
+
+
+
+def live_feed_asked():
+    """Only a pull request on GitHub whose text has "[실제 피드 시험]" reads the real feed, so other work neither asks YouTube nor depends on it."""
+    try:
+        event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        return os.environ.get("GITHUB_ACTIONS") == "true" and "[실제 피드 시험]" in event["pull_request"]["body"]
+    except (KeyError, OSError, ValueError, TypeError):
+        return False
 
 
 class Fake:
@@ -440,6 +451,35 @@ class Channel(Case):
         self.fails("unreachable", feed.fetch, self.KEY, mock.Mock(side_effect=OSError("down")))
         self.fails("channel", feed.fetch, "x&y=1", mock.Mock(side_effect=AssertionError))
 
+    @unittest.skipUnless(live_feed_asked(), "실제 피드 시험을 요청한 PR이 아닙니다")
+    def test_the_real_public_example(self):
+        """One reading of Google's own example channel, from GitHub's machines only (#325). Titles are not printed: only what the parser made of them."""
+        key, asked = "UC_x5XG1OV2P6uZZ5FSM9Ttw", []
+        real = urllib.request.build_opener(feed.Stay).open
+
+        def get(url, timeout):
+            try:
+                reply = real(url, timeout=timeout)
+            except urllib.error.HTTPError as error:
+                asked.append((url, error.code, error.headers.get("Location")))
+                raise
+            body = reply.read(feed.SIZE + 1)
+            top = feed.ET.fromstring(body)
+            asked.append((url, reply.status, reply.headers.get("Content-Type"), len(body), top.tag, sorted({x.tag for x in top}), len(top.findall(feed.ATOM + "entry"))))
+            return io.BytesIO(body)
+        try:
+            raw = feed.fetch(key, get)
+        except archive.Bad as error:
+            self.skipTest(f"실제 피드를 받지 못함: {error} {error.__dict__}")  # says nothing about the parser; the log has the answer
+        finally:
+            print("LIVE FEED", json.dumps(asked), file=sys.stderr)
+        videos = feed.read(raw, key)
+        self.assertTrue(videos)
+        print(f"LIVE FEED {len(raw)} bytes, {len(videos)} videos, newest {max(v['published'] for v in videos)}", file=sys.stderr)
+        self.desk.channel(key, "공식 예시 채널")
+        first = self.desk.collect(key, raw)
+        self.assertEqual((first["new"] + first["old"], self.desk.collect(key, raw)["new"]), (len(videos), 0))
+
     def answers(self, *replies):
         """The real opener with YouTube's side made up: (status, Location or body) for each request in turn."""
         asked, left = [], list(replies)
@@ -469,6 +509,17 @@ class Channel(Case):
                 asked, get = self.answers((301, old), second)
                 self.fails("unreachable", feed.fetch, self.KEY, get)
                 self.assertEqual(asked, [new, old])
+
+    def test_a_feed_without_videos_is_not_taken_for_nothing_new(self):
+        """What YouTube really answered at the guide's address (#325)."""
+        new, old = feed.ADDRESS + self.KEY, feed.OLDER + self.KEY
+        empty = '<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"/>'
+        for second, count in ((self.FEED, 3), (empty, 0)):  # a channel may also really have none
+            asked, get = self.answers((200, empty), (200, second))
+            self.assertEqual((len(feed.read(feed.fetch(self.KEY, get), self.KEY)), asked), (count, [new, old]))
+        asked, get = self.answers((200, empty), (404, None))
+        self.fails("unreachable", feed.fetch, self.KEY, get)
+        self.assertEqual(asked, [new, old])
 
     def test_no_other_redirect_is_followed(self):
         new, old = feed.ADDRESS + self.KEY, feed.OLDER + self.KEY

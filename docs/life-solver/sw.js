@@ -1,9 +1,9 @@
 // Opens the installed app without a connection. VERSION is written by scripts/dashboard_version.py.
 // NEXUS and other apps share this origin, so only this app's folder and cache names are touched.
-const VERSION = "20261227-a0f984d4";
+const VERSION = "20261229-2734a6fb";
 const PREFIX = "life-solver-";
 const CACHE = PREFIX + VERSION;
-const SHELL = ["./", "base.css", "style.css", "app.js", "model.js", "ui.js", "vault.js",
+const SHELL = ["./", "base.css", "style.css", "app.js", "model.js", "transfer.js", "ui.js", "vault.js",
   "manifest.webmanifest", "icons/life-1-48.png", "icons/life-1-192.png"].map(p => new URL(p, self.location).href);
 
 // No skipWaiting: a new version starts after the app is closed, so one screen never mixes versions.

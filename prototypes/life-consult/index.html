@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>직접 상담 후보 화면</title>
+<link rel="stylesheet" href="../../docs/life-solver/base.css">
+<link rel="stylesheet" href="../../docs/life-solver/style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header><h1>직접 상담 (후보 화면)</h1></header>
+<main id="view" tabindex="-1">
+  <p class="notice" id="engine" role="status"></p>
+  <form class="panel" id="talk">
+    <label>생각나는 대로 한 번에 적으세요<textarea name="said" rows="5" maxlength="8000" placeholder="예: 장판이 자꾸 떠요. 그리고 저녁마다 인터넷이 끊겨요."></textarea></label>
+    <button class="main">해결책 받기</button>
+  </form>
+  <section id="now" class="panel" hidden></section>
+  <section id="list" aria-live="polite"></section>
+  <section class="panel" id="out" hidden>
+    <h3>LIFE SOLVER로 옮기기</h3>
+    <p class="soft">암호 없는 파일입니다. LIFE SOLVER의 설정에서 '다른 기록 합치기'로 넣고, 넣은 뒤에는 파일을 지우세요.</p>
+    <button type="button" id="save">파일로 내보내기</button>
+  </section>
+</main>
+<footer><p class="soft">평가용입니다. 이 화면은 아무것도 저장하지 않으며, 닫으면 내용이 사라집니다. 지어낸 예시만 적으세요.</p></footer>
+<p id="said" class="toast" role="status" hidden></p>
+</body>
+</html>
