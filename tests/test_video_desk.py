@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -645,8 +646,8 @@ class Channel(Case):
         self.assertEqual((len(old.data["suggested"]), old.brief()), (1, None))
 
 
-class Tick(Case):
-    """One round, started as a real process each time. Only made-up feeds and made-up times."""
+class Rounds(Case):
+    """Starts tick as a real process each time. Only made-up feeds and made-up times."""
     ONE, TWO = Channel.KEY, "UCsyntheticChannel000002"
 
     def setUp(self):
@@ -705,6 +706,8 @@ class Tick(Case):
         self.addCleanup(made.kill)
         return made, end, pipe
 
+
+class Tick(Rounds):
     def test_rounds_in_separate_processes(self):
         first = self.tick()
         self.assertEqual((first["collect"], self.briefs()), ({"channels": 1, "failed": 0, "new": 2}, ["brief-20261227.html"]))
@@ -754,6 +757,62 @@ class Tick(Case):
         self.assertEqual((self.tick()["collect"]["new"], self.due(self.ONE)), (2, START + datetime.timedelta(days=1)))
         plan = self.last()["due"][self.ONE]
         self.assertEqual((plan["tries"], plan["retry"]), (0, None))
+
+    def ask(self, *words, code=0):
+        """`unsent` or `sent` as a real process."""
+        made = subprocess.run([sys.executable, str(APP / "desk.py"), "--work", str(self.kept), *words], capture_output=True, text=True, timeout=20)
+        self.assertEqual(made.returncode, code, made.stdout + made.stderr)
+        return json.loads(made.stdout) if made.stdout else made.stderr
+
+    def test_a_brief_of_a_round_that_ended_with_5_is_found_until_it_is_sent(self):
+        self.feed(self.ONE, Channel.FEED[:-20])
+        first = self.tick(5)
+        self.assertEqual((first["unsent"], self.briefs()), (1, ["brief-20261227.html"]))
+        again = self.tick()  # Nothing is due and it ends with 0, yet the brief is still named.
+        self.assertEqual((again["brief"], again["kept"], again["unsent"]), ("not_due", None, 1))
+        before = self.files()
+        one, = self.ask("unsent")["unsent"]
+        self.assertEqual(one, {**first["brief"], "state": "ready"})
+        self.assertEqual(self.files(), before)  # Looking changes nothing.
+        self.feed(self.ONE, Channel.FEED)
+        self.later(days=7)
+        self.assertEqual(self.tick()["unsent"], 2)  # The next brief does not hide the one before it.
+        self.assertEqual([pathlib.Path(b["file"]).name for b in self.ask("unsent")["unsent"]], ["brief-20261227.html", "brief-20270103.html"])
+        name = "brief-20261227.html"
+        self.assertIn("mismatch", self.ask("sent", name, "--sha256", "0" * 64, code=2))
+        self.assertIn("not_found", self.ask("sent", "brief-20200101.html", "--sha256", one["sha256"], code=2))
+        self.assertEqual(self.ask("sent", name, "--sha256", one["sha256"])["result"], "sent")
+        after = self.files()
+        self.assertEqual(self.ask("sent", name, "--sha256", one["sha256"]), {"result": "already_sent", "kept": None})
+        self.assertEqual(self.files(), after)
+        self.assertEqual([pathlib.Path(b["file"]).name for b in self.ask("unsent")["unsent"]], ["brief-20270103.html"])
+        self.later(hours=1)
+        self.assertEqual((self.tick()["unsent"], self.due()), (1, START + datetime.timedelta(days=14)))  # The deadline is as it was.
+
+    def test_a_brief_that_is_not_the_one_made_is_not_ready(self):
+        self.tick()
+        path = self.kept / "brief-20261227.html"
+        path.write_text("other", encoding="utf-8")
+        self.assertEqual(self.ask("unsent")["unsent"][0]["state"], "changed")
+        path.unlink()
+        self.assertEqual(self.ask("unsent")["unsent"][0]["state"], "missing")
+
+    def test_sent_stays_sent_next_to_another_session(self):
+        self.tick()
+        side = self.new()
+        side.load(self.last(), max(self.kept.glob("desk-*.json")).name)
+        one, = self.ask("unsent")["unsent"]
+        self.ask("sent", "brief-20261227.html", "--sha256", one["sha256"])
+        self.later(days=30)
+        side.pack(self.kept)  # Newer, and made without knowing that it was sent.
+        self.assertIsNone(self.last()["briefs"]["brief-20261227.html"]["sent"])
+        self.assertEqual(self.ask("unsent")["unsent"], [])
+
+    def test_unsent_waits_for_a_running_round(self):
+        made, end, _ = self.blocked()
+        self.assertIn("busy", self.ask("unsent", code=4))
+        made.kill()
+        os.close(end)
 
     def test_only_one_round_at_a_time(self):
         made, end, _ = self.blocked()
@@ -829,6 +888,91 @@ class Tick(Case):
         said = json.dumps(self.tick())
         for private in (self.ONE, "합성", "synthetic0"):
             self.assertNotIn(private, said)
+
+
+@unittest.skipUnless(shutil.which("node"), "Node가 없습니다")
+class AppsScript(Rounds):
+    """The candidate collector with made-up Google services, and what it leaves read by the real tick."""
+    CODE = APP / "feeds_apps_script.js"
+
+    def collect(self, replies, more=""):
+        """replies: address part -> [status, body]; anything else has no connection. The made-up Drive lasts between rounds."""
+        world = """
+const fs = require("fs"), vm = require("vm"), [code, at, replies, more] = process.argv.slice(1);
+const saved = fs.existsSync(at) ? JSON.parse(fs.readFileSync(at)) : { props: {}, files: {}, asked: [], options: [], n: 0 };
+const answers = JSON.parse(replies), said = []; saved.asked = [];
+const world = { console: { log: x => said.push(x) },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => k in saved.props ? saved.props[k] : null, setProperty: (k, v) => { saved.props[k] = v; }, deleteProperty: k => { delete saved.props[k]; } }) },
+  LockService: { getScriptLock: () => ({ tryLock: () => !saved.locked, releaseLock: () => { saved.released = true; } }) },
+  Utilities: { newBlob: text => ({ text }) },
+  Drive: { Files: { create: about => { const id = "f" + ++saved.n; saved.files[id] = { ...about, text: "" }; return { id }; },
+    update: (_, id, blob) => { if (!saved.files[id]) throw new Error("File not found"); saved.files[id].text = blob.text; } } },
+  UrlFetchApp: { fetch: (url, options) => { saved.asked.push(url); saved.options.push(options); const a = answers[url]; if (!a) throw new Error("DNS " + url);
+    return { getResponseCode: () => a[0], getContentText: () => a[1] }; } } };
+let result, error = null;
+vm.createContext(world); vm.runInContext(more, vm.createContext({ saved }));
+try { vm.runInContext(fs.readFileSync(code, "utf8"), world); result = world.collectFeeds(); } catch (e) { error = e.message; }
+fs.writeFileSync(at, JSON.stringify(saved));
+console.log(JSON.stringify({ result, error, said, saved }));
+"""
+        made = subprocess.run(["node", "-e", world, str(self.CODE), str(self.feeds.parent / "google.json"), json.dumps(replies), more],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        got = json.loads(made.stdout)
+        for file in self.feeds.glob("*.xml"):
+            file.unlink()
+        for about in got["saved"]["files"].values():  # What a session would bring down from the folder.
+            if about["name"].endswith(".xml"):
+                self.feed(about["name"][:-4], about["text"])
+        return got
+
+    ON = 'saved.props.FEEDS_ON = "yes"; saved.props.CHANNELS = "%s";'
+
+    def test_it_is_off_until_the_owner_turns_it_on(self):
+        got = self.collect({}, f'saved.props.CHANNELS = "{self.ONE}";')
+        self.assertEqual((got["result"], got["saved"]["asked"], got["saved"]["files"]), ({"state": "off"}, [], {}))
+        self.assertNotIn("newTrigger", self.CODE.read_text(encoding="utf-8"))
+
+    def test_what_it_leaves_is_what_tick_reads(self):
+        guide, older = feed.ADDRESS + self.ONE, feed.OLDER + self.ONE
+        empty = '<feed xmlns="http://www.w3.org/2005/Atom"/>'
+        got = self.collect({guide: [200, empty], older: [200, Channel.FEED]}, self.ON % self.ONE)
+        self.assertEqual((got["result"], got["saved"]["asked"]), ({"state": "done", "read": 1, "failed": 0}, [guide, older]))
+        self.assertEqual(got["saved"]["options"], [{"followRedirects": False, "muteHttpExceptions": True}] * 2)
+        self.assertEqual(self.tick()["collect"], {"channels": 1, "failed": 0, "new": 2})
+        self.later(days=1)
+        again = self.collect({guide: [200, Channel.FEED]})  # The same file again, not a second one.
+        self.assertEqual((len(again["saved"]["files"]), again["saved"]["asked"]), (2, [guide]))
+        self.assertEqual(self.tick()["collect"], {"channels": 1, "failed": 0, "new": 0})
+        for private in (self.ONE, "synthetic", "합성"):
+            self.assertNotIn(private, json.dumps([got["result"], got["said"], got["error"]]))
+
+    def test_a_failure_does_not_pass_for_nothing_new_and_holds_up_nobody(self):
+        both = f"{self.TWO} {self.ONE} {self.TWO}"
+        good = {feed.ADDRESS + k: [200, Channel.FEED.replace(self.ONE, k)] for k in (self.ONE, self.TWO)}
+        self.collect(good, self.ON % both)
+        self.tick()
+        self.later(days=1)
+        for reply in ([429, "slow down"], [302, ""], [200, "<html>sign in</html>"], None):
+            bad = {**good, feed.ADDRESS + self.ONE: reply, feed.OLDER + self.ONE: reply}
+            got = self.collect({k: v for k, v in bad.items() if v})
+            self.assertEqual((got["error"], got["said"][-1]), ("feeds failed: 1", '{"state":"done","read":1,"failed":1}'), reply)
+        self.assertEqual(self.tick(5)["collect"]["why"], {"feed xml": 1})
+        got = self.collect(good, "delete saved.files[saved.props.FILE_%s];" % self.ONE)  # The owner deleted the file.
+        self.assertEqual(got["error"], "feeds failed: 1")
+        self.assertIsNone(self.collect(good)["error"])
+
+    def test_two_at_once_and_a_wrong_channel(self):
+        self.assertEqual(self.collect({}, self.ON % self.ONE + "saved.locked = true;")["result"], {"state": "busy"})
+        got = self.collect({}, self.ON % "https://example.com" + "saved.locked = false;")
+        self.assertEqual((got["error"], got["saved"]["asked"]), ("channel", []))
+
+    def test_the_editor_accepts_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "Code.gs")  # The checker is for web apps, so it wants a doGet.
+            path.write_text(self.CODE.read_text(encoding="utf-8") + "\nfunction doGet() {}\n", encoding="utf-8")
+            made = subprocess.run(["node", "--expose-internals", str(ROOT / "tests" / "apps_script_syntax.cjs"), str(path)], capture_output=True, text=True, timeout=20)
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
 
 
 class Size(Case):

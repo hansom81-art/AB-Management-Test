@@ -7,6 +7,7 @@ an instruction, and a link on its own only asks to be analysed and kept.
 """
 import argparse
 import collections
+import contextlib
 import datetime
 import fcntl
 import hashlib
@@ -27,7 +28,7 @@ from archive import Archive, Bad
 
 SCHEMA = "bch-desk/1"
 EMPTY = {"schema": SCHEMA, "base": None, "saved_at": None, "seen": {}, "queue": {}, "info": {}, "answers": {},
-         "ideas": [], "suggested": [], "forgotten": [], "calls": {}, "channels": {}, "due": {}}
+         "ideas": [], "suggested": [], "forgotten": [], "calls": {}, "channels": {}, "due": {}, "briefs": {}}
 LINK = re.compile(r"(?:https?://|(?<![\w./@-])(?=(?:www\.|m\.)?youtube\.com/|youtu\.be/))[^\s<>\"'|)\]]+", re.I)
 DATE = re.compile(r"20\d\d-[01]\d-[0-3]\d")
 LIMITS = {"rate_limit", "daily_limit"}            # wait for the free quota; never counts as a failure
@@ -123,6 +124,9 @@ class Desk:
         for key, plan in body.get("due", {}).items():  # The later deadline: what one session has done is not due in the other.
             if key not in mine["due"] or when(plan["at"]) > when(mine["due"][key]["at"]):
                 mine["due"][key] = plan
+        for brief, made in body.get("briefs", {}).items():  # Sent in one session is sent in both.
+            if brief not in mine["briefs"] or made["sent"] and not mine["briefs"][brief]["sent"]:
+                mine["briefs"][brief] = made
         for key, job in body.get("queue", {}).items():
             if key not in mine["queue"] or job["state"] == "done":
                 mine["queue"][key] = job
@@ -669,17 +673,12 @@ def page(title, body):
     return f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{esc(title)}</title></head><body>{"".join(body)}</body></html>\n'
 
 
-def tick(kept, get, every, days, now=clock):
-    """One round: collect what is due, brief when that is due, keep the result. Nothing starts it by itself.
-
-    The newest kept file is the state, and the new one appears whole at the very end. So a round that is cut off anywhere
-    has not happened, and the next one does it again: a brief of the same deadline then replaces the file of the same name.
-    """
+@contextlib.contextmanager
+def opened(kept, now=clock):
+    """The newest state of the kept folder, for one process at a time. Nothing is kept unless the caller packs it."""
     kept = pathlib.Path(kept).expanduser().resolve()
     if any((p / ".git").exists() for p in (kept, *kept.parents)):
         raise PermissionError("the store may not be inside a git repository")
-    if every <= datetime.timedelta(0) or days <= 0:
-        raise Bad("schema", "period")
     if not kept.is_dir():
         raise Bad("not_found", "kept folder")
     if (kept / "desk.json").exists():  # What a session did there without pack would be passed over in silence.
@@ -701,22 +700,66 @@ def tick(kept, get, every, days, now=clock):
                 if path == files[0] or last.get("base") and path.name > last["base"]:
                     desk.load(json.loads(path.read_text(encoding="utf-8")), path.name)
             desk.data["base"] = files[0].name
-            at = now()
-            got = {"collect": desk.gather(get, every), "brief": "not_due"}
-            plan = desk.data["due"].setdefault("brief", {"at": last["saved_at"], "told": None})
-            due = when(plan["at"]) <= at
-            if due:
-                text = desk.brief(days, when(plan["told"]) if plan["told"] else None)
-                got["brief"] = "nothing_new"
-                if text:
-                    path = kept / f"brief-{when(plan['at']):%Y%m%d}.html"
-                    write(path, text)
-                    got["brief"] = {"file": str(path), "sha256": hashlib.sha256(text.encode()).hexdigest()}
-                plan.update(at=after(when(plan["at"]), datetime.timedelta(days=days), at).isoformat(), told=at.isoformat())
-            got["kept"] = desk.pack(kept) if due or got["collect"]["channels"] else None
-            return got
+            yield kept, desk, last
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
+
+
+def tick(kept, get, every, days, now=clock):
+    """One round: collect what is due, brief when that is due, keep the result. Nothing starts it by itself.
+
+    The newest kept file is the state, and the new one appears whole at the very end. So a round that is cut off anywhere
+    has not happened, and the next one does it again: a brief of the same deadline then replaces the file of the same name.
+    """
+    if every <= datetime.timedelta(0) or days <= 0:
+        raise Bad("schema", "period")
+    with opened(kept, now) as (kept, desk, last):
+        at = now()
+        got = {"collect": desk.gather(get, every), "brief": "not_due"}
+        plan = desk.data["due"].setdefault("brief", {"at": last["saved_at"], "told": None})
+        due = when(plan["at"]) <= at
+        if due:
+            text = desk.brief(days, when(plan["told"]) if plan["told"] else None)
+            got["brief"] = "nothing_new"
+            if text:
+                path = kept / f"brief-{when(plan['at']):%Y%m%d}.html"
+                write(path, text)
+                got["brief"] = {"file": str(path), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+                desk.data["briefs"][path.name] = {"sha256": got["brief"]["sha256"], "at": at.isoformat(), "sent": None}
+            plan.update(at=after(when(plan["at"]), datetime.timedelta(days=days), at).isoformat(), told=at.isoformat())
+        got["kept"] = desk.pack(kept) if due or got["collect"]["channels"] else None
+        got["unsent"] = len(waiting_briefs(kept, desk))
+        return got
+
+
+def waiting_briefs(kept, desk):
+    """Every brief not yet confirmed as sent, oldest first, and whether its file is still the one that was made."""
+    found = []
+    for name, made in sorted(desk.data["briefs"].items()):
+        if not made["sent"]:
+            path = kept / name
+            state = "missing" if not path.is_file() else "ready" if hashlib.sha256(path.read_bytes()).hexdigest() == made["sha256"] else "changed"
+            found.append({"file": str(path), "sha256": made["sha256"], "state": state})
+    return found
+
+
+def unsent(kept, now=clock):
+    with opened(kept, now) as (kept, desk, _):
+        return {"unsent": waiting_briefs(kept, desk)}
+
+
+def sent(kept, name, sha256, now=clock):
+    """Notes that this very brief reached the owner. Saying it again changes nothing."""
+    with opened(kept, now) as (kept, desk, _):
+        made = desk.data["briefs"].get(name)
+        if not made:
+            raise Bad("not_found", "brief")
+        if made["sha256"] != sha256:
+            raise Bad("mismatch", "sha256")
+        if made["sent"]:
+            return {"result": "already_sent", "kept": None}
+        made["sent"] = now().isoformat()
+        return {"result": "sent", "kept": desk.pack(kept)}
 
 
 def connect(kind):
@@ -761,6 +804,10 @@ def main(argv=None):
     cmd.add_argument("--every", type=float, default=24, help="hours between two readings of a channel")
     cmd.add_argument("--days", type=int, default=7, help="days between two briefs")
     cmd.add_argument("--at", help="a made-up time with its zone, for tests; only with --feeds")
+    sub.add_parser("unsent", help="briefs of tick not confirmed as sent; --work as for tick")
+    cmd = sub.add_parser("sent", help="note that a brief of tick was sent; --work as for tick")
+    cmd.add_argument("name", help="brief-20270103.html")
+    cmd.add_argument("--sha256", required=True, help="as unsent gave it")
     cmd = sub.add_parser("mark", help="how much a video interests the owner, in the owner's own words")
     cmd.add_argument("video")
     cmd.add_argument("interest", type=int, choices=range(4))
@@ -784,6 +831,10 @@ def main(argv=None):
                        datetime.timedelta(hours=args.every), args.days, (lambda: moment.astimezone(datetime.timezone.utc)) if moment else clock)
             print(json.dumps(got, ensure_ascii=False, indent=1))  # Counts only: a log may be public.
             return 5 if got["collect"]["failed"] else 0
+        if args.do in ("unsent", "sent"):  # Before a Desk is opened: that would turn the kept folder into a work folder.
+            got = unsent(args.work) if args.do == "unsent" else sent(args.work, args.name, args.sha256)
+            print(json.dumps(got, ensure_ascii=False, indent=1))
+            return 0
         desk = Desk(args.work)
         if args.do in ("load", "idea"):
             body = json.loads(args.file.read_text(encoding="utf-8"))
