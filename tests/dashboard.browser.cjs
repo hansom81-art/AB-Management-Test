@@ -43,6 +43,21 @@ const version = page => page.getAttribute('meta[name="version"]', "content");
 const headers = extra => ({ "access-control-allow-origin": "*",
   "access-control-expose-headers": "X-RateLimit-Remaining, X-RateLimit-Limit, X-RateLimit-Reset, Link", ...extra });
 
+/** No read is under way. */
+const settled = page => page.waitForFunction(() => !document.querySelector("#checked").textContent.includes("조회 중"));
+/**
+ * Lets time pass on the clock of the page, but never past a reply. A mocked clock also ends the app's own limits (10 seconds for
+ * the shared file, 20 for the API) while the reply needs real time, and a fixed pause is too short on a busy machine (#331).
+ */
+async function pass(page, time) {
+  for (let left = time; left > 0; left -= 9e3) {
+    await settled(page);
+    await page.clock.runFor(Math.min(left, 9e3));
+  }
+  await settled(page);
+}
+const slowly = () => new Promise(done => setTimeout(done, 200)); // a reply on a busy machine
+
 async function main() {
   const site = { root: APP, change: (_, body) => body };
   const { server, url } = await serve(site);
@@ -268,7 +283,7 @@ async function main() {
     {
       const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR" });
       let asked = 0;
-      await context.route("https://api.github.com/**", route => { asked += 1; return route.fulfill({ status: 403, body: "{}",
+      await context.route("https://api.github.com/**", route => { if (!route.request().url().endsWith("/rate_limit")) asked += 1; return route.fulfill({ status: 403, body: "{}",
         headers: headers({ "x-ratelimit-limit": "60", "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 1800) }) }); });
       const page = await context.newPage();
       await page.goto(url);
@@ -324,8 +339,10 @@ async function main() {
       let asked = 0;
       await context.route("https://api.github.com/**", route => { asked += 1; return route.fulfill({ status: 403, body: "{}",
         headers: headers({ "x-ratelimit-limit": "60", "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 1800) }) }); });
-      await context.route("https://raw.githubusercontent.com/**", route => world.gone ? route.fulfill({ status: 404, headers: headers(), body: "" })
-        : route.fulfill({ headers: headers(), contentType: "text/plain", body: world.file }));
+      await context.route("https://raw.githubusercontent.com/**", async route => {
+        if (world.merged) await slowly();
+        return world.gone ? route.fulfill({ status: 404, headers: headers(), body: "" }) : route.fulfill({ headers: headers(), contentType: "text/plain", body: world.file });
+      });
       const page = await context.newPage(), problems = [];
       page.setDefaultTimeout(10000);
       page.on("pageerror", e => problems.push(e.message));
@@ -351,12 +368,12 @@ async function main() {
       // A merge reaches the open screen by itself.
       world.merged = true;
       await make();
-      await page.clock.runFor(61e3);
+      await pass(page, 61e3);
       await page.waitForFunction(n => Number(document.querySelector("#tab-decide b").textContent) === n - 1, wanted);
       assert.equal(asked, 0);
       // Without the file and with the limit used up, the screen says that its data is old.
       world.gone = true;
-      for (let n = 0; n < 8; n++) { await page.clock.runFor(60e3); await page.waitForTimeout(50); }
+      await pass(page, 480e3);
       await page.waitForSelector("#problem:has-text('이전 정보입니다')");
       assert.match(await page.textContent("#checked"), /^이전 정보/);
       assert.ok(asked <= 2, `${asked}`);
@@ -765,8 +782,10 @@ async function main() {
     // Each connection problem names its cause, and recovery needs no action.
     const api = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR",
       deviceScaleFactor: shots ? 2 : 1 });
-    let mode = "ok";
-    await api.route("https://api.github.com/**", route => {
+    let mode = "ok", slow = false, reads = 0;
+    await api.route("https://api.github.com/**", async route => {
+      reads += 1;
+      if (slow) await slowly();
       const probe = route.request().url().endsWith("/rate_limit");
       if (mode === "network" || (mode === "cors" && !probe)) return route.abort("connectionfailed");
       const limited = mode === "limit";
@@ -782,8 +801,11 @@ async function main() {
     assert.match(await live.textContent("#facts"), /HTTP 200.*42회 \/ 60회/);
     for (const [name, words] of [["network", /네트워크 오류 · HTTP 응답 없음/], ["cors", /CORS.*HTTP 응답 없음/],
       ["http", /GitHub 오류 응답 · HTTP 502/], ["limit", /조회 한도 도달 · HTTP 403/]]) {
+      // Right after an automatic read, so that the next one cannot come before the press: it would meet the problem first and close the button (#331).
+      const before = reads;
+      for (let n = 0; reads === before; n++) { assert.ok(n < 200, "no automatic read"); await pass(live, 3e3); }
+      await pass(live, 6e3); // a press right after a read gets the same answer
       mode = name;
-      await live.clock.runFor(6e3); // a press right after a read gets the same answer
       await live.click("#refresh");
       await live.waitForSelector("#problem:not([hidden])");
       const text = await live.textContent("#problem");
@@ -802,13 +824,13 @@ async function main() {
       assert.equal(await live.locator("#map-canvas .wire.s-bad").count(), name === "limit" ? 0 : 1);
       if (shots) await live.screenshot({ path: `${shots}/map-error-${name}.png` });
       await live.click("#map-close");
+      await settled(live); // opening the map asks for the list of runs
       assert.equal(await live.isDisabled("#refresh"), name === "limit");
       mode = "ok";
-      // Nothing is asked before a limit ends. After that, small steps with real pauses:
-      // one long jump would pass the app's own 20-second limit in the middle of a reply.
-      if (name === "limit") await live.clock.runFor(1790e3);
-      for (let n = 0; n < 31; n++) { await live.clock.runFor(10e3); await live.waitForTimeout(50); }
+      slow = name === "network"; // recovery does not depend on how fast the machine is (#331)
+      await pass(live, name === "limit" ? 2100e3 : 310e3); // nothing is asked before a limit ends
       await live.waitForSelector("#problem", { state: "hidden" });
+      slow = false;
       assert.match(await live.textContent("#map-line"), /^정상/);
     }
 
@@ -841,6 +863,7 @@ async function main() {
       await app.click("#more-908");
       await app.click("#fold-908-words");
       await app.waitForSelector("#copy-908");
+      await settled(app);
       await app.clock.fastForward(20e3); // the read on the screen is no longer from this moment
       return app;
     };
@@ -974,6 +997,12 @@ async function main() {
       assert.equal(await version(again), latest);
       await phone.close();
     }
+  } catch (error) {
+    // What each window showed when it went wrong, so that a failure that comes and goes explains itself (#331). Only made-up data is on it.
+    for (const page of browser.contexts().flatMap(c => c.pages())) console.error("at the failure:", page.url(), await Promise.race([
+      page.evaluate(() => ["checked", "problem"].map(id => document.getElementById(id)?.textContent).join(" | ")).catch(e => e.message),
+      new Promise(done => setTimeout(done, 2000, "no answer from the page"))]));
+    throw error;
   } finally {
     await browser.close();
     server.close();
