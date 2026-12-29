@@ -126,7 +126,15 @@ function live(patience = 15000) {
   return box;
 }
 
-export function card(system, tell = () => {}) {
+/** One link that hands addresses to another device. What follows the # is never sent to a server, and nothing is kept there until the person presses save (#334). */
+const handover = links => `${location.origin}${location.pathname}#add=${encodeURIComponent(Object.values(links).filter(Boolean).join("\n"))}`;
+/** The text of such a link, or null for any other place in the app. */
+export function handed(hash) {
+  if (!hash.startsWith("#add=")) return null;
+  try { return decodeURIComponent(hash.slice(5)); } catch { return ""; }
+}
+
+export function card(system, tell = () => {}, given = null) {
   const box = el("section", { class: "panel system", "aria-label": system.name });
   const said = el("p", { class: "soft", role: "status" });
   let known = {}; // what this phone's alerts remember
@@ -138,11 +146,12 @@ export function card(system, tell = () => {}) {
     // The addresses are private, so the person hands them to their other device. Pasting that text there registers all of them.
     const send = el("button", { type: "button" }, "다른 기기로 주소 보내기");
     send.addEventListener("click", async () => {
-      const text = system.links.filter(l => links[l.id]).map(l => `${l.name}: ${links[l.id]}`).join("\n");
+      const text = system.links.filter(l => links[l.id]).map(l => `${l.name}: ${links[l.id]}`).join("\n")
+        + `\n\n다른 기기에서 이 링크를 열고 저장을 누르면 한 번에 등록됩니다.\n${handover(links)}`;
       try {
         if (navigator.share) await navigator.share({ text });
         else await navigator.clipboard.writeText(text);
-        said.textContent = `${navigator.share ? "보냈습니다" : "복사했습니다"}. 다른 기기의 이 화면에서 ‘링크 등록’에 그대로 붙여 넣으세요. 본인에게만 보내세요.`;
+        said.textContent = `${navigator.share ? "보냈습니다" : "복사했습니다"}. 다른 기기에서 맨 아래 링크를 열고 ‘저장’을 누르세요. 글을 ‘링크 등록’에 붙여 넣어도 됩니다. 본인에게만 보내세요.`;
       } catch (error) { if (error.name !== "AbortError") said.textContent = "보내지 못했습니다. 버튼을 다시 눌러 주세요."; }
     });
     said.textContent = message;
@@ -152,12 +161,12 @@ export function card(system, tell = () => {}) {
         ? el("a", { class: "button", href: links[l.id], target: "_blank", rel: "noopener noreferrer" }, l.name)
         : el("button", { type: "button", disabled: "" }, l.name)))),
       ...(missing.length ? [el("p", { class: "notice" }, `이 기기에 등록하지 않은 링크: ${missing.map(l => l.name).join(", ")}. 아래 버튼에서 한 번 등록하면 바로 열 수 있습니다.${links.ledger === null
-        ? " 업무 대장은 알림을 받는 휴대폰의 이 화면에서 ‘다른 기기로 주소 보내기’로 받은 글이나, 업무 요청 화면을 연 창의 주소를 붙여 넣으면 됩니다." : ""}`)] : []),
+        ? " 업무 대장은 알림을 받는 휴대폰의 이 화면에서 ‘다른 기기로 주소 보내기’로 받은 글이나, 업무 요청 화면을 연 창의 주소를 붙여 넣으면 됩니다." : ""}${links.dashboard === null ? " 관리 대시보드는 claude.ai의 내 아티팩트 목록에서 ‘업무협조 요청 대장 (자동 갱신)’을 열고 ‘AB WORKSPACE에 등록’을 누르면 됩니다." : ""}`)] : []),
       set, ...(missing.length < system.links.length ? [send] : []), said);
     if (focus) set.focus();
   }
 
-  function edit(links) {
+  function edit(links, message = "") {
     const plain = { autocomplete: "off", autocapitalize: "off", spellcheck: "false" };
     const paste = el("textarea", { ...plain, rows: "3", placeholder: "주소가 들어 있는 글을 그대로 붙여 넣으세요" });
     const fields = system.links.map(l => {
@@ -196,11 +205,17 @@ export function card(system, tell = () => {}) {
       if (!save(system, next)) { said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요."; return; }
       show(Object.values(next).some(Boolean) ? "이 기기에 저장했습니다." : "이 기기에서 링크를 지웠습니다.", true);
     });
-    said.textContent = "";
+    said.textContent = message;
     box.replaceChildren(el("h3", {}, system.name), form, said);
-    paste.focus();
+    (message ? form.querySelector(".main") : paste).focus();
   }
   show();
+  if (given !== null) {
+    const saved = load(system), found = find(system, given), some = system.links.filter(l => found[l.id]), fresh = some.filter(l => found[l.id] !== saved[l.id]);
+    const names = list => list.map(l => l.name).join(", "), over = fresh.filter(l => saved[l.id]);
+    if (fresh.length) edit({ ...saved, ...found }, `받은 주소: ${names(fresh)}.${over.length ? ` 이 기기에 있던 ${names(over)} 주소가 바뀝니다.` : ""} 본인이 연 링크가 맞으면 저장을 누르세요. 아니면 취소를 누르세요.`);
+    else show(some.length ? "받은 주소는 이 기기에 이미 등록되어 있습니다." : "받은 링크에서 쓸 수 있는 주소를 찾지 못했습니다.", true);
+  }
   self.requestDoor?.get().then(app => {
     known = Object.fromEntries(system.links.filter(l => l.door).map(l => [l.id, check(l, app)]));
     if (Object.values(known).some(Boolean) && !box.querySelector("form")) show(said.textContent);
@@ -208,6 +223,6 @@ export function card(system, tell = () => {}) {
   return box;
 }
 
-export const systems = () => { const ledger = live(); return [ledger, ...SYSTEMS.map(s => card(s, s.id === "requests" ? links => ledger.set(links.ledger) : undefined)),
+export const systems = (given = null) => { const ledger = live(); return [ledger, ...SYSTEMS.map(s => card(s, s.id === "requests" ? links => ledger.set(links.ledger) : undefined, s.id === "requests" ? given : null)),
   el("p", { class: "soft" }, "링크는 이 기기의 이 브라우저에만 저장되고 어디로도 보내지 않습니다. 열 때는 원래의 Google·Claude 로그인과 공유 권한이 그대로 적용됩니다."),
   el("p", { class: "soft" }, "같은 주소(github.io)를 쓰는 다른 앱도 저장된 링크를 읽을 수 있습니다. 여럿이 쓰는 PC에는 등록하지 말고, 비밀번호나 업무 내용은 넣지 마세요.")]; };

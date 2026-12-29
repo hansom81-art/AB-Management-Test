@@ -99,8 +99,9 @@ class AskTest(unittest.TestCase):
     def test_an_order_does_not_restart_other_work(self):
         self.claim()
         ar.finish(self.led, "s1", "blocked", reason="x", needs="로그인", action="로그인한다", **TASK)
-        self.reply("[GPT → Claude] 계속")["created_at"] = ago(-5)
-        self.assertEqual(ask.settle(self.gh), [])  # only the user can unblock this
+        order = self.late("[GPT → Claude] 계속")
+        self.assertEqual(ask.settle(self.gh), [f"#7: C-{order['id']} 전달 불가 (사용자 조치 대기)"])  # only the user can unblock this
+        self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked"]))
         self.led.create("blocked", run_id="s2", attempt=2, waits="Q-7-1")
         self.led.create("blocked", run_id="s3", attempt=3, waits="Q-7-1")
         self.reply("[GPT → Claude] 계속")["created_at"] = ago(-5)
@@ -108,6 +109,32 @@ class AskTest(unittest.TestCase):
         self.assertIn("시도 횟수 소진", sent[0])
         self.assertIn("후속: #7", self.gh.comments[-1]["body"])
         self.assertEqual((ask.settle(self.gh), self.states()), ([], ["blocked"] * 3))
+
+    def test_orders_to_work_that_waits_for_the_user_are_not_lost(self):  # regression: #302 and #265 stayed silent
+        self.claim()
+        ar.finish(self.led, "s1", "blocked", reason="x", needs="권한", action="허용한다", **TASK)
+        self.late("[GPT 독립 감독] 추가 지시 이후 수신 없음")  # about an order, not one
+        self.assertEqual(ask.settle(self.gh), [])
+        first = self.late("GPT 추가 지시 (사용자): 별도로 할 수 있는 일")  # without the agreed first line, as on #302
+        second = self.late("[GPT → Claude] 화면 보완")
+        self.assertEqual(len(ask.settle(self.gh)), 1)
+        said = self.gh.comments[-1]["body"]
+        for part in (f"C-{first['id']}", f"C-{second['id']}", "허용한다", "후속: #7"):
+            self.assertIn(part, said)
+        third = self.late("[GPT → Claude] 하나 더")
+        ask.settle(self.gh)
+        self.assertIn(f"전달하지 못한 지시: C-{third['id']}. ", self.gh.comments[-1]["body"])  # only what was not said yet
+        count = len(self.gh.comments)
+        self.assertEqual((ask.settle(self.gh), len(self.gh.comments)), ([], count))
+        rec = self.led.attempts()[-1]
+        self.assertEqual((self.states(), rec["needs"], rec["action"]), (["blocked"], "권한", "허용한다"))  # the user's step stays
+
+    def test_an_order_carried_by_a_follow_up_is_not_reported(self):  # #334 took over the orders of #264 and #265
+        self.claim()
+        ar.finish(self.led, "s1", "blocked", reason="x", needs="권한", action="허용한다", **TASK)
+        order = self.late("[GPT → Claude] 화면 보완")
+        self.gh.issues[8] = {**self.gh.issue(8), "body": f"후속: #7\nC-{order['id']} 통합"}
+        self.assertEqual(ask.settle(self.gh), [])
 
     def test_a_late_answer_replaces_a_request_to_the_user(self):  # regression: #169, the user was still asked
         self.claim()

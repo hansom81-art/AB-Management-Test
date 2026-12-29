@@ -21,12 +21,12 @@ function zip(files) {
   return Buffer.concat([...parts, directory, end]);
 }
 /** tabs: [[name, rows]]. A tab whose rows are null gets bytes that cannot be unpacked. */
-function workbook(tabs) {
+function workbook(tabs, { sparse = false } = {}) {
   const shared = [], letter = i => String.fromCharCode(65 + i);
   const cell = (v, ref) => (v === "" ? `<c r="${ref}" s="1"/>` : typeof v === "number" ? `<c r="${ref}"><v>${v.toFixed(1)}</v></c>` : `<c r="${ref}" s="2" t="s"><v>${shared.push(v) - 1}</v></c>`);
   const files = {};
   tabs.forEach(([, rows], n) => {
-    files[`xl/worksheets/sheet${n + 1}.xml`] = rows === null ? Buffer.from("broken") : `<?xml version="1.0"?><worksheet><sheetData>${rows.map((r, y) => (r.length ? `<row r="${y + 1}" ht="21">${r.map((v, x) => cell(v, letter(x) + (y + 1))).join("")}</row>` : `<row r="${y + 1}"/>`)).join("")}</sheetData></worksheet>`;
+    files[`xl/worksheets/sheet${n + 1}.xml`] = rows === null ? Buffer.from("broken") : `<?xml version="1.0"?><worksheet><sheetData>${rows.map((r, y) => (r.length ? `<row r="${y + 1}" ht="21">${r.map((v, x) => cell(v, letter(x) + (y + 1))).join("")}</row>` : sparse ? "" : `<row r="${y + 1}"/>`)).join("")}</sheetData></worksheet>`;
   });
   // Half of each text is bold, as rich text is stored, with a reading aid that is not part of the words.
   files["xl/sharedStrings.xml"] = `<sst>${shared.map(s => { const cut = s.length >> 1; return `<si><r><rPr><b/></rPr><t>${esc(s.slice(0, cut))}</t></r><r><t xml:space="preserve">${esc(s.slice(cut))}</t></r><rPh sb="0" eb="1"><t>읽기</t></rPh></si>`; }).join("")}</sst>`;

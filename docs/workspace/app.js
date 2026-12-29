@@ -9,7 +9,7 @@ import collected from "./recorddemo.js";
 import { planSync } from "./recordplan.js";
 import { replayDays } from "./records.js";
 import { recorder } from "./recordview.js";
-import { planApp, recordApp, systems } from "./systems.js";
+import { handed, planApp, recordApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -86,7 +86,7 @@ function home() {
 }
 const menu = list => el("ul", { class: "list" }, list.map(([href, name, text]) => el("li", {}, el("a", { class: "row", href }, el("span", { class: "words" }, el("strong", {}, name), soft(text))))));
 const hub = id => [el("div", { class: "head" }, el("h2", { class: "title" }, HUBS[id].name), el("p", { class: "soft" }, HUBS[id].text)),
-  ...(id === "status" ? systems() : links()), el("h3", {}, "하위 메뉴"), menu(HUBS[id].list)];
+  ...(id === "status" ? systems(given) : links()), el("h3", {}, "하위 메뉴"), menu(HUBS[id].list)];
 
 function record(r) {
   return el("li", {}, el("details", {},
@@ -114,7 +114,10 @@ function area(where) {
   return [head, list.length ? el("ul", { class: "list" }, list) : none(id)];
 }
 
+let given = null;
 function draw() {
+  given = handed(location.hash);
+  if (given !== null) history.replaceState(null, "", "#status"); // the addresses do not stay in the address bar
   const where = place(location.hash), now = where.area;
   $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(HUBS).map(([id, h]) => [id, h.tab])]
     .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : HUBS[id]?.under.includes(now) ? { "aria-current": "true" } : {}) }, name)));

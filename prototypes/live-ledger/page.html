@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>업무협조 요청 대장 (자동 갱신)</title>
-<meta name="claude:search" content="업무협조 요청 대장의 자동 갱신판. 여는 사람 본인의 Google Drive 연결로 원본 시트를 읽어 월, 부서, 품목별 건수와 목록을 보여 준다. 페이지 안에는 업무 자료가 없다. 흰 바탕의 표와 막대로 된 관리 대시보드.">
+<meta name="claude:search" content="업무협조 요청 대장의 자동 갱신판. 여는 사람 본인의 Google Drive 연결로 원본 시트를 읽어 월, 부서, 품목, 처리 상태별 건수와 목록, 요청마다 상세를 보여 준다. 페이지 안에는 업무 자료가 없다. 흰 바탕의 표와 막대로 된 관리 대시보드.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -26,7 +26,7 @@ header.band{border-top:6px solid var(--top);padding-bottom:0}
 .btn[disabled]{opacity:.5;cursor:default}
 #say{margin-top:16px;padding:12px 16px;border-radius:8px;background:var(--pan)}#say.bad{box-shadow:inset 4px 0 0 var(--red)}
 #news{margin-top:12px;padding:12px 16px;border:1.5px solid var(--sl);border-radius:8px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
-.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:20px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px;margin-top:20px}
 .kpi button{display:grid;gap:2px;text-align:left;padding:12px 14px;border:0;border-radius:8px;background:var(--pan);cursor:pointer}
 .kpi b{font-size:30px;line-height:1.1;font-weight:800}.kpi [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-top:20px;border-bottom:2px solid var(--ink)}
@@ -40,7 +40,7 @@ select,input{min-height:46px;padding:8px 12px;border:1.5px solid var(--ink);bord
 .row{display:grid;grid-template-columns:minmax(0,136px) minmax(0,1fr) minmax(28px,max-content);gap:10px;align-items:center;padding:5px 6px;border:0;border-radius:6px;background:none;text-align:left;min-height:44px;width:100%;cursor:pointer}
 .row.on{background:var(--bg);box-shadow:inset 3px 0 0 var(--red)}div.row{cursor:default;min-height:34px}
 .nm{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar{height:16px;border-radius:3px;background:var(--sl)}.on .bar{background:var(--red)}.v{text-align:right;font-size:14px;font-weight:700}
+.bar{height:16px;border-radius:3px;background:var(--sl)}.on .bar{background:var(--red)}.v small{display:block;font-weight:500;color:var(--red)}.v{text-align:right;font-size:14px;font-weight:700}
 .year{display:flex;gap:4px;overflow-x:auto}
 .mo{flex:1 0 58px;border:0;background:var(--pan);border-radius:4px;padding:6px 0 4px;cursor:pointer;display:grid;gap:2px;justify-items:center;align-content:end;min-height:72px;font-size:13px}
 .mo i{display:block;width:60%;background:var(--sl);border-radius:2px}.mo.on{box-shadow:inset 0 -3px 0 var(--red);font-weight:700}
@@ -50,18 +50,19 @@ table{border-collapse:collapse;width:100%;font-size:15px}
 th{text-align:left;border-bottom:2px solid var(--ink);padding:8px;white-space:nowrap}td{border-bottom:1px solid var(--rule);padding:9px 8px;vertical-align:top;overflow-wrap:anywhere;white-space:pre-line}
 td.num,.st,.chip{white-space:nowrap}
 .st,.chip{display:inline-block;font-size:13px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--pan)}
-.st.반려{background:var(--red);color:var(--bg)}.st.신청중,.st.미기재{background:var(--sl);color:var(--bg)}
+.st.back,.st.ask{background:var(--red);color:var(--bg)}.st.wait,.st.doing,.st.hold{background:var(--sl);color:var(--bg)}.age{display:block;font-size:13px;color:var(--mut);white-space:nowrap}.age.late{color:var(--red);font-weight:700}
+summary{cursor:pointer;min-height:44px}dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:8px 0 0;padding:12px;background:var(--pan);border-radius:8px;font-size:14px}dt{color:var(--mut)}dd{margin:0}
 .chip{font-weight:400;background:none;border:1px solid var(--rule);color:var(--mut)}.chip.new{border-color:var(--red);color:var(--red);font-weight:700}
 @media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}.tab{padding:10px 12px}thead{display:none}tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}td{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;border:0;padding:3px 0}td::before{content:attr(data-l);color:var(--mut);font-size:13px}td:empty{display:none}td>*{justify-self:start}}
+@media(max-width:600px){.tab{padding:10px 12px}thead{display:none}tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}td{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;border:0;padding:3px 0}td::before{content:attr(data-l);color:var(--mut);font-size:13px}td:empty{display:none}td>*{justify-self:start}}
 </style>
 </head>
 <body>
 <header class="band"><div class="wrap">
  <div class="hd"><div><h1>업무협조 요청 대장</h1><div class="mut" id="sum">원본 시트에서 직접 읽습니다</div></div>
-  <div class="act"><button class="btn" id="now" type="button">지금 확인</button><a class="link" id="requests" target="_top" hidden>업무 요청</a><a class="link" id="sheet" target="_blank" rel="noopener noreferrer">원본 시트 열기</a></div></div>
+  <div class="act"><button class="btn" id="now" type="button">지금 확인</button><a class="link" id="add" target="_blank" rel="noopener noreferrer" hidden>AB WORKSPACE에 등록</a><a class="link" id="requests" target="_top" hidden>업무 요청</a><a class="link" id="sheet" target="_blank" rel="noopener noreferrer">원본 시트 열기</a></div></div>
  <div id="say" role="status">시트를 읽는 중입니다. 처음이면 Google Drive 사용을 묻는 창에서 허용을 눌러 주세요.</div>
- <div id="news" hidden><span id="newsText"></span><button class="btn" id="seen" type="button">확인함</button></div>
+ <div id="news" hidden><span id="newsText"></span><span class="act"><button class="btn" type="button" data-status="news">바뀐 것만 보기</button><button class="btn" id="seen" type="button">확인함</button></span></div>
  <div id="body1" hidden>
   <div class="kpi" id="kpi" role="group" aria-label="처리 상태로 거르기"></div>
   <div class="tabs" role="tablist"><button class="tab" role="tab" data-v="dept">월·부서별</button><button class="tab" role="tab" data-v="goods">품목별</button><button class="tab" role="tab" data-v="find">찾기</button></div>
@@ -72,24 +73,25 @@ td.num,.st,.chip{white-space:nowrap}
   <div class="ctl"><label for="month">달<select id="month"></select></label><label for="pick"><span id="pickName"></span><select id="pick"></select></label></div>
   <div class="grid"><section class="panel"><h2 id="leftTitle"></h2><div id="left"></div></section><section id="right"></section></div>
  </div>
- <div id="find"><div class="ctl"><label for="q" style="flex:1 1 280px">요청 내용·비고·부서·신청자로 찾기 (전체 기간)<input id="q" type="search" placeholder="예: 누수, 프린터" autocomplete="off"></label></div></div>
+ <div id="find"><div class="ctl"><label for="q" style="flex:1 1 280px">요청 내용·비고·부서·신청자로 찾기 (전체 기간)<input id="q" type="search" placeholder="예: 누수, 프린터" autocomplete="off"></label><label for="where">부서<select id="where"></select></label></div></div>
  <section class="list" aria-live="polite"><h2 id="listTitle"></h2><div id="list"></div></section>
- <p class="mut" id="foot">품목은 요청 문장의 낱말로 정한 자동 분류라 틀릴 수 있습니다. 두 달 탭에 똑같이 옮겨 적은 요청은 한 건으로 셉니다. 이 페이지에는 업무 자료가 저장되지 않으며, 시트를 볼 권한이 있는 사람에게만 내용이 보입니다. <a id="old" target="_blank" rel="noopener noreferrer">이전 대장(조치 방법·업체 연락처 정리)</a></p>
+ <p class="mut" id="foot">처리 상태는 원본 시트의 ‘처리여부’에 적힌 말 그대로입니다. ‘처리 중’은 완료와 반려가 아닌 요청이고, 날수는 신청날짜부터 오늘까지입니다. 원본에 마감일이 없어 지연 여부는 정하지 않습니다. 정해진 말이 아니거나 비어 있으면 ‘확인 필요’로 셉니다. 품목은 요청 문장의 낱말로 정한 자동 분류라 틀릴 수 있습니다. 두 달 탭에 똑같이 옮겨 적은 요청은 한 건으로 셉니다. 이 페이지에는 업무 자료가 저장되지 않으며, 시트를 볼 권한이 있는 사람에게만 내용이 보입니다. <a id="old" target="_blank" rel="noopener noreferrer">이전 대장(조치 방법·업체 연락처 정리)</a></p>
 </div></main>
 <script>
 {
 /*CORE*/
-const FILE = "/*FILE*/", OLD = "/*OLD*/", SERVER = "Google Drive", XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", FULL = 10 * 60000;
+const FILE = "/*FILE*/", OLD = "/*OLD*/", OWN = "/*OWN*/", SERVER = "Google Drive", XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", FULL = 10 * 60000;
 const $ = id => document.getElementById(id), esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = { get(k, other) { try { return JSON.parse(localStorage.getItem(`ledger.${k}`)) ?? other; } catch { return other; } }, set(k, v) { try { localStorage.setItem(`ledger.${k}`, JSON.stringify(v)); } catch { /* works without it */ } } };
-const S = { view: "dept", month: null, pick: "", status: "", q: "", ...store.get("view", {}) };
+const S = { view: "dept", month: null, pick: "", status: "", q: "", where: "", ...store.get("view", {}) };
 /** Served by the owner's Apps Script (#269), the script reads the sheet. In Claude the viewer's Drive connector does. */
 const SCRIPT = typeof google === "object" && google.script ? google.script.run : null;
 const call = name => new Promise((ok, no) => SCRIPT.withSuccessHandler(ok).withFailureHandler(no)[name]());
 /** AB WORKSPACE shows the script's page inside its own (#277). It is told only that there is something to see. Any other site gets nothing. */
 const HOME = "https://hansom81-art.github.io", TOP = SCRIPT ? [...(location.ancestorOrigins ?? [])].pop() : undefined, INSIDE = TOP === HOME;
 const STRANGER = Boolean(TOP) && !INSIDE && TOP !== "https://script.google.com" && !/^https:\/\/[\w-]+\.googleusercontent\.com$/.test(TOP);
-let server = null, drawn = "", data = null, diff = null, drive, stamp = "", full = 0, checked = 0, busy = false, timer = 0, last = null;
+const opened = new Set(); // the details the viewer opened stay open when the sheet is read again
+let lag = 0, server = null, drawn = "", data = null, diff = null, drive, stamp = "", full = 0, checked = 0, busy = false, timer = 0, last = null;
 const clock = ms => new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Seoul" }).format(ms);
 
 /* ---- Reading ---- */
@@ -112,7 +114,7 @@ function say(text, bad) { $("say").textContent = text; $("say").className = bad 
 function status() {
   if (!data) return;
   if (SCRIPT) return sayServer();
-  say(`마지막 확인 ${clock(checked)} · 시트 내용은 ${clock(full)}에 읽음${stamp ? ` · 시트 수정 ${clock(Date.parse(stamp))}` : ""} · 열어 두면 근무시간 1분, 그 밖 5분마다 확인`
+  say(`마지막 확인 ${clock(checked)} · 시트 내용은 ${clock(full)}에 읽음${stamp ? ` · 시트 수정 ${clock(Date.parse(stamp))}` : ""} · 열어 두면 근무시간 1분, 그 밖 5분마다 확인하고, 닫으면 확인하지 않습니다${lag ? ` · 방금 본 변경은 시트를 고친 뒤 ${wait(lag)} 만에 나타남` : ""}`
     + (data.odd.length ? ` · 열 이름이 달라 읽지 못한 탭: ${data.odd.join(", ")}` : ""), data.odd.length > 0);
 }
 const DID = [["added", "새 요청"], ["edited", "수정"], ["marked", "처리 상태"], ["gone", "삭제"]], did = x => DID.filter(([k]) => x[k]).map(([k, t]) => `${t} ${x[k]}건`).join(", ");
@@ -139,7 +141,7 @@ async function check(force) {
     checked = Date.now(); last = null; status();
   } catch (error) {
     const [text, gone] = WHY[error?.code] ?? [`시트를 읽지 못했습니다: ${error?.message ?? error}`, error?.gone];
-    if (gone) { data = null; stamp = drawn = ""; for (const id of ["body1", "body2", "news"]) $(id).hidden = true; for (const id of ["list", "left", "right", "kpi", "pick", "listTitle", "leftTitle", "newsText", "sum"]) $(id).replaceChildren(); }
+    if (gone) { data = null; stamp = drawn = ""; opened.clear(); for (const id of ["body1", "body2", "news"]) $(id).hidden = true; for (const id of ["list", "left", "right", "kpi", "pick", "listTitle", "leftTitle", "newsText", "sum", "where"]) $(id).replaceChildren(); }
     rest = Math.max(rest, error?.retryAfterMs ?? 0);
     last = gone;
     say(`${text}${data ? ` 아래는 ${clock(full)}에 읽은 내용입니다.` : ""}${gone ? "" : ` ${Math.ceil(rest / 60000)}분 뒤 자동으로 다시 시도합니다.`}`, true);
@@ -164,6 +166,7 @@ async function fromScript() {
   server = got.sync;
   if (got.app) { $("requests").href = got.app; $("requests").hidden = false; if (INSIDE) $("requests").target = "_blank"; }
   if (got.link) $("sheet").href = got.link;
+  if (got.app && !INSIDE) offer([got.app, got.link]);
   if (got.error) throw Object.assign(new Error(got.error), { gone: got.gone });
   const now = JSON.stringify(got.tabs);
   if (!data || now !== drawn) { take(got.tabs, ""); drawn = now; } // the same sheet is not drawn again under the viewer's hand
@@ -173,28 +176,43 @@ async function fromDrive(force) {
   if (!drive) throw { code: "off" };
   let seen = "";
   try { seen = modifiedOf(await ask("get_file_metadata", { fileId: FILE, excludeContentSnippets: true })); } catch (error) { if (WHY[error?.code]?.[1] || error?.code === "rate_limited") throw error; } // the read below still tells
+  const moved = data && stamp && seen && seen !== stamp;
   if (force || !data || !seen || seen !== stamp || Date.now() - full >= FULL) {
     take(await readBook(bytesOf(await ask("download_file_content", { fileId: FILE, exportMimeType: XLSX }))), seen);
+    if (moved) lag = Math.max(1000, Date.now() - Date.parse(seen)); // measured, not promised
   }
 }
 
 /* ---- Showing ---- */
 const count = (rows, key) => { const n = {}; rows.forEach(r => { n[r[key]] = (n[r[key]] ?? 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko")); };
-const open = r => r.status !== "완료" && r.status !== "반려";
-const KPI = [["", "전체", () => true], ["open", "처리 중", open], ["done", "완료", r => r.status === "완료"], ["back", "반려", r => r.status === "반려"]];
+const open = isOpen, LATE = 7, late = r => open(r) && waited(r, Date.now()) > LATE;
+const isNew = r => [diff.added, diff.edited, diff.marked].some(ids => ids.includes(r.id));
+// The first five are always there. The sheet's other states appear once somebody writes them.
+const KPI = [["", "전체", () => true], ["open", "처리 중", open], ["late", `처리 중 ${LATE}일 넘음`, late], ["done", "완료", r => stateOf(r) === "done"], ["back", "반려", r => stateOf(r) === "back"],
+  ...["doing", "hold", "ask"].map(id => [id, STATES.find(s => s[0] === id)[1], r => stateOf(r) === id, true]), ["news", "바뀐 것", isNew, true]];
+/** Hands the addresses to AB WORKSPACE on this device. They follow the #, which no server gets, and nothing is kept before the person saves it. */
+function offer(links) { $("add").href = `${HOME}/AB-Management-Test/workspace/#add=${encodeURIComponent(links.filter(Boolean).join("\n"))}`; $("add").hidden = false; }
 const inMonth = r => !S.month || r.month === S.month, monthText = () => (S.month ? monthName(S.month) : "전체 기간");
-function bars(pairs, on, click) {
+function bars(pairs, on, click, waiting = {}) {
   const top = Math.max(1, ...pairs.map(p => p[1])), tag = click ? "button" : "div";
-  return pairs.map(([k, n]) => `<${tag} class="row${k === on ? " on" : ""}"${click ? ` type="button" data-pick="${esc(k)}" aria-pressed="${k === on}"` : ""} title="${esc(k)} ${n}건"><span class="nm">${esc(k)}</span><span class="bar" style="width:${n / top * 100}%"></span><span class="v num">${n}</span></${tag}>`).join("") || `<div class="empty">요청이 없습니다.</div>`;
+  return pairs.map(([k, n]) => `<${tag} class="row${k === on ? " on" : ""}"${click ? ` type="button" data-pick="${esc(k)}" aria-pressed="${k === on}"` : ""} title="${esc(k)} ${n}건"><span class="nm">${esc(k)}</span><span class="bar" style="width:${n / top * 100}%"></span><span class="v num">${n}${waiting[k] ? `<small>처리 중 ${waiting[k]}</small>` : ""}</span></${tag}>`).join("") || `<div class="empty">요청이 없습니다.</div>`;
 }
 function badge(r) {
   const t = diff.added.includes(r.id) ? "새 요청" : diff.marked.includes(r.id) ? "처리 상태 바뀜" : diff.edited.includes(r.id) ? "수정됨" : "";
   return t ? `<span class="chip new">${t}</span>` : "";
 }
+function detail(r) {
+  const days = waited(r, Date.now());
+  return `<dl>${[["접수일", r.date], ["부서", r.dept], ["신청자", r.who], ["내선", r.ext], ["분류", r.kind], ["처리 상태", r.status], ["담당", r.by || "원본에 적혀 있지 않음"], ["비고", r.note || "없음"], ["접수 후", open(r) && days !== null && (days ? `${days}일째` : "오늘 접수")], ["원본 위치", `‘${r.tab}’ 탭 ${r.row}행`]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+}
+function age(r) {
+  const days = open(r) ? waited(r, Date.now()) : null;
+  return days === null ? "" : `<span class="age${days > LATE ? " late" : ""}">${days ? `${days}일째` : "오늘 접수"}</span>`;
+}
 function table(rows) {
   if (!rows.length) return `<div class="empty">해당하는 요청이 없습니다.</div>`;
   const cell = (name, html, more = "") => `<td data-l="${name}"${more}>${html}</td>`;
-  return `<table><thead><tr><th>날짜</th><th>부서</th><th>신청자</th><th>품목</th><th>신청내용</th><th>처리</th><th>비고</th></tr></thead><tbody>${rows.slice(0, 500).map(r => `<tr>${cell("날짜", esc(r.date), ' class="num"')}${cell("부서", esc(r.dept))}${cell("신청자", esc(r.who))}${cell("품목", `<span class="chip">${esc(r.goods)}</span>`)}${cell("신청내용", `<span>${esc(r.title)} ${badge(r)}</span>`)}${cell("처리", `<span class="st ${esc(r.status)}">${esc(r.status)}</span>`)}${cell("비고", esc(r.note))}</tr>`).join("")}</tbody></table>${rows.length > 500 ? `<p class="mut">앞의 500건만 보입니다.</p>` : ""}`;
+  return `<table><thead><tr><th>날짜</th><th>부서</th><th>신청자</th><th>품목</th><th>신청내용</th><th>처리</th><th>비고</th></tr></thead><tbody>${rows.slice(0, 500).map(r => `<tr>${cell("날짜", esc(r.date), ' class="num"')}${cell("부서", esc(r.dept))}${cell("신청자", esc(r.who))}${cell("품목", `<span class="chip">${esc(r.goods)}</span>`)}${cell("신청내용", `<details data-id="${esc(r.id)}"${opened.has(r.id) ? " open" : ""}><summary>${esc(r.title)} ${badge(r)}</summary>${detail(r)}</details>`)}${cell("처리", `<span><span class="st ${stateOf(r)}">${esc(r.status)}</span>${age(r)}</span>`)}${cell("비고", esc(r.note))}</tr>`).join("")}</tbody></table>${rows.length > 500 ? `<p class="mut">앞의 500건만 보입니다.</p>` : ""}`;
 }
 function render() {
   if (S.month === null || (S.month && !data.months.includes(S.month))) S.month = data.months[0];
@@ -202,40 +220,47 @@ function render() {
   const all = data.rows, names = count(all, key).map(p => p[0]).sort((a, b) => a.localeCompare(b, "ko"));
   if (!names.includes(S.pick)) S.pick = "";
   for (const id of ["body1", "body2"]) $(id).hidden = false;
+  const depts = count(all, "dept").map(p => p[0]).sort((a, b) => a.localeCompare(b, "ko"));
+  if (!depts.includes(S.where)) S.where = "";
+  if (!KPI.some(([id, , fits, extra]) => id === S.status && (!extra || all.some(fits)))) S.status = "";
   $("sum").textContent = `${monthName(data.months[data.months.length - 1])} ~ ${monthName(data.months[0])} · ${all.length}건`;
   const n = [["added", "새 요청"], ["marked", "처리 상태 바뀜"], ["edited", "수정"]].filter(([k]) => diff[k].length).map(([k, t]) => `${t} ${diff[k].length}건`).concat(diff.removed ? [`삭제 ${diff.removed}건`] : []);
   $("news").hidden = !n.length; $("newsText").textContent = `이 기기에서 확인한 뒤 바뀐 것: ${n.join(" · ")}`;
-  const found = S.view === "find", word = S.q.trim().toLowerCase(), ranged = found ? all.filter(r => word && [r.title, r.note, r.dept, r.who, r.goods].join(" ").toLowerCase().includes(word)) : all.filter(inMonth);
-  $("kpi").innerHTML = KPI.map(([id, t, fits]) => `<button type="button" data-status="${id}" aria-pressed="${S.status === id}"><b class="num">${ranged.filter(fits).length}</b><span>${id ? t : found ? "찾은 요청" : monthText()}</span></button>`).join("");
+  const found = S.view === "find", word = S.q.trim().toLowerCase(), looking = word || S.where, ranged = found ? all.filter(r => looking && (!S.where || r.dept === S.where) && [r.title, r.note, r.dept, r.who, r.goods].join(" ").toLowerCase().includes(word)) : all.filter(inMonth);
+  $("kpi").innerHTML = KPI.filter(([id, , fits, extra]) => !extra || id === S.status || (id !== "news" && all.some(fits))).map(([id, t, fits]) => `<button type="button" data-status="${id}" aria-pressed="${S.status === id}"><b class="num">${ranged.filter(fits).length}</b><span>${id ? t : found ? "찾은 요청" : monthText()}</span></button>`).join("");
   document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.v === S.view));
   $("group").hidden = found; $("find").hidden = !found;
   const rows = ranged.filter(KPI.find(k => k[0] === S.status)[2]), chosen = found || !S.pick ? rows : rows.filter(r => r[key] === S.pick);
   if (!found) {
     $("month").innerHTML = `<option value="0">전체 기간</option>` + data.months.map(m => `<option value="${m}">${monthName(m)}</option>`).join(""); $("month").value = S.month;
     $("pickName").textContent = name[key]; $("pick").innerHTML = `<option value="">전체</option>` + names.map(k => `<option>${esc(k)}</option>`).join(""); $("pick").value = S.pick;
-    $("leftTitle").textContent = `${monthText()} ${name[key]}별 요청`; $("left").innerHTML = bars(count(rows, key), S.pick, true);
+    $("leftTitle").textContent = `${monthText()} ${name[key]}별 요청`; $("left").innerHTML = bars(count(rows, key), S.pick, true, Object.fromEntries(count(rows.filter(open), key)));
     const mine = all.filter(r => !S.pick || r[key] === S.pick), months = [...data.months].reverse(), per = months.map(m => mine.filter(r => r.month === m).length), top = Math.max(1, ...per);
     $("right").innerHTML = `<h2>${esc(S.pick || "전체")} · 월별 요청</h2><div class="year">${months.map((m, i) => `<button type="button" class="mo${m === S.month ? " on" : ""}" data-month="${m}"><span class="num">${per[i]}</span><i style="height:${per[i] / top * 34}px"></i><span>${monthName(m)}</span></button>`).join("")}</div><h3>${monthText()} ${name[other]}별</h3>${bars(count(chosen, other), "", false)}`;
   }
-  const rank = r => (open(r) ? 0 : 1);
-  $("listTitle").textContent = found && !word ? "찾을 낱말을 적으세요" : `${found ? "찾은 요청" : `${monthText()} ${S.pick}`.trim()} ${chosen.length}건`;
-  $("list").innerHTML = found && !word ? "" : table([...chosen].sort((a, b) => rank(a) - rank(b) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)));
-  store.set("view", { view: S.view, month: S.month === data.months[0] ? null : S.month, pick: S.pick, status: S.status }); // the newest month moves on by itself
+  $("where").innerHTML = `<option value="">전체</option>` + depts.map(k => `<option>${esc(k)}</option>`).join(""); $("where").value = S.where;
+  const rank = r => (open(r) ? 0 : 1), newer = S.status === "late" ? -1 : 1; // the longest wait first
+  $("listTitle").textContent = found && !looking ? "찾을 낱말을 적거나 부서를 고르세요" : `${found ? "찾은 요청" : `${monthText()} ${S.pick}`.trim()} ${chosen.length}건`;
+  $("list").innerHTML = found && !looking ? "" : table([...chosen].sort((a, b) => rank(a) - rank(b) || (a.date < b.date ? newer : a.date > b.date ? -newer : 0)));
+  store.set("view", { view: S.view, month: S.month === data.months[0] ? null : S.month, pick: S.pick, status: S.status === "news" ? "" : S.status }); // the newest month moves on by itself
 }
 const set = change => { Object.assign(S, change); if (data) render(); };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-v],[data-pick],[data-status],[data-month]");
   if (!b) return;
   const d = b.dataset;
-  if (d.v) set({ view: d.v, pick: "" }); else if (d.pick != null) set({ pick: S.pick === d.pick ? "" : d.pick }); else if (d.status != null) set({ status: S.status === d.status ? "" : d.status }); else set({ month: Number(d.month) });
+  if (d.v) set({ view: d.v, pick: "" }); else if (d.pick != null) set({ pick: S.pick === d.pick ? "" : d.pick }); else if (d.status === "news" && S.status !== "news") set({ status: "news", view: "dept", month: 0, pick: "" }); else if (d.status != null) set({ status: S.status === d.status ? "" : d.status }); else set({ month: Number(d.month) });
 });
 $("month").addEventListener("change", e => set({ month: Number(e.target.value) }));
 $("pick").addEventListener("change", e => set({ pick: e.target.value }));
+$("where").addEventListener("change", e => set({ where: e.target.value }));
+document.addEventListener("toggle", e => { const id = e.target.dataset?.id; if (id) opened[e.target.open ? "add" : "delete"](id); }, true);
 $("q").addEventListener("input", e => set({ q: e.target.value }));
 $("seen").addEventListener("click", () => { store.set("base", snapshot(data.rows)); diff = changes(null); render(); });
 $("now").addEventListener("click", () => check(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !last && Date.now() - checked > 20000) check(); });
 if (FILE) $("sheet").href = `https://docs.google.com/spreadsheets/d/${FILE}/edit`;
+if (OWN) offer([OWN, FILE && $("sheet").href]);
 if (/^https:/.test(OLD)) $("old").href = OLD; else $("old").hidden = true;
 if (SCRIPT) say("시트를 읽는 중입니다.");
 if (STRANGER) { $("now").disabled = true; say("다른 사이트 안에서는 업무 대장을 보여 주지 않습니다.", true); } else check();

@@ -245,7 +245,9 @@ async function opens(browser, url) {
     await page.click("text=다른 기기로 주소 보내기");
     await page.waitForFunction(() => /보냈습니다/.test(document.querySelector(".system [role=status]").textContent));
     const sent = await page.evaluate(() => self.sent);
-    assert.equal(sent, `업무 대장 (자동 확인): ${LEDGER}`);
+    assert.ok(sent.startsWith(`업무 대장 (자동 확인): ${LEDGER}\n`));
+    const link = sent.split("\n").at(-1);
+    assert.equal(link, `${url}#add=${encodeURIComponent(LEDGER)}`);
     await page.evaluate(() => self.requestDoor.set("")); // from here on a PC, which got no alert
     assert.equal(await real(), "#systems");
     await page.click("text=실제 업무 요청 열기");
@@ -256,6 +258,29 @@ async function opens(browser, url) {
     await page.click("button[type=submit]");
     assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [LEDGER]);
     assert.equal(await real(), APP);
+    // Another device opens the link instead (#334). Nothing is kept before the person saves, what was there stays, and no server sees an address.
+    const seen = [];
+    page.on("request", r => seen.push(r.url()));
+    const give = async text => { await page.goto("about:blank"); await page.goto(`${url}#add=${text}`); await page.waitForSelector(".system"); };
+    await give(encodeURIComponent(`${BOARD}\n${SHEET}`));
+    assert.match(page.url(), /#status$/);
+    assert.match(await page.textContent(".system [role=status]"), /받은 주소: 관리 대시보드 \(Claude\), 원본 업무 시트 \(Google Sheets\)\..*저장을 누르세요/);
+    assert.doesNotMatch(await kept(), /SYNTHETICsynthetic1234/);
+    await shot("given");
+    await page.click("button[type=submit]");
+    assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [LEDGER, BOARD, SHEET]);
+    await give(encodeURIComponent(BOARD));
+    assert.match(await page.textContent(".system [role=status]"), /이미 등록되어 있습니다/);
+    await give(encodeURIComponent(`${BOARD}9`)); // a different one says what it replaces, and can be refused
+    assert.match(await page.textContent(".system [role=status]"), /있던 관리 대시보드 \(Claude\) 주소가 바뀝니다/);
+    await page.click("text=취소");
+    assert.equal(await ready.nth(1).getAttribute("href"), BOARD);
+    for (const bad of [encodeURIComponent("https://example.com/artifact/SYNTHETIC123"), "%E0%A4%A", ""]) {
+      await give(bad);
+      assert.match(await page.textContent(".system [role=status]"), /쓸 수 있는 주소를 찾지 못했습니다/, bad);
+      assert.equal(await ready.count(), 3);
+    }
+    assert.deepEqual(seen.filter(u => u.startsWith(url) && u.includes("SYNTHETIC")), []);
     await page.goto(`${url}#systems`);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
