@@ -1231,6 +1231,24 @@ test("a request to the user can be judged again, and only by the owner (#191)", 
   assert.equal(card(907, d => review(d, { user: false, why: "위조된 판정" }, "someone-else")).status.tab, "decide");
 });
 
+test("the step that is left is asked for, not the installation that was done (#342)", () => {
+  // As on #302: installed, so judged "not the user", then only the address of a sheet turned out to be missing.
+  const link = JSON.parse(readFileSync(new URL("../docs/guides/records-link.json", import.meta.url), "utf8"));
+  const ask = { user: true, why: "설정 칸이 비어 있음", action: "기존 공동 일정 시트 주소를 개인 업무자료 설정에 연결", purpose: "자동 등록 시작", guide: link };
+  const left = card(907, d => { review(d, { user: false, why: "설치와 배포를 확인함" }); review(d, ask); });
+  assert.deepEqual([left.status.tab, left.ask.action, left.ask.guide.device], ["decide", ask.action, "laptop"]);
+  assert.notEqual(left.ask.key, card(907).ask.key); // a "done" mark on the installation does not hide it
+  // #302 had a merged PR. Taking the request away must not turn stopped work into finished work.
+  const merged = (d, action) => {
+    d.issues.push({ number: 991, title: "합성 PR", body: "", state: "closed", user: { login: REPO.split("/")[0] }, created_at: new Date(NOW).toISOString(),
+      pull_request: { merged_at: new Date(NOW).toISOString() } });
+    runOf(d, 907, "blocked", { pr: 991, needs: "권한", action, guide: link });
+  };
+  const spare = action => card(907, d => { merged(d, action); review(d, { user: false, why: "설치와 배포를 확인함" }); d.comments.at(-1).id = 99999; }).status;
+  assert.deepEqual([spare("앱 설치").tab, spare("앱 설치").label], ["trouble", "사용자 조치 아님 · 검증 대기"]);
+  assert.equal(spare("PR 병합 결정").tab, "done"); // the merge was all that was asked
+});
+
 const press = (d, ai, number, change = {}) => {
   const way = deliveries(card(907)).find(w => w.ai === ai), body = new URL(way.url).searchParams.get("body");
   d.issues.push({ number, title: new URL(way.url).searchParams.get("title"), body, state: "open", user: { login: REPO.split("/")[0] },
