@@ -54,6 +54,8 @@ export async function requestApp() {
   const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null));
   return found && found.slice(0, -link.page.length);
 }
+/** The ledger in Claude, when this device knows it. A private artifact cannot be shown inside another site, so it is opened. */
+export const dashboardApp = () => load(SYSTEMS[0]).dashboard;
 export const planApp = () => load(PLAN).plan;
 /** The owner's records, opened at one day. */
 export const recordApp = day => { const found = load(RECORDS).days; return found && `${found.split(/[?#]/)[0]}?d=${day}`; };

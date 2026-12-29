@@ -269,6 +269,16 @@ async function opens(browser, url) {
     await shot("given");
     await page.click("button[type=submit]");
     assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [LEDGER, BOARD, SHEET]);
+    // From now on the card on the home screen opens the ledger with one press; the tab keeps the other menus (#334).
+    await page.click(".tabs a[href='#home']");
+    await page.waitForSelector(".cards");
+    await shot("card");
+    const [direct] = await Promise.all([page.context().waitForEvent("page"), page.click(".cards a:has-text('경영지원 업무현황')")]);
+    await direct.waitForLoadState();
+    assert.equal(direct.url(), BOARD);
+    await direct.close();
+    await page.click(".tabs a[href='#status']");
+    await page.waitForSelector(".system");
     await give(encodeURIComponent(BOARD));
     assert.match(await page.textContent(".system [role=status]"), /이미 등록되어 있습니다/);
     await give(encodeURIComponent(`${BOARD}9`)); // a different one says what it replaces, and can be refused
