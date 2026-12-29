@@ -9,7 +9,7 @@ import collected from "./recorddemo.js";
 import { planSync } from "./recordplan.js";
 import { replayDays } from "./records.js";
 import { recorder } from "./recordview.js";
-import { handed, planApp, recordApp, systems } from "./systems.js";
+import { dashboardApp, handed, planApp, recordApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -73,13 +73,15 @@ function records({ day }) {
 }
 
 function home() {
-  const shown = open(data), all = days(shown.cases), real = planApp();
+  const shown = open(data), all = days(shown.cases), real = planApp(), board = dashboardApp();
   const others = month => [...all].filter(([d]) => d.startsWith(month)).flatMap(([d, list]) => list.filter(e => e.plan && e.case.stage !== "done")
     .map(e => ({ day: d, id: e.case.id, title: e.plan.text === e.case.title ? e.case.title : `${e.case.title}: ${e.plan.text}`, href: `#work/cases/${e.case.id}` })));
   return [el("div", { class: "home" },
     el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
     el("div", { class: "cards" }, ...Object.entries(HUBS).map(([id, h]) =>
-      el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
+      // One press shows the departments' requests (#334): the ledger itself where this device knows it, else the page that shows or registers it.
+      el("a", { class: "item", ...(id === "status" && board ? { href: board, target: "_blank", rel: "noopener noreferrer" } : { href: `#${id}` }) }, icon(id),
+        el("span", { class: "words" }, el("strong", {}, h.name), soft(id === "status" && board ? "부서별 업무 요청 대장이 새 창에서 바로 열립니다. 업무일지와 다른 메뉴는 ‘업무현황’ 탭에 있습니다" : h.text))))),
     el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다.",
       under: d => (d > example.today ? null : el("a", { class: "more", href: `#records/${d}` }, "이 날의 개인 업무자료")) }),
       real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")))];
