@@ -148,6 +148,9 @@ def met(request, merged, ended):
     return ", ".join(done) if merge or not any(d.startswith("PR") for d in done) else None
 
 
+SPARED = "사용자 조치 아님 · 검증 대기"
+
+
 def user_turn(rec, comments, owner, merged=(), ended=()):
     """Whether a recorded request really waits for the user: the newest review counts more than the run (#199, #301)."""
     guide = rec.get("guide")
@@ -161,7 +164,7 @@ def user_turn(rec, comments, owner, merged=(), ended=()):
         except (ValueError, KeyError, TypeError):
             continue
         if not user:
-            return "사용자 조치 아님 · 검증 대기"
+            return SPARED
     done = met(rec.get("action"), merged, ended)
     if done:
         return f"요청한 조치는 끝남({done}) · 결과 검증 대기"

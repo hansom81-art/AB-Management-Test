@@ -1,4 +1,6 @@
 """Synthetic conversations: every issue below is made up."""
+import contextlib
+import io
 import json
 import pathlib
 import sys
@@ -356,6 +358,22 @@ class Review(unittest.TestCase):
         self.assertIn("노트북에서만 가능", list(self.gh.pages("issues/30/comments"))[-1]["body"])
         self.assertEqual(work.Works(self.gh).review(30, False, "다른 방법으로 같은 결과를 확인함"), first)  # one comment, the newest judgement
         self.assertEqual(work.Works(self.gh).state(30), "blocked")  # the run record is not touched
+
+    def test_a_spared_action_names_the_other_issues_that_still_ask_for_it(self):
+        """#344: #239 was judged again, #214 with the same action was not and kept asking for a key that was there."""
+        for n, body in ((31, "후속: #30"), (32, "후속: #31"), (33, "후속: #30"), (40, "다른 업무")):
+            self.gh.add(n, f"{body}\n\n합성 {n}")
+        for n, action in ((30, "키 등록"), (31, "키 등록"), (32, "키  등록."), (33, "시트 연결"), (40, "키 등록")):
+            led = ar.Ledger(self.gh, n)
+            led.move(led.create("accepted", run_id="s", trigger="t", attempt=1), "blocked", reason="합성", needs="권한", action=action)
+        why = "키는 이미 등록됨을 실제 호출로 확인함"
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(work, "GitHub", lambda repo: self.gh), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(work.main(["--repo", "o/r", "review", "--issue", "31", "--user", "no", "--why", why]), 0)
+        self.assertIn("#30, #32.", err.getvalue())  # not another action (#33), not other work (#40)
+        self.assertTrue(out.getvalue().strip().isdigit())  # what other programs read stays the comment number
+        work.Works(self.gh).review(30, False, why)
+        self.assertEqual(work.Works(self.gh).twins(31), [32])  # an issue already judged is not named again
 
     def test_the_second_press_of_a_button_is_a_duplicate(self):
         for n in (31, 32):

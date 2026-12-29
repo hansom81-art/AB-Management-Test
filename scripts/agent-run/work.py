@@ -12,7 +12,7 @@ import sys
 
 from agent_run import BOT, GUIDE_AT, GitHub, Ledger, RunError, check_target, default_repo, now, read_json, user_task
 from guide import DEVICES
-from supervise import ENDED, VERDICT, left, verdict
+from supervise import ENDED, SPARED, VERDICT, left, user_turn, verdict
 
 CARD = "<!-- work-card:v1 {} -->"
 REVIEW = "<!-- work-review:v1 "          # a user action judged again (#199); read by docs/dashboard/model.js
@@ -142,6 +142,15 @@ class Works:
         shown = (f"**{data['action']}**\n기기: {DEVICES[guide['device']]}\n조치 목적: {data['purpose']}\n"
                  f"단계별 안내: {GUIDE_AT.format(number)}") if user else "**사용자 조치 아님**"
         return self.put(number, REVIEW, f"### 사용자 조치 재판정\n\n{shown}\n\n근거: {why}\n\n{REVIEW}{text} -->")
+
+    def twins(self, number):
+        """Open issues of the same work that still ask for the action that `number` recorded. A review counts for one
+        issue only, so #214 kept asking for the key after #239 was judged (#344). Named, not judged: each needs a look."""
+        asked = squash(self.run(number).get("action"))
+        return [n for n in self.members(self.root(number))
+                if n != number and self.issues[n]["open"] and (rec := self.run(n)).get("state") == "blocked"
+                and rec.get("needs") and asked and squash(rec.get("action")) == asked
+                and user_turn(rec, self.gh.pages(f"issues/{n}/comments"), self.gh.owner) != SPARED]
 
     def settle(self, number, words, evidence=None, then=None):
         """Updates one criterion that a finished session left open (#340): met, with its evidence, or a new next step.
@@ -344,6 +353,10 @@ def main(argv=None):
         if args.command == "review":
             print(works.review(args.issue, args.user == "yes", args.why, args.action, args.purpose, args.link,
                                read_json(args.guide, "--guide")))
+            twins = works.twins(args.issue) if args.user == "no" else []
+            if twins:
+                print(f"같은 조치를 아직 요청하는 이슈: {', '.join(f'#{n}' for n in twins)}. 같은 근거가 맞으면 각각 review로 고치세요",
+                      file=sys.stderr)
             return 0
         if args.command == "settle":
             print(json.dumps(works.settle(args.issue, args.criterion, args.evidence, args.next), ensure_ascii=False))
