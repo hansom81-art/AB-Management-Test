@@ -27,6 +27,19 @@ def squeeze(text):
     return "".join(c for c in text if not c.isspace() and not unicodedata.category(c).startswith("P"))
 
 
+def holder(body):
+    """Where the seal is: the installed app ignores a name it does not know in both places."""
+    return body["excluded"] if "items" in body else body
+
+
+def seal(id, day, how, body):
+    """The text of a row, with a mark that no longer fits once anybody changes it."""
+    holder(body).pop("seal", None)
+    mark = hashlib.sha256("|".join((id, day, how, json.dumps(body, ensure_ascii=False))).encode()).hexdigest()[:16]
+    holder(body)["seal"] = mark
+    return json.dumps(body, ensure_ascii=False)
+
+
 def settled(due, at):
     """(the day, "") when it is certain, else ("", why). A day that contradicts the words that were said is not certain."""
     if not due:
@@ -120,7 +133,8 @@ def rows(folder, written=()):
         # With the revisions: going back to an earlier wording is a new row, not one the app has seen.
         mark = text + json.dumps(sorted((c["ref"], c["revision"]) for c in days.get(day, [])))
         # The time the calls were delivered, never earlier than the day itself.
-        out.append([f"call-{day}-{hashlib.sha256(mark.encode()).hexdigest()[:12]}", day, CALL, seen["data_at"], text])
+        id = f"call-{day}-{hashlib.sha256(mark.encode()).hexdigest()[:12]}"
+        out.append([id, day, CALL, seen["data_at"], seal(id, day, CALL, body)])
     known = personal | {c["ref"] for c in seen["calls"]} | {h["ref"] for h in seen["held"]}
     for key, (title, refs) in live.items():
         if key in now or not refs <= known:
@@ -128,8 +142,8 @@ def rows(folder, written=()):
         day, kind, name = key
         times = gone.get((day, kind, squeeze(AGAIN.sub("", title))), 0)
         mark = hashlib.sha256(f"{kind}|{name}|{times}".encode()).hexdigest()[:12]
-        out.append([f"call-drop-{day}-{mark}", day, FIX, seen["data_at"],
-                    json.dumps({"synthetic": True, "item": {"type": kind, "title": title}, "drop": True}, ensure_ascii=False)])
+        id = f"call-drop-{day}-{mark}"
+        out.append([id, day, FIX, seen["data_at"], seal(id, day, FIX, {"synthetic": True, "item": {"type": kind, "title": title}, "drop": True})])
     have = {row[0] for row in written}
     return [row for row in out if row[0] not in have]
 
