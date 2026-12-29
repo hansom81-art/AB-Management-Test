@@ -12,9 +12,11 @@ SEOUL = datetime.timezone(datetime.timedelta(hours=9))
 LONGEST, MOST = 500, 50
 HIDDEN = ("personal", "unsure")
 CALL = {"ref", "revision", "kind", "started_at", "company", "contact", "summary",
-        "decisions", "requests", "followups"}
+        "decisions", "requests", "followups", "schedules"}
 ITEM = {"text", "scope", "sensitive"}
 TASK = ITEM | {"state", "due"}
+# A visit, a meeting, works. `was`: the day it was on before, when the call moved it.
+PLAN = TASK | {"time", "end", "place", "who", "was"}
 # A second line of defence only: names, illnesses and the like cannot be found by pattern.
 SENSITIVE = re.compile(
     r"(?<!\d)01[016-9][-. ]?\d{3,4}[-. ]?\d{4}(?!\d)"      # mobile number
@@ -69,6 +71,14 @@ def read_due(due):
     return {"status": due["status"], "date": day, "said": said}
 
 
+def read_plan(item):
+    """The fields that only a schedule has."""
+    for name in ("time", "end"):
+        need(item.get(name) is None or type(item[name]) is str and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", item[name]), "due")
+    was = read_due({"status": "confirmed", "date": item["was"]})["date"] if item.get("was") else None
+    return {"time": item.get("time"), "end": item.get("end"), "was": was, "place": line(item.get("place")), "who": line(item.get("who"))}
+
+
 def read_item(item, kind, extra=()):
     """The item as shown, or None when it must be withheld."""
     need(type(item) is dict and item.keys() <= ITEM | set(extra))
@@ -76,16 +86,18 @@ def read_item(item, kind, extra=()):
     need(text and type(item.get("sensitive", False)) is bool)
     made = {"text": text}
     if "state" in extra:
-        need(item.get("state") in ("open", "done", "moved"))
+        need(item.get("state") in (("plan", "done", "off") if "was" in extra else ("open", "done", "moved")))
         made.update(state=item["state"], due=read_due(item.get("due")))
     if "by" in extra:
         need(item.get("by") in ("us", "them"))
         made["by"] = item["by"]
     if "owner" in extra:
         made["owner"] = line(item.get("owner"))
+    if "was" in extra:
+        made.update(read_plan(item))
     # In a mixed call an unmarked item is not assumed to be about work.
     scope = item.get("scope", "business" if kind == "business" else None)
-    words = (text, made.get("owner"), (made.get("due") or {}).get("said"))
+    words = (text, made.get("owner"), made.get("place"), made.get("who"), (made.get("due") or {}).get("said"))
     if scope != "business" or item.get("sensitive") or any(sensitive(w) for w in words if w):
         return None
     return made
@@ -116,13 +128,13 @@ def read_call(call):
     if call.get("summary") is not None:
         item = read_item(call["summary"], kind)
         made["summary"] = item["text"] if keep(item) else None
-    for name, extra in (("decisions", ()), ("requests", TASK | {"by"}), ("followups", TASK | {"owner"})):
+    for name, extra in (("decisions", ()), ("requests", TASK | {"by"}), ("followups", TASK | {"owner"}), ("schedules", PLAN)):
         items = call.get(name, [])
         need(type(items) is list and len(items) <= MOST)
         made[name] = [i for i in (read_item(i, kind, extra) for i in items) if keep(i)]
     made["decisions"] = [d["text"] for d in made["decisions"]]
     # Nothing about work is left, so a person has to decide what this call was.
-    return made if any(made[n] for n in ("summary", "decisions", "requests", "followups")) else held
+    return made if any(made[n] for n in ("summary", "decisions", "requests", "followups", "schedules")) else held
 
 
 def read_batch(path):
@@ -132,7 +144,8 @@ def read_batch(path):
     return moment(batch.get("generated_at")), batch["calls"]
 
 
-def build(folder):
+def build(folder, personal=None):
+    """personal: a set that gets the refs of personal calls. They are never part of the answer, which goes to a screen."""
     kept, problems, failed, data_at = {}, [], 0, None
     for path in sorted(folder.glob("*.json")):
         try:
@@ -177,10 +190,12 @@ def build(folder):
     problems = [p for p in problems if current(p)]
     broken = {(ref, code != "conflict") for ref, _, code in problems}
     shown = [m for _, m in kept.values()]
+    if personal is not None:
+        personal.update(m["ref"] for m in shown if m["kind"] == "personal")
     return {
         "schema": "call-view/1", "synthetic": True, "data_at": data_at, "failed_batches": failed,
         "problems": [{"ref": ref, "code": code} for ref, _, code in problems],
         "held": [{"ref": m["ref"], "at": m["at"]} for m in shown if m["kind"] == "unsure"],
-        "calls": sorted(({**m, "outdated": (m["ref"], True) in broken} for m in shown if m["kind"] not in HIDDEN),
+        "calls": sorted(({**m, "revision": n, "outdated": (m["ref"], True) in broken} for n, m in kept.values() if m["kind"] not in HIDDEN),
                         key=lambda m: m["at"], reverse=True),
     }

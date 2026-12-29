@@ -1,0 +1,144 @@
+{
+ "20261221_101500-a.txt": {
+  "class": "업무",
+  "at": "2026-12-21T10:15:00+09:00",
+  "call": {
+   "company": "가온설비",
+   "contact": "김가상",
+   "summary": {
+    "text": "1층 냉난방기 점검 방문을 목요일 오후로 확정했다. 부품 견적서는 업체가 메일로 보내기로 했다.",
+    "scope": "business"
+   },
+   "decisions": [
+    {
+     "text": "1층 냉난방기 점검을 12월 24일 14~15시에 하기로 함",
+     "scope": "business"
+    }
+   ],
+   "followups": [
+    {
+     "text": "부품 견적서 메일 발송(30만 원 안팎, 말로 들은 금액이며 미확정)",
+     "scope": "business",
+     "state": "open",
+     "owner": "김가상",
+     "due": {
+      "status": "confirmed",
+      "date": "2026-12-22",
+      "said": "내일까지"
+     }
+    },
+    {
+     "text": "부품 견적서 검토",
+     "scope": "business",
+     "state": "open",
+     "owner": "나",
+     "due": {
+      "status": "tentative",
+      "said": "견적서 오면"
+     }
+    }
+   ],
+   "schedules": [
+    {
+     "text": "1층 냉난방기 점검 방문",
+     "scope": "business",
+     "state": "plan",
+     "due": {
+      "status": "confirmed",
+      "date": "2026-12-24",
+      "said": "이번 주 목요일"
+     },
+     "time": "14:00",
+     "end": "15:00",
+     "place": "1층"
+    }
+   ]
+  }
+ },
+ "20261221_183000-b.txt": {
+  "class": "개인",
+  "at": "2026-12-21T18:30:00+09:00"
+ },
+ "20261222_093000-c.txt": {
+  "class": "혼합",
+  "at": "2026-12-22T09:30:00+09:00",
+  "call": {
+   "company": "가온설비",
+   "contact": "김가상",
+   "summary": {
+    "text": "업체 기사 일정이 겹쳐 목요일 점검을 다음 주 월요일 같은 시간으로 옮겼다.",
+    "scope": "business"
+   },
+   "decisions": [
+    {
+     "text": "점검을 12월 24일에서 12월 28일 14~15시로 변경",
+     "scope": "business"
+    }
+   ],
+   "schedules": [
+    {
+     "text": "1층 냉난방기 점검 방문",
+     "scope": "business",
+     "state": "plan",
+     "due": {
+      "status": "confirmed",
+      "date": "2026-12-28",
+      "said": "다음 주 월요일"
+     },
+     "was": "2026-12-24",
+     "time": "14:00",
+     "end": "15:00"
+    }
+   ]
+  }
+ },
+ "20261222_140000-d.txt": {
+  "class": "보류",
+  "at": "2026-12-22T14:00:00+09:00"
+ },
+ "20261222_161000-e.txt": {
+  "class": "업무",
+  "at": "2026-12-22T16:10:00+09:00",
+  "call": {
+   "company": "다온문구",
+   "contact": "박가상",
+   "summary": {
+    "text": "복사용지를 월 20상자로 줄이기로 확정했다. 새 의자는 입고되면 업체가 설치하러 오며 날짜는 미정이다.",
+    "scope": "business"
+   },
+   "decisions": [
+    {
+     "text": "복사용지를 월 20상자로 줄이기로 확정",
+     "scope": "business"
+    }
+   ],
+   "requests": [
+    {
+     "text": "새 의자 설치 날짜가 정해지면 알려 달라고 요청",
+     "scope": "business",
+     "state": "open",
+     "by": "us"
+    }
+   ],
+   "followups": [
+    {
+     "text": "복사용지 변경 주문서 발송",
+     "scope": "business",
+     "state": "done",
+     "owner": "나"
+    }
+   ],
+   "schedules": [
+    {
+     "text": "새 의자 설치 방문",
+     "scope": "business",
+     "state": "plan",
+     "due": {
+      "status": "tentative",
+      "said": "다음 주쯤"
+     }
+    }
+   ]
+  }
+ }
+}
