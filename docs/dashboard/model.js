@@ -99,7 +99,7 @@ function reviewed(rec, reviews) {
   if (!last || rec.state !== "blocked" || !rec.needs) return rec;
   return last.user ? { ...rec, reason: last.why, action: last.action, purpose: last.purpose, place: last.place, guide: last.guide,
     asked: last.action === rec.action ? null : last.action }
-    : { ...rec, needs: null, action: null, reason: last.why, spared: true };
+    : { ...rec, needs: null, action: null, reason: last.why, spared: true, unasked: rec.action };
 }
 
 /** How the work ended, for issues whose run record cannot say it: held back, or finished without a record. */
@@ -235,9 +235,12 @@ const UNGUIDED = "조치 안내 보완 필요 · AI 처리 대상";
 /** Only a PR that says so, or a recorded need, waits for the user. Its title is set by docs/auto-merge.md. */
 const forUser = (pull, rec) => /^(?:\[합성\] )?승인 필요/.test(pull.title) || Boolean(rec?.needs);
 
-/** A merge ends the request to merge. It does not end another request or a question to GPT. */
-const unfinished = (rec, mail) => rec.state === "blocked"
-  && Boolean(rec.waits ? mail : rec.needs && rec.action && !/병합|merge|PR/i.test(rec.action));
+/** A merge ends the request to merge. It does not end another request or a question to GPT.
+ * A request that turned out not to be the user's is still not a result: the work stays open (#342). */
+const unfinished = (rec, mail) => {
+  const asked = rec.spared ? rec.unasked : rec.needs && rec.action;
+  return rec.state === "blocked" && Boolean(rec.waits ? mail : asked && !/병합|merge|PR/i.test(asked));
+};
 
 /** Which tab, and the words for it. `heir` is the later issue that took the work over, already judged. */
 function judge(issue, rec, pull, heir, mail, now, verdict) {

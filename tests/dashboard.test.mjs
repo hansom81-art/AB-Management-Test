@@ -1238,6 +1238,15 @@ test("the step that is left is asked for, not the installation that was done (#3
   const left = card(907, d => { review(d, { user: false, why: "설치와 배포를 확인함" }); review(d, ask); });
   assert.deepEqual([left.status.tab, left.ask.action, left.ask.guide.device], ["decide", ask.action, "laptop"]);
   assert.notEqual(left.ask.key, card(907).ask.key); // a "done" mark on the installation does not hide it
+  // #302 had a merged PR. Taking the request away must not turn stopped work into finished work.
+  const merged = (d, action) => {
+    d.issues.push({ number: 991, title: "합성 PR", body: "", state: "closed", user: { login: REPO.split("/")[0] }, created_at: new Date(NOW).toISOString(),
+      pull_request: { merged_at: new Date(NOW).toISOString() } });
+    runOf(d, 907, "blocked", { pr: 991, needs: "권한", action, guide: link });
+  };
+  const spare = action => card(907, d => { merged(d, action); review(d, { user: false, why: "설치와 배포를 확인함" }); d.comments.at(-1).id = 99999; }).status;
+  assert.deepEqual([spare("앱 설치").tab, spare("앱 설치").label], ["trouble", "사용자 조치 아님 · 검증 대기"]);
+  assert.equal(spare("PR 병합 결정").tab, "done"); // the merge was all that was asked
 });
 
 const press = (d, ai, number, change = {}) => {
