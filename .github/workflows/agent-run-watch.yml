@@ -19,15 +19,17 @@ concurrency:
   group: agent-run-watch-${{ github.event.issue.number || inputs.issue || 'sweep' }}
 jobs:
   watch:
-    # A comment counts only when the owner's account answers a question on an issue.
+    # A comment counts only when the owner's account answers a question or gives an order (#334) on an issue.
     if: >-
       (github.event_name != 'issues' && github.event_name != 'issue_comment')
       || (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner)
       || (github.event_name == 'issue_comment' && !github.event.issue.pull_request
           && github.event.comment.user.login == github.repository_owner
-          && contains(github.event.comment.body, 'Q-')
-          && (contains(github.event.comment.body, '답변') || contains(github.event.comment.body, '확인')
-              || contains(github.event.comment.body, '불가') || contains(github.event.comment.body, '종료'))
+          && (startsWith(github.event.comment.body, '[GPT → Claude]')
+              || startsWith(github.event.comment.body, 'GPT 추가 지시')
+              || contains(github.event.comment.body, 'Q-')
+              && (contains(github.event.comment.body, '답변') || contains(github.event.comment.body, '확인')
+                  || contains(github.event.comment.body, '불가') || contains(github.event.comment.body, '종료')))
           && !contains(github.event.comment.body, '<!-- '))
     runs-on: ubuntu-latest
     timeout-minutes: 20

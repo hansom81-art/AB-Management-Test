@@ -1,5 +1,6 @@
 """Synthetic questions and answers. No request leaves this machine."""
 import pathlib
+import re
 import sys
 import unittest
 from unittest import mock
@@ -128,6 +129,13 @@ class AskTest(unittest.TestCase):
         self.assertEqual((ask.settle(self.gh), len(self.gh.comments)), ([], count))
         rec = self.led.attempts()[-1]
         self.assertEqual((self.states(), rec["needs"], rec["action"]), (["blocked"], "권한", "허용한다"))  # the user's step stays
+
+    def test_an_order_wakes_the_watcher_at_once(self):  # regression: #281 got its order 50 minutes later, from the timer
+        flow = (pathlib.Path(__file__).parents[1] / ".github/workflows/agent-run-watch.yml").read_text(encoding="utf-8")
+        starts = re.findall(r"startsWith\(github\.event\.comment\.body, '([^']+)'\)", flow)
+        self.assertEqual(len(starts), 2)
+        for text in starts:
+            self.assertTrue(ask.ORDER.match(text), text)
 
     def test_an_order_carried_by_a_follow_up_is_not_reported(self):  # #334 took over the orders of #264 and #265
         self.claim()
