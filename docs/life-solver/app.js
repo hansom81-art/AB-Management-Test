@@ -1,5 +1,6 @@
 import * as m from "./model.js";
 import * as v from "./vault.js";
+import * as tr from "./transfer.js";
 import { badge, button, download, el, field, pick, shrink, soft, when } from "./ui.js";
 
 const $ = id => document.getElementById(id);
@@ -7,7 +8,7 @@ const IDLE = 10 * 60_000; // locks after this long without a touch
 const TABS = { home: "홈", list: "목록", archive: "아카이브", settings: "설정" };
 let vault = null, exists = false, offer = null, touched = Date.now();
 let filter = { text: "", status: "open", category: "", priority: "" }, archive = "";
-let pictures = [], line = Promise.resolve(), opened = new Set(), confirmed = null;
+let pictures = [], line = Promise.resolve(), opened = new Set(), confirmed = null, bringing = null;
 
 const doc = () => vault.doc;
 const place = () => { const [view, id] = location.hash.slice(1).split("/"); return { view: view || "home", id }; };
@@ -76,7 +77,7 @@ function lock(message) {
   if (!vault) return;
   keepDraft();
   const mine = vault;
-  line.finally(() => { if (vault === mine) { vault = null; confirmed = null; opened = new Set(); filter.text = archive = ""; draw(); if (message) say(message); } });
+  line.finally(() => { if (vault === mine) { vault = null; confirmed = bringing = null; opened = new Set(); filter.text = archive = ""; draw(); if (message) say(message); } });
 }
 function entrance() {
   const enter = async (target, act) => {
@@ -200,7 +201,7 @@ function shelf() {
 function research(p, r, latest) {
   const inside = [el("p", {}, r.summary),
     r.options.map(o => el("div", { class: "option" }, el("h4", {}, o.name, " ", o.name === r.recommended ? badge(`${r.source}의 추천`, "go") : null),
-      el("dl", {}, el("dt", {}, "비용"), el("dd", {}, o.cost ? m.money(o.cost) : "미확인"), el("dt", {}, "시간"), el("dd", {}, o.time || "미확인"),
+      el("dl", {}, el("dt", {}, "비용"), el("dd", {}, o.cost ? m.money(o.cost) : o.costText || "미확인"), el("dt", {}, "시간"), el("dd", {}, o.time || "미확인"),
         el("dt", {}, "장점"), el("dd", {}, o.pros.join(" / ") || "없음"), el("dt", {}, "단점"), el("dd", {}, o.cons.join(" / ") || "없음")))),
     r.scripts.map((s, i) => el("div", { class: "option" }, el("h4", {}, `${s.kind === "call" ? "전화할 말" : "보낼 문자"}${s.to ? ` · ${s.to}` : ""}`),
       el("p", { class: "quote" }, s.text), button("복사", () => copy(s.text)))),
@@ -306,6 +307,43 @@ function detail(id) {
     })];
 }
 
+/** Shows what a file would change before anything is changed. What is here stays. */
+async function look(data) {
+  const mine = vault;
+  try {
+    const text = await data.get("file").text();
+    let value, blobs = {};
+    try { value = JSON.parse(text); } catch { throw new Error("읽을 수 있는 파일이 아닙니다"); }
+    if (v.isBackup(value)) {
+      if (!data.get("pass")) throw new Error("암호화 백업입니다. 그 백업의 암호를 적으세요");
+      ({ value, blobs } = await v.peek(text, data.get("pass")));
+    }
+    const incoming = tr.read(value), plan = await tr.compare(doc(), incoming);
+    if (vault !== mine) return;
+    const lost = plan.flatMap(x => x.photos).filter(([from]) => !blobs[from]).length;
+    bringing = { plan, blobs, lost, draft: Boolean(incoming.draft) };
+    draw();
+  } catch (error) { if (vault === mine) say(`가져오지 않았습니다: ${error.message}`, true); }
+}
+async function bring() {
+  const { plan, blobs } = bringing, n = tr.count(plan);
+  const add = Object.fromEntries(plan.flatMap(x => x.photos).filter(([from]) => blobs[from]).map(([from, to]) => [to, blobs[from]]));
+  if (await commit(data => { tr.apply(data, plan); bringing = null; }, `가져왔습니다. 새 기록 ${n.new + n.copy}개, 갱신 ${n.update}개.`, { add, remove: plan.flatMap(x => x.gone ?? []) })) return;
+  bringing = null;
+  if (vault) draw();
+}
+function merging() {
+  const n = bringing && tr.count(bringing.plan), some = n && n.new + n.update + n.copy;
+  return el("section", { class: "panel", id: "merge" }, el("h3", {}, "다른 기록 합치기"),
+    soft("암호화 백업, 암호 없이 내보낸 파일, 해결노트에서 내보낸 파일을 지금 자료에 더합니다. 지금 자료는 지우지 않고, 같은 기록은 두 번 넣지 않습니다. 먼저 암호화 백업을 받아 두면 합치기 전으로 되돌릴 수 있습니다."),
+    bringing ? [el("ul", { id: "plan" }, Object.entries(tr.KINDS).filter(([k]) => n[k]).map(([k, name]) => el("li", {}, `${name}: ${n[k]}개`)), bringing.plan.length ? null : el("li", {}, "파일에 기록이 없습니다.")),
+      bringing.lost ? el("p", { class: "notice" }, `사진 ${bringing.lost}장은 이 파일에 없어 가져올 수 없습니다. 사진까지 옮기려면 암호화 백업을 쓰세요.`) : null,
+      bringing.draft ? el("p", { class: "notice" }, "그 파일의 쓰다 만 등록 글은 가져오지 않습니다.") : null,
+      el("div", { class: "row" }, some ? button("합치기", bring, "main") : null, button("그만두기", () => { bringing = null; draw(); }))]
+      : form({ id: "bring-file" }, look, field("가져올 파일", el("input", { name: "file", type: "file", accept: ".json,application/json", required: true })),
+        field("백업의 암호 (암호화 백업만)", el("input", { name: "pass", type: "password", autocomplete: "off" })), el("button", {}, "내용 확인")));
+}
+
 function settings() {
   const kept = el("p", { id: "kept" }, "저장 상태를 확인하는 중입니다.");
   const known = navigator.storage?.persisted?.() ?? Promise.resolve(null);
@@ -321,6 +359,7 @@ function settings() {
         }
       }, "main"),
       careful("plain", "암호 없이 내보내기", () => { download(new Blob([JSON.stringify(doc(), null, 1)], { type: "application/json" }), file("open")); draw(); say("사진을 뺀 자료를 내보냈습니다. 누구나 읽을 수 있는 파일입니다."); })),
+    merging(),
     el("section", { class: "panel" }, el("h3", {}, "잠금"), el("p", {}, "10분 동안 쓰지 않으면 저절로 잠깁니다."), button("지금 잠그기", () => lock())),
     el("section", { class: "panel" }, el("h3", {}, "설치"), el("p", {}, matchMedia("(display-mode: standalone)").matches ? "설치된 앱으로 쓰고 있습니다."
       : offer ? "홈 화면에 앱으로 설치할 수 있습니다." : "브라우저 메뉴에서 '홈 화면에 추가' 또는 '앱 설치'를 누르세요."),
@@ -361,7 +400,7 @@ const idle = () => { if (Date.now() - touched > IDLE) lock("오래 쓰지 않아
 for (const kind of ["pointerdown", "keydown", "input"]) addEventListener(kind, () => { touched = Date.now(); }, { passive: true });
 setInterval(idle, 15_000);
 document.addEventListener("visibilitychange", () => document.hidden ? keepDraft() : idle());
-addEventListener("hashchange", () => { confirmed = null; opened = new Set(); draw(); scrollTo(0, 0); $("view").focus({ preventScroll: true }); });
+addEventListener("hashchange", () => { confirmed = bringing = null; opened = new Set(); draw(); scrollTo(0, 0); $("view").focus({ preventScroll: true }); });
 addEventListener("beforeinstallprompt", event => { event.preventDefault(); offer = event; if (vault && place().view === "settings") draw(); });
 addEventListener("appinstalled", () => { offer = null; });
 

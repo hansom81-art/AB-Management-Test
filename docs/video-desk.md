@@ -156,3 +156,5 @@ $D pack                                    # 새 보관 원본
 ## 테스트
 
 `python3 -m unittest tests.test_video_desk`
+
+실제 피드는 PR 본문에 `[실제 피드 시험]`이 있을 때만 GitHub Actions에서 Google의 공개 예시 채널 하나를 읽어 확인한다(#325). 키와 비용이 없고 사용자의 채널은 쓰지 않는다. 받지 못하면 건너뜀으로 나오며, 결과는 로그의 `LIVE FEED` 줄로 확인한다.

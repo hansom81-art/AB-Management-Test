@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 import urllib.response
 from unittest import mock
@@ -28,6 +29,16 @@ START = datetime.datetime(2026, 12, 27, 1, tzinfo=datetime.timezone.utc)
 URL = "https://youtu.be/%s"
 PUBLIC = "https://www.youtube.com/watch?v=WP6g1zump_o"
 A, B, C = "AAAAAAAAAAA", "BBBBBBBBBBB", "CCCCCCCCCCC"
+
+
+
+def live_feed_asked():
+    """Only a pull request on GitHub whose text has "[실제 피드 시험]" reads the real feed, so other work neither asks YouTube nor depends on it."""
+    try:
+        event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        return os.environ.get("GITHUB_ACTIONS") == "true" and "[실제 피드 시험]" in event["pull_request"]["body"]
+    except (KeyError, OSError, ValueError, TypeError):
+        return False
 
 
 class Fake:
@@ -439,6 +450,33 @@ class Channel(Case):
         self.assertEqual((asked, len(feed.read(got, self.KEY))), ([feed.ADDRESS + self.KEY], 3))
         self.fails("unreachable", feed.fetch, self.KEY, mock.Mock(side_effect=OSError("down")))
         self.fails("channel", feed.fetch, "x&y=1", mock.Mock(side_effect=AssertionError))
+
+    @unittest.skipUnless(live_feed_asked(), "실제 피드 시험을 요청한 PR이 아닙니다")
+    def test_the_real_public_example(self):
+        """One reading of Google's own example channel, from GitHub's machines only (#325). Titles are not printed: only what the parser made of them."""
+        key, asked = "UC_x5XG1OV2P6uZZ5FSM9Ttw", []
+        real = urllib.request.build_opener(feed.Stay).open
+
+        def get(url, timeout):
+            try:
+                reply = real(url, timeout=timeout)
+            except urllib.error.HTTPError as error:
+                asked.append((url, error.code, error.headers.get("Location")))
+                raise
+            asked.append((url, reply.status, reply.headers.get("Content-Type")))
+            return reply
+        try:
+            raw = feed.fetch(key, get)
+        except archive.Bad as error:
+            self.skipTest(f"실제 피드를 받지 못함: {error} {error.__dict__}")  # says nothing about the parser; the log has the answer
+        finally:
+            print("LIVE FEED", json.dumps(asked), file=sys.stderr)
+        videos = feed.read(raw, key)
+        print(f"LIVE FEED {len(raw)} bytes, {len(videos)} videos, newest {max(v['published'] for v in videos)}", file=sys.stderr)
+        self.assertTrue(videos)
+        self.desk.channel(key, "공식 예시 채널")
+        first = self.desk.collect(key, raw)
+        self.assertEqual((first["new"] + first["old"], self.desk.collect(key, raw)["new"]), (len(videos), 0))
 
     def answers(self, *replies):
         """The real opener with YouTube's side made up: (status, Location or body) for each request in turn."""

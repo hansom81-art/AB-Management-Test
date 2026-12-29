@@ -30,9 +30,9 @@ const hidden = structuredClone(data);
 hidden.cases[1].share = "private";
 hidden.cases[0].actions[0].evidence[0].share = "private";
 const big = { ...data, cases: Array.from({ length: 3000 }, (_, i) => ({ ...data.cases[0], id: `x${i}` })) };
-const start = performance.now();
+const start = process.cpuUsage();
 days(open(big).cases);
-const slow = performance.now() - start;
+const slow = process.cpuUsage(start).user / 1000; // not the time spent waiting for other programs (#325)
 const joined = take(data, journal), both = open(joined.data);
 const realJournal = (() => { try { take(data, { ...journal, synthetic: false }); return false; } catch { return true; } })();
 const secret = take(data, { ...journal, work: [{ ...journal.work[0], share: "private" }], projects: [{ ...journal.projects[0], share: "private" }] });

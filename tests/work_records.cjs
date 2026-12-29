@@ -175,8 +175,8 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   assert.ok(shown.days.size && [...shown.days.values()].flatMap(R.itemsOf).every(i => /가상|지어낸/.test(i.from)));
   // Ten years, every day, twenty items.
   const years = Array.from({ length: 3650 }, (_, i) => { const at = new Date(Date.UTC(2016, 0, 2 + i)); return op(i, { day: new Date(at - 864e5).toISOString().slice(0, 10), at: at.toISOString() }, { items: Array.from({ length: 20 }, (_, n) => item({ title: `일 ${n} 번째 가상 조치` })) }); });
-  const t = performance.now(); assert.equal(R.replayDays(years).days.size, 3650);
-  const slow = performance.now() - t; assert.ok(slow < 8000, `${slow} ms`); console.log(`3650 days, 73000 items: ${Math.round(slow)} ms`);
+  const t = process.cpuUsage(); assert.equal(R.replayDays(years).days.size, 3650);
+  const slow = process.cpuUsage(t).user / 1000; /* not the time spent waiting for other programs (#325) */ assert.ok(slow < 8000, `${slow} ms`); console.log(`3650 days, 73000 items: ${Math.round(slow)} ms`);
 
   // The server: the owner only, whatever was chosen when it was deployed.
   const w = world("work-records"), read = (who, stamp = "") => JSON.parse(w.as(who).recordRead(stamp)), save = (who, f) => JSON.parse(w.as(who).recordSave(JSON.stringify(f)));

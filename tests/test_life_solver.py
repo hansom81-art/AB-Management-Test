@@ -13,7 +13,7 @@ import dashboard_version  # noqa: E402
 
 class LifeSolver(unittest.TestCase):
     def test_rules(self):
-        done = subprocess.run(["node", "--test", "tests/life_solver.test.mjs"], cwd=ROOT, capture_output=True, text=True)
+        done = subprocess.run(["node", "--test", "tests/life_solver.test.mjs", "tests/life_transfer.test.mjs"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def test_version_follows_the_contents(self):
@@ -53,8 +53,10 @@ class LifeSolver(unittest.TestCase):
     def test_browser(self):
         if subprocess.run(["node", "-e", "require('playwright')"], cwd=ROOT, capture_output=True).returncode:
             self.skipTest("Playwright가 없습니다")
-        done = subprocess.run(["node", "tests/life_solver.browser.cjs"], cwd=ROOT, capture_output=True, text=True, timeout=240)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for script in ("tests/life_solver.browser.cjs", "tests/life_consult.browser.cjs"):
+            with self.subTest(script):
+                done = subprocess.run(["node", script], cwd=ROOT, capture_output=True, text=True, timeout=240)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

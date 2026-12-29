@@ -80,8 +80,9 @@ async function main() {
     await page.click(`text=예시 ${n}`);
     await page.waitForSelector(".moments");
   }
+  // The example before this one also has moments, and an analysis is still running when its first part shows: wait for the finished screen.
+  await page.waitForSelector("text=빠진 구간만 분석");
   assert.match(await page.textContent("#view"), /분석하지 못한 구간: 30:00~01:15:00/);
-  assert.ok(await page.isVisible("text=빠진 구간만 분석"));
 
   // Edit, then find it by the new words, category and state.
   await page.click("text=제목·분류·태그·채널·메모 고치기");

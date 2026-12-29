@@ -388,7 +388,8 @@ const checks = {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const url = site || `http://localhost:${server.address().port}${BASE}life-solver/`;
   const browser = await chromium.launch();
-  const names = process.argv[2] ? [process.argv[2]] : Object.keys(checks);
+  // `growth` measures time, so it never shares the browser with the others: tests/test_life_solver_speed.py runs it by itself (#325).
+  const names = process.argv[2] ? [process.argv[2]] : Object.keys(checks).filter(name => name !== "growth");
   const results = await Promise.allSettled(names.map(name => checks[name](browser, url)));
   await browser.close();
   server.close();

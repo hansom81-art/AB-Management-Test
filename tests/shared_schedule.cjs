@@ -39,9 +39,9 @@ const op = (n, more = {}) => ({ id: `op-test-${n}`, event: `plan-test-${n}`, act
   assert.equal(S.opsOf([Object.values(S.PLAN_COLUMNS), row, []]).length, 1);
   assert.throws(() => S.opsOf([["기록 ID"], row]), /열이 없습니다/);
   // Years of records.
-  const many = Array.from({ length: 5000 }, (_, i) => rec(i, { title: `일 ${i}` })), t = performance.now();
+  const many = Array.from({ length: 5000 }, (_, i) => rec(i, { title: `일 ${i}` })), t = process.cpuUsage();
   assert.equal(S.replay(many).events.size, 5000);
-  const slow = performance.now() - t;
+  const slow = process.cpuUsage(t).user / 1000; // not the time spent waiting for other programs (#325)
   assert.ok(slow < 5000, `${slow} ms`);
   console.log(`5000 records: ${Math.round(slow)} ms`);
 
