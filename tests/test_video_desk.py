@@ -670,7 +670,7 @@ class Tick(Case):
                                  "--at", self.time.isoformat(), *more], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def tick(self, code=0, *more):
-        out, err = (made := self.start(*more)).communicate(timeout=60)
+        out, err = (made := self.start(*more)).communicate(timeout=20)
         self.assertEqual(made.returncode, code, out + err)
         return json.loads(out) if out else err
 
@@ -819,11 +819,13 @@ class Tick(Case):
             for more in ([], ["--at", START.isoformat()], ["--network", "--at", START.isoformat()], ["--network", "--feeds", str(self.feeds)],
                          ["--feeds", str(self.feeds), "--at", "2026-12-27T01:00:00"], ["--feeds", str(self.feeds), "--every", "0"]):
                 self.assertEqual(desk.main([*work, *more]), 2, more)
-            self.assertEqual(desk.main(["--work", str(ROOT), "tick", "--feeds", str(self.feeds)]), 2)
+            (self.kept / ".git").mkdir()  # As inside a public checkout.
+            self.assertEqual(desk.main([*work, "--feeds", str(self.feeds), "--at", START.isoformat()]), 2)
+            (self.kept / ".git").rmdir()
             (self.kept / "desk.json").write_text("{}", encoding="utf-8")  # A session is at work here.
             self.assertEqual(desk.main([*work, "--feeds", str(self.feeds), "--at", START.isoformat()]), 2)
             (self.kept / "desk.json").unlink()
-        self.assertFalse(fetch.called or (ROOT / ".lock").exists())
+        self.assertFalse(fetch.called or self.briefs())
         said = json.dumps(self.tick())
         for private in (self.ONE, "합성", "synthetic0"):
             self.assertNotIn(private, said)
