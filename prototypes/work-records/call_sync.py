@@ -8,6 +8,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import forget  # noqa: E402
 import from_calls  # noqa: E402
 from from_calls import calls, intake  # noqa: E402
 
@@ -70,15 +71,17 @@ def save(sheet, inbox):
 def run(folder, extract, sheet, home, now):
     """One unattended round.
 
-    folder.list() → [{id, name, modified}] of the approved folder, folder.text(id) → its words, sheet.read() / sheet.append(rows).
+    folder.list() → [{id, name, modified}] of the approved folder, folder.text(id) → its words, sheet.read() / sheet.append(rows),
+    and to take out what a call that is not about work had left: sheet.replace(changes) / sheet.shared() (forget.py).
     home: a private place that stays between rounds. A file counts as done only when its call was understood; the rows are
     worked out from the store against the sheet each time, so whatever failed is simply done in the next round.
     """
     home = pathlib.Path(home)
     seen = home / "files.json"
-    report = {"new": 0, "failed": [], "saved": 0, "unsaved": 0, "why": ""}
+    report = {"new": 0, "failed": [], "saved": 0, "unsaved": 0, "why": "", "forget": forget.NOTHING}
     try:
-        listing, known = sorted(folder.list(), key=when), titles(sheet.read())
+        listing, written = sorted(folder.list(), key=when), sheet.read()
+        known, before = titles(written), {row[0] for row in written if row}
     except Exception as error:
         return {**report, "why": f"목록이나 시트를 읽지 못함: {type(error).__name__}"}
     done = json.loads(seen.read_text()) if seen.exists() else {}
@@ -109,4 +112,7 @@ def run(folder, extract, sheet, home, now):
         box.deliver(home / "inbox", home / "work-records.json")
     finally:
         box.close()
-    return {**report, **save(sheet, home / "inbox")}
+    report.update(save(sheet, home / "inbox"))
+    if report["unsaved"]:  # what hides a withdrawn item has to be there before its words go
+        return {**report, "forget": {**forget.NOTHING, "why": "저장이 끝난 뒤에 함"}}
+    return {**report, "forget": forget.forget(sheet, home / "inbox", before, TRIES)}
