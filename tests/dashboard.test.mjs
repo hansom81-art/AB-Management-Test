@@ -1231,6 +1231,15 @@ test("a request to the user can be judged again, and only by the owner (#191)", 
   assert.equal(card(907, d => review(d, { user: false, why: "위조된 판정" }, "someone-else")).status.tab, "decide");
 });
 
+test("the step that is left is asked for, not the installation that was done (#342)", () => {
+  // As on #302: installed, so judged "not the user", then only the address of a sheet turned out to be missing.
+  const link = JSON.parse(readFileSync(new URL("../docs/guides/records-link.json", import.meta.url), "utf8"));
+  const ask = { user: true, why: "설정 칸이 비어 있음", action: "기존 공동 일정 시트 주소를 개인 업무자료 설정에 연결", purpose: "자동 등록 시작", guide: link };
+  const left = card(907, d => { review(d, { user: false, why: "설치와 배포를 확인함" }); review(d, ask); });
+  assert.deepEqual([left.status.tab, left.ask.action, left.ask.guide.device], ["decide", ask.action, "laptop"]);
+  assert.notEqual(left.ask.key, card(907).ask.key); // a "done" mark on the installation does not hide it
+});
+
 const press = (d, ai, number, change = {}) => {
   const way = deliveries(card(907)).find(w => w.ai === ai), body = new URL(way.url).searchParams.get("body");
   d.issues.push({ number, title: new URL(way.url).searchParams.get("title"), body, state: "open", user: { login: REPO.split("/")[0] },

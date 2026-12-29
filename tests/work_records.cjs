@@ -258,5 +258,30 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   }
   const wrote = R.replayDays(R.recOps([Object.values(R.REC_COLUMNS), ...real])), theirs = wrote.days.get("2026-12-28");
   assert.deepEqual([wrote.odd, theirs.result, theirs.calls, theirs.runs[0].excluded.personal, R.searchDays(wrote.days, { left: "1" }).map(i => i.type).sort()], [[], "ok", "ok", 1, ["next", "todo"]]);
+  // What the user is asked in docs/guides/records-link.json (#342), with the made-up rows that GPT wrote to the two real sheets on 2026-12-29:
+  // only the address is missing, and the schedule GPT put on the calendar by hand must not pass for the one that came by itself.
+  const guide = require("../docs/guides/records-link.json"), own = "[합성] 가상 회의실 조명 점검", auto = "[합성] 가상 조명 점검 방문";
+  const joined = world("work-records"), before = "GPT 글", id = "SYNTHETIC-shared-schedule-0342";
+  joined.as(OWNER).setup();
+  const cell = joined.tabs["설정"].findIndex(r => r[0] === "공동 일정 시트 주소");
+  assert.deepEqual([joined.tabs["설정"][cell][1], joined.tabs["설정"][2][1]], ["", "아니오"]);
+  assert.ok(guide.steps.some(s => s.do.includes(`(B${cell + 1})`)));
+  joined.tabs["기록"].push(["gpt-20261229-342", "2026-12-29", "채팅에서 저장", "2026-12-29 15:05", JSON.stringify({ synthetic: true, result: "ok", summary: "", scope: reach({ chats: "part", web: "none" }), excluded: { personal: 0, sensitive: 0 },
+    items: [item({ title: own, state: "done" }), item({ type: "next", title: auto, state: "plan", due: "2026-12-30", time: "14:00", end: "15:00", place: "가상 건물" })] })]);
+  const hand = ["gpt-20261229-342-cal", "gpt-20261229-342-event", "등록", "2026-12-29 16:10", "관리자", before, "", own, "점검", "2026-12-30 14:00", "2026-12-30 15:00", "가상 담당", "가상 회의실", "", "예정", ""];
+  const cal = joined.other[id] = { shared: new Set([OWNER]), tabs: { "기록": [Object.values(S.PLAN_COLUMNS), hand], "팀원": [["계정", "이름", "역할"], [OWNER, "관리자", "관리자"]] } };
+  const seen = () => { const { plan } = JSON.parse(joined.as(OWNER).recordRead("")); return [Object.values(plan.marks).map(m => m[0]).join(), plan.why]; };
+  for (const wrong of ["", "AB 공동 일정 (비공개)"]) { // empty, or turned into a file chip by Google: nothing moves and nothing else is said
+    joined.tabs["설정"][cell][1] = wrong; joined.as(OWNER).sync();
+    assert.deepEqual([seen(), cal.tabs["기록"].length], [["대기", ""], 2]);
+  }
+  joined.tabs["설정"][cell][1] = "https://script.google.com/macros/s/SYNTHETIC-app-address-000342/exec"; // the address of the app, not of the sheet
+  assert.match(seen()[1], /연결하지 못했습니다/);
+  for (const tail of ["/edit?gid=0#gid=0", "/edit?usp=drivesdk&ouid=100000000000000000000"]) {
+    joined.tabs["설정"][cell][1] = `https://docs.google.com/spreadsheets/u/0/d/${id}${tail}`; joined.as(OWNER).sync(); joined.as(OWNER).sync();
+    const rows = cal.tabs["기록"].slice(1);
+    assert.deepEqual([rows.map(r => [r[7], r[5]]), rows[0], seen()], [[[own, before], [auto, "업무자료"]], hand, ["등록", ""]]);
+  }
+  assert.ok(guide.result.includes(auto) && guide.result.includes("달력 등록") && guide.good.includes(own));
   console.log("work records checks passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });
