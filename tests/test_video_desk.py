@@ -7,6 +7,8 @@ import io
 import json
 import os
 import pathlib
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -641,6 +643,192 @@ class Channel(Case):
         self.desk.brief()
         old.load(json.loads(pathlib.Path(self.desk.pack()["file"]).read_text(encoding="utf-8")), "newer.json")
         self.assertEqual((len(old.data["suggested"]), old.brief()), (1, None))
+
+
+class Tick(Case):
+    """One round, started as a real process each time. Only made-up feeds and made-up times."""
+    ONE, TWO = Channel.KEY, "UCsyntheticChannel000002"
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.kept, self.feeds = (pathlib.Path(folder.name) / n for n in ("kept", "feeds"))
+        self.kept.mkdir()
+        self.feeds.mkdir()
+        self.feed(self.ONE, Channel.FEED)
+        self.desk.channel(self.ONE, "합성 시험 채널")
+        self.desk.take(f"{URL % A} | 보낸 영상", "own")
+        self.desk.mark(f"yt-{A}", 3, ["AI"])
+        self.desk.pack(self.kept)
+
+    def feed(self, key, text):
+        (self.feeds / f"{key}.xml").write_text(text, encoding="utf-8")
+
+    def start(self, *more):
+        return subprocess.Popen([sys.executable, str(APP / "desk.py"), "--work", str(self.kept), "tick", "--feeds", str(self.feeds),
+                                 "--at", self.time.isoformat(), *more], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def tick(self, code=0, *more):
+        out, err = (made := self.start(*more)).communicate(timeout=20)
+        self.assertEqual(made.returncode, code, out + err)
+        return json.loads(out) if out else err
+
+    def last(self):
+        return json.loads(max(self.kept.glob("desk-*.json")).read_text(encoding="utf-8"))
+
+    def files(self):
+        return {f.name: f.read_bytes() for f in self.kept.iterdir() if not f.name.startswith(".")}
+
+    def briefs(self):
+        return sorted(f.name for f in self.kept.glob("brief-*"))
+
+    def due(self, key="brief"):
+        return desk.when(self.last()["due"][key]["at"])
+
+    def add(self, number):
+        """One more video in the feed, published now."""
+        self.feed(self.ONE, Channel.FEED.replace("synthetic01", f"synthetic{number}").replace("2026-12-26T00", f"{self.time:%Y-%m-%dT%H}"))
+
+    def blocked(self):
+        """A round that has read the first channel and now waits in the second one, for as long as the test likes."""
+        self.later(minutes=1)
+        kept = self.new()
+        kept.load(self.last(), max(self.kept.glob("desk-*.json")).name)
+        kept.channel(self.TWO, "둘째")
+        kept.pack(self.kept)
+        pipe = self.feeds / f"{self.TWO}.xml"
+        os.mkfifo(pipe)
+        made = self.start()
+        end = os.open(pipe, os.O_WRONLY)  # Returns once the round has opened its side.
+        self.addCleanup(made.communicate)
+        self.addCleanup(made.kill)
+        return made, end, pipe
+
+    def test_rounds_in_separate_processes(self):
+        first = self.tick()
+        self.assertEqual((first["collect"], self.briefs()), ({"channels": 1, "failed": 0, "new": 2}, ["brief-20261227.html"]))
+        self.assertIn("추천 이유", (self.kept / "brief-20261227.html").read_text(encoding="utf-8"))
+        self.assertEqual((self.due(self.ONE), self.due()), (START + datetime.timedelta(days=1), START + datetime.timedelta(days=7)))
+        before = self.files()
+        self.later(hours=5)
+        again = self.tick()  # The same period: nothing is due, nothing is written.
+        self.assertEqual((again["collect"]["channels"], again["brief"], again["kept"], self.files()), (0, "not_due", None, before))
+        self.later(hours=21)  # Two hours late: the rhythm stays.
+        self.add("11")
+        got = self.tick()
+        self.assertEqual((got["collect"]["new"], got["brief"], self.due(self.ONE)), (1, "not_due", START + datetime.timedelta(days=2)))
+        self.later(days=6)
+        self.tick()
+        self.assertEqual(self.briefs(), ["brief-20261227.html", "brief-20270103.html"])
+        self.assertEqual(self.last()["due"]["brief"]["told"], self.time.isoformat())
+        self.later(days=7)
+        self.assertEqual((self.tick()["brief"], len(self.briefs())), ("nothing_new", 2))
+        self.assertEqual(len(self.last()["archive"]["videos"]), 4)
+        self.assertFalse((self.kept / ".round").exists())
+
+    def test_missed_periods_become_one_and_lose_nothing(self):
+        self.tick()
+        self.later(hours=1)
+        late = self.new()
+        late.load(self.last(), max(self.kept.glob("desk-*.json")).name)
+        late.take(f"{URL % B} | 사이에 보낸 영상", "between")
+        late.pack(self.kept)
+        self.later(days=22)  # Longer than the usual seven days back.
+        self.tick()
+        self.assertEqual(self.briefs(), ["brief-20261227.html", "brief-20270103.html"])
+        self.assertIn("사이에 보낸 영상", (self.kept / "brief-20270103.html").read_text(encoding="utf-8"))
+        self.assertEqual((self.due(), self.due(self.ONE)), (START + datetime.timedelta(days=28), START + datetime.timedelta(days=23)))
+
+    def test_a_failure_is_told_and_tried_again(self):
+        self.feed(self.ONE, Channel.FEED[:-20])
+        got = self.tick(5)
+        self.assertEqual((got["collect"]["failed"], got["collect"]["why"], len(self.last()["archive"]["videos"])), (1, {"feed xml": 1}, 1))
+        self.assertIn("새 영상을 확인하지 못한 채널: 1개", (self.kept / "brief-20261227.html").read_text(encoding="utf-8"))
+        self.assertEqual(self.tick()["collect"]["channels"], 0)  # Not before the hour is over.
+        (self.feeds / f"{self.ONE}.xml").unlink()
+        self.later(hours=1)
+        self.assertEqual(self.tick(5)["collect"]["why"], {"no feed file": 1})
+        self.feed(self.ONE, Channel.FEED)
+        self.later(hours=2)
+        self.assertEqual((self.tick()["collect"]["new"], self.due(self.ONE)), (2, START + datetime.timedelta(days=1)))
+        plan = self.last()["due"][self.ONE]
+        self.assertEqual((plan["tries"], plan["retry"]), (0, None))
+
+    def test_only_one_round_at_a_time(self):
+        made, end, _ = self.blocked()
+        before = self.files()
+        self.assertIn("busy", self.tick(4))
+        self.assertEqual(self.files(), before)
+        os.write(end, Channel.FEED.replace(self.ONE, self.TWO).replace(":synthetic", ":other").encode())
+        os.close(end)
+        out, err = made.communicate(timeout=60)
+        self.assertEqual((made.returncode, json.loads(out)["collect"]["channels"]), (0, 2), err)
+        self.assertEqual(self.tick()["collect"]["channels"], 0)
+
+    def test_a_killed_round_has_not_happened(self):
+        made, end, pipe = self.blocked()
+        before = self.files()
+        made.send_signal(signal.SIGKILL)
+        made.wait(timeout=60)
+        os.close(end)
+        self.assertEqual((self.files(), (self.kept / ".round").exists()), (before, True))
+        pipe.unlink()
+        self.feed(self.TWO, Channel.FEED.replace(self.ONE, self.TWO).replace("synthetic0", "synthetic2"))
+        self.assertEqual((self.tick()["collect"], len(self.briefs())), ({"channels": 2, "failed": 0, "new": 4}, 1))
+        self.assertFalse((self.kept / ".round").exists())
+        self.later(hours=1)
+        self.assertEqual(self.tick()["brief"], "not_due")
+
+    def test_cut_off_between_the_brief_and_the_state(self):
+        get = lambda key: (self.feeds / f"{key}.xml").read_bytes()
+        day, before = datetime.timedelta(days=1), self.last()
+        with mock.patch.object(desk.Desk, "pack", side_effect=OSError("full")), self.assertRaises(OSError):
+            desk.tick(self.kept, get, day, 7, lambda: self.time)
+        self.assertEqual((self.last(), len(self.briefs())), (before, 1))
+        self.later(days=1)  # Even on another day it is still the brief of the same deadline.
+        self.tick()
+        self.assertEqual(self.briefs(), ["brief-20261227.html"])
+        self.assertIn("추천 이유", (self.kept / "brief-20261227.html").read_text(encoding="utf-8"))
+
+    def test_a_session_next_to_it_is_joined(self):
+        name = max(self.kept.glob("desk-*.json")).name
+        side = self.new()
+        side.load(self.last(), name)
+        self.later(minutes=1)
+        self.tick()
+        side.channel(self.TWO, "둘째")
+        self.later(minutes=1)
+        side.pack(self.kept)  # Newer than the round, but made without knowing it.
+        self.feed(self.TWO, Channel.FEED.replace(self.ONE, self.TWO).replace("synthetic0", "synthetic2"))
+        got = self.tick()
+        self.assertEqual((got["collect"]["channels"], got["collect"]["new"], got["brief"]), (1, 2, "not_due"))
+        self.assertEqual(len(self.last()["archive"]["videos"]), 5)
+
+    def test_a_clock_that_goes_back_does_not_hide_the_newest_state(self):
+        self.tick()
+        newest = max(self.kept.glob("desk-*.json")).name
+        back = self.new()
+        back.load(self.last(), newest)
+        self.later(days=-1)
+        self.assertGreater(pathlib.Path(back.pack(self.kept)["file"]).name, newest)
+
+    def test_it_is_off_unless_told_and_says_little(self):
+        work = ["--work", str(self.kept), "tick"]
+        with mock.patch.object(feed, "fetch", side_effect=AssertionError) as fetch, contextlib.redirect_stderr(io.StringIO()):
+            for more in ([], ["--at", START.isoformat()], ["--network", "--at", START.isoformat()], ["--network", "--feeds", str(self.feeds)],
+                         ["--feeds", str(self.feeds), "--at", "2026-12-27T01:00:00"], ["--feeds", str(self.feeds), "--every", "0"]):
+                self.assertEqual(desk.main([*work, *more]), 2, more)
+            (self.kept / ".git").mkdir()  # As inside a public checkout.
+            self.assertEqual(desk.main([*work, "--feeds", str(self.feeds), "--at", START.isoformat()]), 2)
+            (self.kept / ".git").rmdir()
+            (self.kept / "desk.json").write_text("{}", encoding="utf-8")  # A session is at work here.
+            self.assertEqual(desk.main([*work, "--feeds", str(self.feeds), "--at", START.isoformat()]), 2)
+            (self.kept / "desk.json").unlink()
+        self.assertFalse(fetch.called or self.briefs())
+        said = json.dumps(self.tick())
+        for private in (self.ONE, "합성", "synthetic0"):
+            self.assertNotIn(private, said)
 
 
 class Size(Case):
