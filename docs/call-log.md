@@ -49,6 +49,7 @@ python3 prototypes/call-log/serve.py
 | `summary`, `decisions[]` | `{text, scope, sensitive}` |
 | `requests[]` | 위 항목에 `state`, `due`, `by`(`us` 우리가 요청, `them` 요청받음) 추가 |
 | `followups[]` | 위 항목에 `state`, `due`, `owner`(할 사람) 추가 |
+| `schedules[]` | 방문, 회의, 공사(#281). 위 항목에 `state`(`plan`, `done`, `off`), `due`, `time`, `end`, `place`, `who`, `was`(옮기기 전 날짜) 추가. 이 앱의 화면에는 아직 나오지 않고 [개인 업무자료](work-records.md)와 공동 달력에서 보인다 |
 | `state` | `open` 미결, `done` 완료, `moved` 후속 조치로 이어짐(미결에 두 번 나오지 않게 함) |
 | `due` | `{status, date, said}`. `confirmed`는 날짜가 필수, `tentative`는 날짜나 통화에서 한 말이 필요 |
 

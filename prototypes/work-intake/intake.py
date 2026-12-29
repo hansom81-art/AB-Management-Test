@@ -26,7 +26,7 @@ FACT_FIELDS = {"type", "text", "status", "said", "date", "time", "amount", "unit
 # Only a declaration at the very start counts. "업무 관련 음성이 아니야" does not match.
 DECLARED = re.compile(r"\s*업무\s*(?:관련\s*)?(?:음성|메모|기록)\s*(?:이야|야|입니다|이에요|예요)[\s.,!]*")
 DECLARED_END = re.compile(r"업무\s*(?:음성|메모|기록)\s*(?:끝|종료)")
-CALL_ITEMS = ("decisions", "requests", "followups")
+CALL_ITEMS = ("decisions", "requests", "followups", "schedules")
 CALL_FIELDS = {"company", "contact", "summary", *CALL_ITEMS}  # as in #64's call-batch/1
 LINK_WINDOW = 24 * 3600  # seconds between two records of one topic
 IMAGES = {".jpg", ".jpeg", ".png", ".heic", ".webp"}
@@ -400,10 +400,13 @@ class Intake:
         calls += [{"ref": ref(f"{h['source']}:{h['id']}"), "revision": h["revision"], "kind": "unsure",
                    "started_at": iso(h["at"])} for h in self.rows(
                        "SELECT h.* FROM held h JOIN source s ON s.name=h.source WHERE allowed=1 AND at NOT NULL")]
+        # A call that was delivered before and is personal now: only that, so that what was taken from it can be withdrawn.
+        calls += [{"ref": ref(f"{h['source']}:{h['id']}"), "revision": h["revision"], "kind": "personal"} for h in self.rows(
+            "SELECT h.* FROM held h JOIN source s ON s.name=h.source WHERE allowed=1 AND reason=? AND revision>1", PERSONAL)]
         # When the oldest call source was last read, not now: #64 warns about stale data by this time.
         read = self.rows("SELECT min(read_at) t FROM source s WHERE allowed=1 AND (EXISTS(SELECT 1 FROM item "
                          "WHERE source=s.name AND kind='call') OR EXISTS(SELECT 1 FROM held WHERE source=s.name "
-                         "AND at NOT NULL))")[0]["t"]
+                         "AND (at NOT NULL OR reason=? AND revision>1)))", PERSONAL)[0]["t"]
         # 'synthetic' is fixed: #64 refuses anything else, and this prototype has no real source.
         if read:
             write(inbox / "work-intake.json", {"schema": "call-batch/1", "synthetic": True,
