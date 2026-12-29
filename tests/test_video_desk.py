@@ -463,8 +463,10 @@ class Channel(Case):
             except urllib.error.HTTPError as error:
                 asked.append((url, error.code, error.headers.get("Location")))
                 raise
-            asked.append((url, reply.status, reply.headers.get("Content-Type")))
-            return reply
+            body = reply.read(feed.SIZE + 1)
+            top = feed.ET.fromstring(body)
+            asked.append((url, reply.status, reply.headers.get("Content-Type"), len(body), top.tag, sorted({x.tag for x in top}), len(top.findall(feed.ATOM + "entry"))))
+            return io.BytesIO(body)
         try:
             raw = feed.fetch(key, get)
         except archive.Bad as error:
@@ -472,8 +474,8 @@ class Channel(Case):
         finally:
             print("LIVE FEED", json.dumps(asked), file=sys.stderr)
         videos = feed.read(raw, key)
-        print(f"LIVE FEED {len(raw)} bytes, {len(videos)} videos, newest {max(v['published'] for v in videos)}", file=sys.stderr)
         self.assertTrue(videos)
+        print(f"LIVE FEED {len(raw)} bytes, {len(videos)} videos, newest {max(v['published'] for v in videos)}", file=sys.stderr)
         self.desk.channel(key, "공식 예시 채널")
         first = self.desk.collect(key, raw)
         self.assertEqual((first["new"] + first["old"], self.desk.collect(key, raw)["new"]), (len(videos), 0))
@@ -507,6 +509,17 @@ class Channel(Case):
                 asked, get = self.answers((301, old), second)
                 self.fails("unreachable", feed.fetch, self.KEY, get)
                 self.assertEqual(asked, [new, old])
+
+    def test_a_feed_without_videos_is_not_taken_for_nothing_new(self):
+        """What YouTube really answered at the guide's address (#325)."""
+        new, old = feed.ADDRESS + self.KEY, feed.OLDER + self.KEY
+        empty = '<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"/>'
+        for second, count in ((self.FEED, 3), (empty, 0)):  # a channel may also really have none
+            asked, get = self.answers((200, empty), (200, second))
+            self.assertEqual((len(feed.read(feed.fetch(self.KEY, get), self.KEY)), asked), (count, [new, old]))
+        asked, get = self.answers((200, empty), (404, None))
+        self.fails("unreachable", feed.fetch, self.KEY, get)
+        self.assertEqual(asked, [new, old])
 
     def test_no_other_redirect_is_followed(self):
         new, old = feed.ADDRESS + self.KEY, feed.OLDER + self.KEY
