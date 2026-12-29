@@ -47,8 +47,7 @@ class ActionGuide(unittest.TestCase):
 
     def test_the_codex_check_names_the_way_of_login_and_shows_nothing_else(self):
         """#316: a fake Codex answers as the real one does (codex-rs/cli/src/login.rs, 0.180.0). No model, no raw output."""
-        text = json.loads((ROOT / "docs/guides/codex-login-check.json").read_text(encoding="utf-8"))["steps"][1]["copy"][0]["text"]
-        command = text[text.index("(\n"):text.rindex("\n)") + 2]
+        command = (ROOT / "scripts/codex_login_check.sh").read_text(encoding="utf-8")
         fake = """#!/bin/sh
 echo "$*" >> "$CALLS"
 [ "$1" = --version ] && { echo "codex-cli 0.180.0"; exit 0; }
@@ -86,13 +85,14 @@ echo "WARNING: hidden-warning" >&2; printf "%b\\n" "$SAYS" >&2; exit "$CODE"
             self.assertIn("그대로: 확인 중 오류 (종료 코드 1)\n키 설정을 빼고: ChatGPT 로그인 (종료 코드 0)", seen)
 
     def test_a_guide_does_not_ask_again_for_what_was_done(self):
-        """#316: the sheet of #302 exists and the ping of #298 was tried."""
+        """#316: the sheet of #302 exists. #340: the ping and the login check of #298 were done, and a login code must not pass another AI."""
         read = lambda name: (ROOT / "docs/guides" / name).read_text(encoding="utf-8")
         steps = json.dumps(json.loads(read("records-install.json"))["steps"], ensure_ascii=False)
         self.assertNotIn("script.new", steps)
         self.assertNotIn("setup", steps)
         self.assertLess(steps.index("배포 관리"), steps.index("새 배포"))
-        self.assertNotIn("codex exec", read("codex-login-check.json"))
+        for path in REAL:
+            self.assertNotRegex(read(path.name).lower(), "codex|device-auth", path.name)
         page = (ROOT / "docs/workspace/records/index.html").read_text(encoding="utf-8")
         self.assertLess(page.index("배포 관리"), page.index("https://script.new"))
 

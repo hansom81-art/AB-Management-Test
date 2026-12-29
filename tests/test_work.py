@@ -236,6 +236,29 @@ class WorkTest(unittest.TestCase):
             self.assertEqual(ar.main([*args, "succeeded", "--result-comment", "1", "--hold"]), 0)
         self.assertIn("후속 #31 결과: **검증 완료 · 도입 보류**", self.gh.comments[30][0]["body"])
 
+    def test_a_criterion_left_open_can_be_settled_later(self):
+        """#340: the check of #298 was done, and the finished record of #316 still asked for it."""
+        rest = [{"criterion": "로그인 방식 확인", "result": "left", "next": "확인 글 보내기"},
+                {"criterion": "앱 열기", "result": "left", "next": "주소 등록"}]
+        self.run_as(30, "blocked", criteria=rest)
+        with self.assertRaises(ar.RunError):
+            self.works().settle(30, "로그인", evidence=self.URL)
+        self.gh.comments.clear()
+        self.run_as(30, "succeeded", evidence_url=self.URL, criteria=rest)
+        before = self.gh.comments[30][0]["body"]
+        for bad in (("없는 기준", self.URL), ("", self.URL), ("로그인",), ("로그인", self.URL, "둘 다"), ("로그인", "https://example.com/x")):
+            with self.assertRaises(ar.RunError, msg=bad):
+                self.works().settle(30, *bad)
+        self.assertEqual(self.gh.comments[30][0]["body"], before)
+        self.assertEqual(self.works().settle(30, "로그인", evidence=self.URL)["left"], 1)
+        self.assertEqual(self.works().settle(30, "앱", then="배포 확인")["left"], 1)
+        rec = self.works().run(30)
+        self.assertEqual((rec["state"], len(self.gh.comments[30])), ("succeeded", 1))
+        self.assertEqual(rec["criteria"], [{"criterion": "로그인 방식 확인", "result": "pass", "evidence": self.URL},
+                                           {"criterion": "앱 열기", "result": "left", "next": "배포 확인"}])
+        self.assertEqual([h["event"] for h in rec["history"][-2:]], ["남은 기준 확인: 로그인 방식 확인", "남은 기준 갱신: 앱 열기"])
+        self.assertEqual(self.works().label(30), "succeeded (남은 기준 1개)")
+
     def test_a_verdict_never_covers_up_unfinished_work(self):
         for state in ("running", "blocked", "failed"):
             self.gh.comments.clear()
