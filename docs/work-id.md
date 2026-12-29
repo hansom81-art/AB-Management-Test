@@ -77,7 +77,7 @@ GPT 맞춤 지침에 넣을 문구:
 
 ## 명령
 
-`python3 scripts/agent-run/work.py` 뒤에 붙인다. `card`, `follow`, `conclude`만 GitHub에 쓴다.
+`python3 scripts/agent-run/work.py` 뒤에 붙인다. `card`, `follow`, `conclude`, `review`, `settle`만 GitHub에 쓴다.
 
 - `find "별칭"`: 업무 찾기
 - `show W-22`: 이슈별 수신 세션, 상태, PR
@@ -85,6 +85,7 @@ GPT 맞춤 지침에 넣을 문구:
 - `follow --issue 23 --title "제목" --request "요청 이름"`: 끝난 작업의 후속 이슈를 등록. 새 세션은 시작되지 않을 수 있다(아래 한계). 이슈당 1개, 사람의 새 지시 없이 연속 3개까지
 - `card W-22`: 첫 이슈의 카드 한 개를 생성하거나 갱신
 - `conclude --issue 23 --outcome hold --evidence 주소`: 실행 기록만으로 알 수 없는 결론을 남긴다. `hold`는 검증 완료 후 도입 보류, `verified`는 검증 완료이다. 실행 기록이 멈춤, 실패, 실행 중이면 거부한다
+- `settle --issue 23 --criterion "기준의 말" --evidence 주소`: 끝난 세션이 남긴 기준 하나가 나중에 확인됐을 때 그 기록을 고친다. 아직 남았지만 할 일이 바뀌었으면 `--evidence` 대신 `--next "할 일"`을 쓴다. 조치가 끝나면 이 기록도 함께 고쳐야 NEXUS가 같은 일을 다시 요청하지 않는다(#340)
 
 ## 결론 구분과 원본 이슈 반영
 

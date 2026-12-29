@@ -10,7 +10,7 @@ import os
 import re
 import sys
 
-from agent_run import BOT, GUIDE_AT, GitHub, Ledger, RunError, check_target, default_repo, read_json, user_task
+from agent_run import BOT, GUIDE_AT, GitHub, Ledger, RunError, check_target, default_repo, now, read_json, user_task
 from guide import DEVICES
 from supervise import ENDED, VERDICT, left, verdict
 
@@ -142,6 +142,29 @@ class Works:
         shown = (f"**{data['action']}**\n기기: {DEVICES[guide['device']]}\n조치 목적: {data['purpose']}\n"
                  f"단계별 안내: {GUIDE_AT.format(number)}") if user else "**사용자 조치 아님**"
         return self.put(number, REVIEW, f"### 사용자 조치 재판정\n\n{shown}\n\n근거: {why}\n\n{REVIEW}{text} -->")
+
+    def settle(self, number, words, evidence=None, then=None):
+        """Updates one criterion that a finished session left open (#340): met, with its evidence, or a new next step.
+        Without this the record keeps asking for what was already done."""
+        self.issue(number)
+        rec, words = self.run(number), squash(words)
+        if rec.get("state") != "succeeded":
+            raise RunError(f"#{number}에는 끝난 실행 기록이 없습니다")
+        found = [c for c in left(rec) if words and words in squash(c["criterion"])]
+        if len(found) != 1:
+            raise RunError(f"남은 기준이 하나로 정해지지 않습니다: {[c['criterion'] for c in left(rec)]}")
+        then = " ".join((then or "").split())
+        if bool(evidence) == bool(then):
+            raise RunError("--evidence(확인됨)와 --next(바뀐 할 일) 중 하나만 필요합니다")
+        if evidence and not evidence.lower().startswith(f"https://github.com/{self.gh.repo}/".lower()):
+            raise RunError("근거는 이 저장소의 주소여야 합니다")
+        one = found[0]
+        if evidence:
+            one.pop("next", None)
+        one.update({"result": "pass", "evidence": evidence} if evidence else {"next": then})
+        rec["history"].append({"at": now(), "event": f"남은 기준 {'확인' if evidence else '갱신'}: {one['criterion']}"})
+        Ledger(self.gh, number).save(rec)
+        return {"issue": number, "criterion": one["criterion"], "left": len(left(rec))}
 
     def reflect(self, number):
         """Tells the earlier issues how this one ended, up to the first that succeeded by itself."""
@@ -297,6 +320,11 @@ def main(argv=None):
     rev.add_argument("--why", required=True)
     for name in ("--action", "--purpose", "--link", "--guide"):
         rev.add_argument(name, help="기기와 단계별 안내 JSON 파일. docs/action-guide.md" if name == "--guide" else None)
+    one = sub.add_parser("settle", help="끝난 세션이 남긴 기준 하나를 나중에 확인했거나 할 일이 바뀌었을 때")
+    one.add_argument("--issue", type=int, required=True)
+    one.add_argument("--criterion", required=True, help="그 기준에 들어 있는 말")
+    one.add_argument("--evidence", help="확인됨. 이 저장소의 근거 주소")
+    one.add_argument("--next", help="아직 남음. 바뀐 할 일")
     for name in ("find", "show", "card"):
         sub.add_parser(name).add_argument("query", help="W-번호, #번호, 별칭 또는 제목 단어")
     args = top.parse_args(argv)
@@ -316,6 +344,9 @@ def main(argv=None):
         if args.command == "review":
             print(works.review(args.issue, args.user == "yes", args.why, args.action, args.purpose, args.link,
                                read_json(args.guide, "--guide")))
+            return 0
+        if args.command == "settle":
+            print(json.dumps(works.settle(args.issue, args.criterion, args.evidence, args.next), ensure_ascii=False))
             return 0
         if args.command == "conclude":
             works.conclude(args.issue, args.outcome, args.evidence)
