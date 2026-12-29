@@ -20,9 +20,10 @@ from work import squash
 MARK = "<!-- gpt-ask:v1 "
 GPT = "chatgpt-codex-connector"
 REPLY = re.compile(r"[\s*#>]*(확인|답변|불가|종료)[\s*]*[:：][\s*]*(Q-\d+-\d+)(?!\d)")  # "Q-1-1입니다" counts
-ORDER = re.compile(r"\s*\[GPT\s*(→|->)\s*Claude\]")  # GPT writes this without a question number
+ORDER = re.compile(r"\s*(?:\[GPT\s*(?:→|->)\s*Claude\]|\[?GPT\s+(?:추가\s+)?지시)")  # GPT writes this without a question number. The second form was lost on #302
 RECEIPT = re.compile(r"^[\s*#>]*(?:확인|답변|불가|종료)[\s*]*[:：][\s*]*((?:[CQ]-\d+(?:-\d+)?[\s,*]*)+)", re.M)
 PENDING = "새 세션 대기"
+UNDELIVERED = "전달하지 못한 지시"
 SETTLED = {"답변": "answered", "불가": "declined", "종료": "stopped"}
 OPEN = {"open", "acked"}
 STATES = OPEN | set(SETTLED.values()) | {"expired"}
@@ -308,12 +309,23 @@ def moved(gh, issue):
     return found
 
 
+def tell(gh, issue, comments, names, why):
+    """Says once for each message that it started nothing, and how GPT gets it done. True if something was said."""
+    told = " ".join(c["body"] or "" for c in comments if (c["body"] or "").startswith(UNDELIVERED))
+    new = [n for n in names if not re.search(rf"{n}(?!\d)", told)]
+    if new:
+        gh.call(f"issues/{issue}/comments", "POST", {
+            "body": f"{UNDELIVERED}: {', '.join(new)}. {why} GPT가 본문 첫 줄이 "
+                    f"`후속: #{issue}`이고 위 번호를 적은 새 이슈를 등록하면 이어집니다. 사용자가 할 일은 없습니다."})
+    return ", ".join(new)
+
+
 def deliver(ledger, records, questions):
     """Queues an issue again when GPT wrote after the last session ended (#106, #108). A finished issue
     opens only for these messages: Actions cannot register an issue that Claude would accept."""
     gh, last = ledger.gh, records[-1] if records else {}
     state = last.get("state")
-    user = state == "blocked" and last.get("needs")  # an answer may make the user's step needless, an order does not (#169)
+    user = state == "blocked" and last.get("needs")  # an answer may make the user's step needless, an order does not (#169): it is passed on, see below (#334)
     if not (state in ("succeeded", "failed") or user or state == "blocked" and last.get("waits")):
         return None
     if (last.get("reason") or "").startswith("중복"):
@@ -321,7 +333,15 @@ def deliver(ledger, records, questions):
     # "종료" also ends what was written before it.
     since = max([last["heartbeat_at"], *(q["answered_at"] for q in questions if q["state"] == "stopped")])
     comments = Mailbox(gh, ledger.issue).comments()
-    came = {**({} if user else orders(comments, gh.owner)), **answers(questions)}
+    written = orders(comments, gh.owner)
+    if user:  # restarting would drop the request to the user, and silence lost the orders on #302 and #265
+        waits = [i for i, at in written.items() if at > since]
+        waits = waits and sorted(set(waits) - moved(gh, ledger.issue))
+        said = waits and tell(gh, ledger.issue, comments, waits, f"이 이슈는 사용자 조치({last.get('action')})를 기다리므로 다시 시작하지 않았습니다. "
+                              "그 조치와 관계없이 할 수 있는 지시라면")
+        if said:
+            return f"{said} 전달 불가 (사용자 조치 대기)"
+    came = {**({} if user else written), **answers(questions)}
     queued = {i for r in records for i in r.get("late", [])}
     late = sorted(i for i, at in came.items() if at > since and i not in queued)
     late = late and sorted(set(late) - moved(gh, ledger.issue))
@@ -329,13 +349,8 @@ def deliver(ledger, records, questions):
         return None
     names = ", ".join(late)
     if sum(bool(r.get("attempt")) for r in records) >= MAX_ATTEMPTS:
-        told = f"전달하지 못한 지시: {names}"
-        if any(told in (c["body"] or "") for c in comments):
-            return None
-        gh.call(f"issues/{ledger.issue}/comments", "POST", {
-            "body": f"{told}. 이 이슈의 시도 {MAX_ATTEMPTS}회를 모두 썼습니다. GPT가 본문 첫 줄이 "
-                    f"`후속: #{ledger.issue}`이고 위 번호를 적은 새 이슈를 등록하면 이어집니다. 사용자가 할 일은 없습니다."})
-        return f"{names} 전달 불가 (시도 횟수 소진)"
+        said = tell(gh, ledger.issue, comments, late, f"이 이슈의 시도 {MAX_ATTEMPTS}회를 모두 썼습니다.")
+        return f"{said} 전달 불가 (시도 횟수 소진)" if said else None
     if len(ledger.records()) != len(records):
         return None  # another run or a session was faster
     ledger.create("queued", retry=True, late=late)

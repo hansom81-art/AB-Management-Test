@@ -1,6 +1,6 @@
 // Reads the exported workbook and compares it with the last look. No page and no connector here, so the tests run it as it is.
 const squash = text => String(text ?? "").replace(/\s+/g, "");
-const COLUMNS = { no: /^(no\.?|번호|연번|순번)$/i, date: /^(신청|요청|접수)(날짜|일)$/, dept: /^(신청|요청)부서$/, who: /^(신청자|요청자)$/, ext: /^내선/, kind: /카테고리|분류|유형|구분/,
+const COLUMNS = { no: /^(no\.?|번호|연번|순번)$/i, date: /^(신청|요청|접수)(날짜|일)$/, dept: /^(신청|요청)부서$/, who: /^(신청자|요청자)$/, ext: /^내선/, kind: /카테고리|분류|유형|구분/, by: /^(처리|조치)?담당(자|부서)?$|^(처리|조치)자$/,
   title: /^(신청|요청)내용$/, status: /^처리(여부|상태|결과)$|^상태$/, note: /^비고$/ };
 /** The month a tab is named after ("26년 12월", "2026년12월") as one number, or 0. The same rule as rules.js of the request alert. */
 function monthOf(name) {
@@ -40,14 +40,14 @@ async function readBook(bytes) {
   const months = tabs.filter(t => monthOf(t.name)), parts = await unzip(bytes, n => months.some(t => t.part === n));
   const shared = [...(book["xl/sharedStrings.xml"] ?? "").matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map(m => words(m[1] ?? ""));
   const column = ref => [...ref.replace(/\d/g, "")].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
-  return months.map(t => ({ name: t.name, month: monthOf(t.name), rows: [...(parts[t.part] ?? "").matchAll(/<row\s[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)].map(r => {
-    const line = [];
-    for (const [, head, body] of (r[1] ?? "").matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+  return months.map(t => { const rows = []; for (const r of (parts[t.part] ?? "").matchAll(/<row\s([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    const line = [], at = Number(attribute(r[1], "r")) || rows.length + 1; // empty rows may be left out of the file, and a request is found again by its row
+    for (const [, head, body] of (r[2] ?? "").matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const kind = attribute(head, "t"), raw = ((body ?? "").match(/<v>([\s\S]*?)<\/v>/) ?? [])[1];
       line[column(attribute(head, "r"))] = kind === "inlineStr" ? words(body ?? "") : raw == null ? "" : kind === "s" ? shared[Number(raw)] ?? "" : kind === "" || kind === "n" ? Number(raw) : plain(raw);
     }
-    return Array.from(line, c => c ?? "");
-  }) }));
+    rows[at - 1] = Array.from(line, c => c ?? "");
+  } return { name: t.name, month: monthOf(t.name), rows: Array.from(rows, r => r ?? []) }; });
 }
 
 /** What was asked for, by words in the request. First match wins. A request without any of them stays with the sheet's own category. */
@@ -78,7 +78,7 @@ function readTab(tab) {
     const above = heads.filter(h => h.i < i).pop(), { at } = above ?? heads[0], cell = id => (at[id] < 0 ? "" : line[at[id]] ?? "");
     if (!squash(cell("title")) || (!above && typeof cell("date") !== "number")) return; // above the first header only a dated row is a request
     const r = Object.fromEntries(Object.keys(COLUMNS).map(id => [id, String(cell(id)).trim()]));
-    out.push({ ...r, date: day(cell("date")), status: squash(r.status) || "미기재", month: tab.month, tab: tab.name });
+    out.push({ ...r, date: day(cell("date")), status: squash(r.status) || "미기재", month: tab.month, tab: tab.name, row: i + 1 });
   });
   return out;
 }
@@ -92,11 +92,21 @@ function collect(tabs) {
       const name = JSON.stringify([r.date, r.dept, r.who, r.title].map(squash)), nth = (count.get(name) ?? 0) + 1, id = /\d\D+\d/.test(r.date) ? `${name}${nth}` : `${name}${nth}@${tab.month}`, same = seen.get(id);
       count.set(name, nth);
       if (!same) seen.set(id, { ...r, id, goods: goodsOf(r) });
-      else { same.month = r.month; same.tab = r.tab; if (r.status === "완료") same.status = "완료"; } // counted in the month it was made
+      else { same.month = r.month; same.tab = r.tab; same.row = r.row; if (r.status === "완료") same.status = "완료"; } // counted in the month it was made
     }
   }
   const rows = [...seen.values()];
   return { rows, odd, months: [...new Set(tabs.map(t => t.month))].sort((a, b) => b - a) };
+}
+
+/** What the sheet's own words for the state mean. Words that are not known here are left to a person, never guessed. */
+const STATES = [["wait", "신청중", /^(신청|접수|신규)(중|됨)?$/], ["doing", "진행", /^(진행|처리|작업|조치)중?$/], ["hold", "보류", /^(보류|대기)중?$/], ["done", "완료", /^완료$/], ["back", "반려", /^반려$/], ["ask", "확인 필요", /^/]];
+const stateOf = r => STATES.find(([, , words]) => words.test(r.status))[0];
+const isOpen = r => !["done", "back"].includes(stateOf(r));
+/** Whole days in Korea since the request was written, or null when its date is not a date. The sheet has no due date to be late for. */
+function waited(r, now) {
+  const from = /^\d{4}-\d\d-\d\d$/.test(r.date) ? Date.parse(r.date) : NaN;
+  return Number.isNaN(from) ? null : Math.max(0, Math.floor((now + 32400000) / 86400000) - from / 86400000);
 }
 
 /** Only short marks are kept between visits, never the words of a request. */
@@ -134,4 +144,4 @@ function pause(now) {
   const d = new Date(now + 32400000), at = d.getUTCHours() * 60 + d.getUTCMinutes();
   return d.getUTCDay() % 6 && at >= 510 && at < 1050 ? 1 : 5;
 }
-if (typeof module !== "undefined") module.exports = { monthOf, monthName, readBook, collect, goodsOf, snapshot, changes, bytesOf, modifiedOf, pause };
+if (typeof module !== "undefined") module.exports = { monthOf, monthName, readBook, collect, goodsOf, STATES, stateOf, isOpen, waited, snapshot, changes, bytesOf, modifiedOf, pause };

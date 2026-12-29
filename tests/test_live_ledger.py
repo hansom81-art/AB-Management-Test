@@ -15,7 +15,7 @@ def run(*args):
 
 
 def build(out, *more):
-    return run(sys.executable, str(HERE / "build.py"), "--file", FILE, "--out", str(out), *more)
+    return run(sys.executable, str(HERE / "build.py"), "--file", FILE, "--own", "https://claude.ai/artifact/SYNTHETIC", "--out", str(out), *more)
 
 
 class LiveLedger(unittest.TestCase):
