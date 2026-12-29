@@ -49,7 +49,7 @@ python3 scripts/run_tests.py --logs 폴더
 - 시간을 재는 파일(`ALONE = True`)은 다른 시험이 모두 끝난 뒤 하나씩 돌린다.
 - 파일마다 임시 폴더를 따로 준다. 재시도하지 않으며 하나라도 실패하면 종료 코드가 1이다. 시험이 없는 파일도 실패로 본다.
 
-새 시험을 만들 때: 브라우저에서 시간을 재면 `ALONE = True`인 파일로 나누고, 계산만 재면 `process.cpuUsage()`를 쓴다. 화면은 `isVisible`로 바로 묻지 말고 `waitForSelector`로 기다린다.
+새 시험을 만들 때: 브라우저에서 시간을 재면 `ALONE = True`인 파일로 나누고, 계산만 재면 `process.cpuUsage()`를 쓴다. 화면은 `isVisible`로 바로 묻지 말고 `waitForSelector`로 기다린다. 가짜 시계(`page.clock`)는 조회가 끝난 뒤에만 돌린다. 앱의 시간 제한도 함께 지나가기 때문이다(#331).
 
 ### 완료 증거
 
