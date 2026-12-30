@@ -6,7 +6,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 
 /** AB WORKSPACE shows the ledger at the top of 업무현황 (#277). Google is played as it is: its page, a frame of another address in it, and its refusal to be framed. */
 async function inside(browser, w) {
-  const start = async (size, { old = false, login = false, site = HOME, scheme = "light" } = {}) => {
+  const start = async (size, { old = false, login = false, site = HOME, scheme = "light", installed = false } = {}) => {
     const context = await browser.newContext({ viewport: size, locale: "ko-KR", timezoneId: "Asia/Seoul", colorScheme: scheme, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
     await context.exposeFunction("server", (name, args) => { try { return { ok: w.run(name, ...args) }; } catch (e) { return { no: e.message }; } });
     await context.addInitScript(origin => {
@@ -26,6 +26,7 @@ async function inside(browser, w) {
       if (url.origin !== site) return route.abort();
       if (site !== HOME) return html(`<iframe src="${APP}?v=ledger" width="800" height="600"></iframe>`);
       const file = path.join(DOCS, url.pathname.replace("/AB-Management-Test/", "/").replace(/\/$/, "/index.html"));
+      if (installed && file.endsWith("ledger.css")) return route.fulfill({ contentType: TYPES[".css"], body: String(require("node:fs").readFileSync(file)).replace("display-mode: standalone", "display-mode: browser") });
       return require("node:fs").existsSync(file) ? route.fulfill({ contentType: TYPES[path.extname(file)], body: require("node:fs").readFileSync(file) }) : route.fulfill({ status: 404, body: "" });
     });
     const page = await context.newPage();
@@ -94,15 +95,7 @@ async function inside(browser, w) {
       await page.clock.runFor(30000); // the wait is over: it stays
       assert.equal(await page.locator(".whole.shown").count(), 1);
       if (!i) { await page.reload(); await alone(); }
-      if (name === "pc") { // installed on a PC there is no back button of its own, so a way home stands above the ledger and not on it
-        const cdp = await page.context().newCDPSession(page), up = page.locator(".whole > .up");
-        assert.equal(await up.isVisible(), false);
-        await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
-        await up.waitFor();
-        const [link, inner] = [await up.boundingBox(), await page.locator("iframe").boundingBox()];
-        assert.ok(link.y + link.height <= inner.y && inner.y + inner.height === size.height, JSON.stringify([link, inner]));
-        await cdp.send("Emulation.setEmulatedMedia", { features: [] });
-      }
+      if (name === "pc") assert.equal(await page.locator(".whole > .up").isVisible(), false); // a browser has its own way back
       await page.goBack();
       await page.waitForSelector(".planner .month");
       assert.ok(await page.locator("nav.tabs").isVisible());
@@ -110,6 +103,18 @@ async function inside(browser, w) {
     assert.ok(tops.every(o => o === HOME), `${name}: ${tops}`);
     assert.equal(await page.evaluate(() => localStorage.length), 0);
     assert.deepEqual(page.wrong, [], name);
+    await page.context().close();
+  }
+  // Installed on a PC there is no back button, so a way home stands above the ledger and not on it. The browser cannot play an installed app, so the rule is told that it is one.
+  {
+    const page = await start({ width: 1280, height: 800 }, { installed: true }), up = page.locator(".whole > .up");
+    await page.click(".tabs a[href='#home']");
+    await page.click(".cards a:has-text('경영지원 업무현황')");
+    await page.waitForSelector(".whole.shown");
+    const [link, inner] = [await up.boundingBox(), await page.locator("iframe").boundingBox()];
+    assert.ok(link.height >= 44 && link.y + link.height <= inner.y && inner.y + inner.height === 800, JSON.stringify([link, inner]));
+    await up.click();
+    await page.waitForSelector(".planner .month");
     await page.context().close();
   }
   // The code that may not be framed yet: Google's own page fills the window, as before (#358).

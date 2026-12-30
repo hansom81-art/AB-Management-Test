@@ -124,6 +124,7 @@
 | `records/` | 비공개 개인 업무자료의 설치 안내와 코드 |
 | `plan/` | 비공개 공동 일정의 설치 안내와 코드 |
 | `app.js`, `ui.js`, `style.css` | 나머지 화면과 배치 |
+| `ledger.css` | 창 전체 대장의 배치. `style.css`는 비공개 앱의 코드에도 들어가므로 따로 둔다 |
 | `base.css` | [공통 디자인](app-design.md)의 복사본 |
 | `icons/` | 최종 승인본에서 자른 아이콘([설명](brand.md), #244) |
 
