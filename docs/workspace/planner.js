@@ -18,6 +18,7 @@ const press = (text, does, more = {}) => { const b = el("button", { type: "butto
 
 /**
  * store: { me, team, events, odd, now(), save(op) → { ok, why, code } }. save() is ok only after the record was read back.
+ * Where the server decides by account (staff/), the store also has can(e), people [{ id, name }] and tie(e), a part for administrators.
  * under(day): something to put below the list of the chosen day.
  * others(month): dated plans of the cases, so that they are shown but not written twice: [{ day, title, href, id }].
  */
@@ -92,7 +93,7 @@ export function planner({ store, others = () => [], cases = [], hint = "", under
   function look(id, message = "") {
     const e = store.events.get(id);
     if (!e || e.dropped) return close();
-    const can = mayChange(e, store.me), said = el("p", { class: "soft", role: "status" }, message), linked = cases.find(c => c.id === e.link);
+    const can = store.can ? store.can(e) : mayChange(e, store.me), said = el("p", { class: "soft", role: "status" }, message), linked = cases.find(c => c.id === e.link);
     const facts = [["시간", `${span(e)} (한국 시각)`], ["분류", PLAN_KINDS[e.kind]], ["담당", e.who || "없음"], ["장소", e.place], ["등록", `${e.by} · ${when(e.made)} · ${PLAN_VIAS[e.via]}`],
       ["완료 시각", e.doneAt && when(e.doneAt)], ["연결 안건", linked ? linked.title : e.link], ["일정 ID", e.id]];
     const to = async (state, button) => {
@@ -113,7 +114,7 @@ export function planner({ store, others = () => [], cases = [], hint = "", under
       el("dl", { class: "facts" }, facts.filter(([, v]) => v).map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v)))),
       can ? el("div", { class: "bar" }, e.state === "plan" ? change("진행 중으로", "doing") : null, e.state !== "done" && e.state !== "off" ? change("완료로", "done") : change("다시 예정으로", "plan"),
         press("고치기", () => edit(e)), drop) : el("p", { class: "soft" }, "등록한 사람, 담당자, 관리자만 고칠 수 있습니다."),
-      said,
+      said, store.tie?.(e, why => look(id, why)),
       el("details", { class: "history" }, el("summary", {}, `변경 이력 ${e.history.length}건`), el("ol", { class: "steps body" }, [...e.history].reverse().map(h => el("li", {},
         el("p", {}, `${PLAN_ACTS[h.act]} · ${h.by} · ${PLAN_VIAS[h.via]}`), soft(when(h.at)), h.changes.map(([f, a, b]) => el("p", { class: "soft" }, `${PLAN_COLUMNS[f]}: ${shown(f, a)} → ${shown(f, b)}`)))))),
       press("닫기", close));
@@ -149,7 +150,7 @@ export function planner({ store, others = () => [], cases = [], hint = "", under
     f.day1.addEventListener("change", () => { if (f.day2.value < f.day1.value) f.day2.value = f.day1.value; });
     times();
     const said = el("p", { class: "wrong", role: "alert" }), go = el("button", { type: "submit", class: "main" }, "저장");
-    const where = { title: f.title, start: f.day1, end: f.day2, kind: f.kind, state: f.state };
+    const where = { title: f.title, start: f.day1, end: f.day2, kind: f.kind, state: f.state, who: f.who };
     const form = el("form", { class: "plan-form", novalidate: "" }, el("h3", { id: "plan-title" }, e ? "일정 고치기" : "일정 등록"), hint ? el("p", { class: "soft" }, hint) : null,
       field("제목", f.title), el("div", { class: "pair" }, field("분류", f.kind), field("상태", f.state)), el("label", { class: "check" }, f.whole, "종일"),
       el("div", { class: "pair" }, el("fieldset", {}, el("legend", {}, "시작"), f.day1, f.time1), el("fieldset", {}, el("legend", {}, "종료"), f.day2, f.time2)),
@@ -162,6 +163,8 @@ export function planner({ store, others = () => [], cases = [], hint = "", under
       const time = (d, t) => (f.whole.checked ? d.value : `${d.value} ${t.value}`);
       const op = { event, act: e ? "edit" : "add", base: e?.rev ?? "", title: f.title.value.trim(), kind: f.kind.value, start: time(f.day1, f.time1), end: time(f.day2, f.time2), who: f.who.value,
         place: f.place.value.trim(), text: f.text.value.trim(), state: f.state.value, link: f.link.value };
+      const person = op.who && op.who !== e?.who && store.people?.find(p => p.name === op.who);
+      if (person) op.whoId = person.id; // the account, not only its name
       const done = await send(op);
       go.disabled = false; go.textContent = "저장";
       if (done.ok) {

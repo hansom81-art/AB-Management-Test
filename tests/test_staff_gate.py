@@ -56,6 +56,10 @@ class StaffGate(unittest.TestCase):
         done = node("tests/staff_gate.cjs")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_a_schedule_belongs_to_the_account_not_to_the_name(self):
+        done = node("tests/staff_identity.cjs")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
     def test_devices_and_accounts_in_browsers(self):
         if node("-e", "require('playwright')").returncode:
             self.skipTest("Playwright가 없습니다")

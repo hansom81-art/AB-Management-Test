@@ -231,8 +231,28 @@ async function plan(mine) {
       if (!done) return { ok: false, why: "로그인이나 권한이 바뀌어 저장하지 않았습니다." };
       use(done.all);
       return done;
+    },
+    can: e => data.me.role === "admin" || data.mine.includes(e.id),
+    /** Which accounts a schedule belongs to. Names say nothing about it, so an administrator chooses. */
+    tie(e, again) {
+      const now = data.ties?.[e.id];
+      if (!now) return null;
+      const missing = !now.by || (e.who && !now.who), said = el("p", { class: "soft", role: "status" });
+      const pick = value => { const box = el("select", {}, el("option", { value: "" }, "확인 안 됨 (관리자만 수정)"), data.people.map(p => el("option", { value: p.id }, p.name))); if (value && !data.people.some(p => p.id === value)) box.append(el("option", { value }, "지금 쓸 수 없는 계정")); box.value = value; return box; };
+      const by = pick(now.by), who = pick(now.who), go = press("계정 연결 저장", () => saving(go, said, async () => {
+        const sent = { event: e.id, base: e.rev };
+        if (by.value !== now.by) sent.by = by.value;
+        if (e.who && who.value !== now.who) sent.who = who.value;
+        if (!("by" in sent || "who" in sent)) { said.textContent = "바뀐 내용이 없습니다."; return; }
+        const done = await fetchFor(mine, "planTie", sent);
+        if (!done) return;
+        use(done.all); calendar.refresh(); again(done.ok ? "계정을 연결했습니다." : done.why);
+      }));
+      return el("details", { class: "tie" }, el("summary", {}, missing ? "계정 확인 필요" : "연결된 계정"), el("div", { class: "body staff-form" },
+        soft("이름은 표시용입니다. 여기서 고른 계정만 이 일정을 고칠 수 있습니다. 본인에게 확인한 뒤 고르세요."),
+        el("label", {}, `등록한 계정 (적힌 이름: ${e.by})`, by), e.who ? el("label", {}, `담당 계정 (적힌 이름: ${e.who})`, who) : null, said, el("div", { class: "bar" }, go)));
     } };
-  const use = all => { ahead = all.now - Date.now(); if (all.same) return false; stamp = all.stamp; Object.assign(data, replay(all.ops), { me: all.me, team: all.team }); return true; };
+  const use = all => { ahead = all.now - Date.now(); if (all.same) return false; stamp = all.stamp; Object.assign(data, replay(all.ops), { me: all.me, team: all.team, people: all.people, mine: all.mine, ties: all.ties }); return true; };
   const all = await fetchFor(mine, "planRead", { stamp });
   if (!all) return;
   use(all);
@@ -310,7 +330,7 @@ async function admin(mine) {
     if (!me.owner) f.role.disabled = true;
     const cans = Object.entries(got.cans).map(([id, name]) => { const box = el("input", { type: "checkbox", value: id }); box.checked = m ? m.can.includes(id) : true; return { id, box, row: el("label", { class: "check" }, box, name) }; });
     const note = el("p", { class: "soft", role: "status" }), go = el("button", { type: "submit", class: "main" }, "저장");
-    const panel = el("form", { class: "panel staff-form", novalidate: "" }, el("h3", { tabindex: "-1" }, m ? `${m.name} 고치기` : "직원 등록"), el("label", {}, "Google 계정 (메일 주소)", f.email), el("label", {}, "이름", f.name), soft("공동 일정의 담당 이름과 똑같이 적습니다."), el("label", {}, "부서", f.dept),
+    const panel = el("form", { class: "panel staff-form", novalidate: "" }, el("h3", { tabindex: "-1" }, m ? `${m.name} 고치기` : "직원 등록"), el("label", {}, "Google 계정 (메일 주소)", f.email), el("label", {}, "이름", f.name), soft("화면에 보이는 이름입니다. 일정의 권한은 이름이 아니라 계정으로 정합니다."), el("label", {}, "부서", f.dept),
       el("div", { class: "pair" }, el("label", {}, "역할", f.role), el("label", {}, "상태", f.on)), el("fieldset", {}, el("legend", {}, "쓸 수 있는 기능 (관리자는 전부)"), cans.map(c => c.row)),
       el("div", { class: "pair" }, el("label", {}, "업무현황 범위", f.all), el("label", {}, "볼 수 있는 부서 (쉼표로 구분)", f.depts)), note, el("div", { class: "bar" }, go, press("취소", () => form.replaceChildren())));
     panel.addEventListener("submit", event => {

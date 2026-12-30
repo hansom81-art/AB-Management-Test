@@ -2,7 +2,7 @@
 // Anyone can reach the address. Every request is therefore checked here: who, whether still approved, what for, whose.
 // Names ending in _ cannot be called from outside. What people see is never decided on the screen.
 const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/staff/";
-const ASK = "업무 요청", LOGBOOK = "관리 이력";
+const ASK = "업무 요청", LOGBOOK = "관리 이력", TIES = "일정 계정";
 const ASK_COLUMNS = ["요청 ID", "시각", "계정 번호", "요청자", "부서", "제목", "위치", "상세", "희망일", "긴급", "원본 등록"];
 const CANS = { request: "업무 요청", status: "업무현황", plan: "공동 일정", journal: "내 일지" };
 /** The owner's own addresses. Given to the owner's account only, never to another administrator or to staff. */
@@ -25,6 +25,11 @@ function locked_(work) {
 // ---- Members. One property each: Google allows 9 KB in one and 500 KB in all. ----
 const members_ = () => Object.entries(props_().getProperties()).filter(([k]) => k.startsWith("m.")).map(([, v]) => JSON.parse(v)).sort((a, b) => a.made - b.made);
 const keep_ = m => put_(`m.${m.id}`, m);
+/**
+ * The number that owns things: never a name or an address. One number belongs to one Google account (sub) for good.
+ * Another address for a member means another account, so the number changes and nothing is inherited.
+ */
+const acct_ = m => m.acct || m.id;
 const ownerMail_ = () => Session.getEffectiveUser().getEmail().toLowerCase();
 
 /** Run in the editor by the owner. Running it again changes nothing, except that it confirms the owner's own first sign-in. */
@@ -68,8 +73,8 @@ function doGet() {
 const ACTS = {
   hello: { open: true, run: hello_ }, login: { open: true, run: login_ },
   me: { run: who => view_(who) }, out: { run: out_ },
-  status: { can: "status", run: status_ }, asked: { can: "request", run: who => ({ mine: asks_().filter(a => a.by === who.id).map(show_) }) }, ask: { can: "request", run: ask_ },
-  planRead: { can: "plan", run: planRead_ }, planSave: { can: "plan", run: planSave_ },
+  status: { can: "status", run: status_ }, asked: { can: "request", run: who => ({ mine: asks_().filter(a => a.by === acct_(who)).map(show_) }) }, ask: { can: "request", run: ask_ },
+  planRead: { can: "plan", run: planRead_ }, planSave: { can: "plan", run: planSave_ }, planTie: { admin: true, run: planTie_ },
   members: { admin: true, run: () => ({ list: members_().map(card_), cans: CANS }) }, member: { admin: true, run: member_ },
   settings: { owner: true, run: settings_ }, connect: { owner: true, run: connect_ },
 };
@@ -113,6 +118,7 @@ function login_(sent) {
         stop_("wait", m.owner ? "관리자 본인 확인이 필요합니다. Apps Script 편집기에서 setup을 한 번 더 실행한 뒤 다시 로그인해 주세요." : "처음 로그인했습니다. 관리자가 본인 확인을 누르면 쓸 수 있습니다.");
       }
       m.sub = who.sub;
+      if (m.was && mine_(m.was, who.sub)) m.acct = m.was[who.sub]; // the same Google account is back: its own number again
       delete m.wait; delete m.ready;
       keep_(m);
     }
@@ -152,11 +158,15 @@ function member_(who, sent) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.email)) stop_("bad", "Google 계정의 메일 주소를 확인해 주세요.", "email");
     if (!next.name) stop_("bad", "이름을 넣어 주세요.", "name");
     if (all.some(m => m.id !== next.id && m.email === next.email)) stop_("bad", "이미 등록된 계정입니다.", "email");
-    if (all.some(m => m.id !== next.id && squeeze(m.name) === squeeze(next.name))) stop_("bad", "같은 이름이 있습니다. 일정의 담당을 구별할 수 있게 다르게 적어 주세요.", "name"); // schedules know people by name
+    if (all.some(m => m.id !== next.id && squeeze(m.name) === squeeze(next.name))) stop_("bad", "같은 이름이 있습니다. 일정의 담당을 구별할 수 있게 다르게 적어 주세요.", "name"); // for people to read: permissions never depend on it
     if (old && old.owner && (next.role !== "admin" || !next.on || next.email !== old.email)) stop_("denied", "소유자의 계정, 역할, 상태는 바꿀 수 없습니다.");
     if (!who.owner && (next.role === "admin") !== Boolean(old && old.role === "admin")) stop_("denied", "관리자 역할은 소유자만 바꿀 수 있습니다.");
     if (!who.owner && old && old.role === "admin" && old.id !== who.id) stop_("denied", "다른 관리자는 소유자만 고칠 수 있습니다.");
-    if (old && old.email !== next.email) { delete next.sub; delete next.wait; delete next.ready; }
+    if (old && old.email !== next.email) {
+      if (old.sub) next.was = { ...(old.was || {}), [old.sub]: acct_(old) };
+      next.acct = secret_().slice(0, 12);
+      delete next.sub; delete next.wait; delete next.ready;
+    }
     // Stopped, or another account: every device signed in so far is out, also after a later approval.
     if (old && (!next.on || old.email !== next.email)) next.turn = (old.turn || 0) + 1;
     keep_(next);
@@ -247,18 +257,18 @@ function ask_(who, sent) {
     if (!squash(a.title)) stop_("bad", "제목을 넣어 주세요.", "title");
     if (a.due && !realDay(a.due)) stop_("bad", "희망일을 확인해 주세요.", "due");
     const before = asks_().find(x => x.id === given.id), wants = get_("set", {}).forward;
-    if (before && before.by !== who.id) stop_("bad", "요청을 다시 열어 적어 주세요.");
+    if (before && before.by !== acct_(who)) stop_("bad", "요청을 다시 열어 적어 주세요.");
     // RAW: "=1+1" stays words and is never a formula. Who, when and from which department come from the account, not from the page.
-    if (!before) Sheets.Spreadsheets.Values.append({ values: [[given.id, new Date().toISOString(), who.id, who.name, who.dept, a.title, a.place, a.detail, a.due, a.urgent, wants ? "대기" : ""]] }, props_().getProperty("book"), `'${ASK}'!A1`, { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" });
+    if (!before) Sheets.Spreadsheets.Values.append({ values: [[given.id, new Date().toISOString(), acct_(who), who.name, who.dept, a.title, a.place, a.detail, a.due, a.urgent, wants ? "대기" : ""]] }, props_().getProperty("book"), `'${ASK}'!A1`, { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" });
     try { forward_(); } catch (error) { /* kept as waiting, and shown so: the next request tries again */ }
-    const mine = asks_().filter(x => x.by === who.id);
+    const mine = asks_().filter(x => x.by === acct_(who));
     if (!mine.some(x => x.id === given.id)) stop_("error", "저장되었는지 확인하지 못했습니다. 다시 눌러도 두 번 등록되지 않습니다.");
     return { mine: mine.map(show_) };
   });
 }
 /** What this person may see of the shared requests. Names, numbers and details go to administrators only. */
 function status_(who) {
-  const set = get_("set", {}), admin = who.role === "admin", all = asks_(), out = { mine: all.filter(a => a.by === who.id).map(show_), rows: [], set: Boolean(set.requests), scope: admin ? "all" : who.scope, now: Date.now() };
+  const set = get_("set", {}), admin = who.role === "admin", all = asks_(), out = { mine: all.filter(a => a.by === acct_(who)).map(show_), rows: [], set: Boolean(set.requests), scope: admin ? "all" : who.scope, now: Date.now() };
   const depts = Array.isArray(who.scope) ? who.scope.map(squash) : null;
   if (set.requests && (admin || !depts || depts.length)) {
     const fields = ["title", "dept", "date", "place", "due", "urgent", "status", "category", ...(admin ? ["person", "detail", "ext"] : [])];
@@ -277,28 +287,89 @@ function plan_() {
   if (!id) stop_("setup", "공동 일정이 아직 연결되지 않았습니다. 관리자에게 알려 주세요.");
   return { id, ops: planRows_(id) };
 }
+// Whose a schedule is stands in the gate's own sheet, which nobody else can write to. The names in the shared sheet are only for reading:
+// another app, GPT or a hand may have written them, and a name can pass to somebody else.
+// One row: from this version of the schedule on, these accounts registered it and are in charge. An empty one is not known: administrators only.
+const TIE_COLUMNS = ["일정 ID", "판", "그 판의 기록 시각", "등록 계정", "담당 계정", "적은 계정", "적은 시각"];
+function ties_() {
+  const out = new Map();
+  if (!props_().getProperty("ties")) return out;
+  const rows = Sheets.Spreadsheets.Values.batchGet(props_().getProperty("book"), { ranges: [`'${TIES}'!A:G`] }).valueRanges[0].values || [];
+  for (const r of rows.slice(1)) {
+    if (!out.has(r[0])) out.set(r[0], []);
+    out.get(r[0]).push({ rev: Number(r[1]), at: r[2], by: r[3] || "", who: r[4] || "" });
+  }
+  return out;
+}
+/** The caller holds the lock. */
+function tie_(who, event, rev, at, by, charge) {
+  const store = props_(), book = store.getProperty("book");
+  if (!store.getProperty("ties")) {
+    if (!Sheets.Spreadsheets.get(book, { fields: "sheets.properties(title)" }).sheets.some(s => s.properties.title === TIES)) Sheets.Spreadsheets.batchUpdate({ requests: [{ addSheet: { properties: { title: TIES } } }] }, book);
+    Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: "RAW", data: [{ range: `'${TIES}'!A1`, values: [TIE_COLUMNS] }] }, book);
+    store.setProperty("ties", "1");
+  }
+  Sheets.Spreadsheets.Values.append({ values: [[event, String(rev), at, by, charge, acct_(who), new Date().toISOString()]] }, book, `'${TIES}'!A1`, { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" });
+}
+/** The accounts behind a schedule as it is now. A row counts only if its version was really applied, and the one in charge only until somebody else's record named another. */
+function holders_(ties, e) {
+  const row = (ties.get(e.id) || []).filter(t => e.history[t.rev - 1] && e.history[t.rev - 1].at === t.at).pop();
+  if (!row) return { by: "", who: "" };
+  return { by: row.by, who: e.who && !e.history.slice(row.rev).some(h => h.changes.some(c => c[0] === "who")) ? row.who : "" };
+}
+const holds_ = (held, who) => who.role === "admin" || held.by === acct_(who) || held.who === acct_(who);
 function planAll_(who, ops) {
-  const got = { ops, me: { name: who.name, role: who.role }, team: members_().filter(m => m.on && can_(m, "plan")).map(m => m.name) };
+  const all = members_(), people = all.filter(m => m.on && can_(m, "plan")).map(m => ({ id: m.id, name: m.name })), ties = ties_(), admin = who.role === "admin";
+  const events = [...replay(ops).events.values()].filter(e => !e.dropped).map(e => ({ id: e.id, held: holders_(ties, e) })), member = number => (all.find(m => acct_(m) === number) || { id: "" }).id;
+  const got = { ops, me: { name: who.name, role: who.role }, team: people.map(p => p.name), people, mine: admin ? [] : events.filter(e => holds_(e.held, who)).map(e => e.id),
+    ...(admin ? { ties: Object.fromEntries(events.map(e => [e.id, { by: member(e.held.by), who: member(e.held.who) }])) } : {}) };
   return { ...got, stamp: web_(sha_(JSON.stringify(got))), now: Date.now() };
 }
 function planRead_(who, sent) {
   const all = planAll_(who, plan_().ops);
   return sent.stamp === all.stamp ? { same: true, now: all.now } : all;
 }
-function planSave_(who, sent) {
+function planSave_(first, sent) {
   return locked_(() => {
+    const who = allowed_(sent, ACTS.planSave); // again: it may have been taken away while waiting for the others
     const { id, ops } = plan_(), given = sent.op || {}, op = {}, now = list => planAll_(who, list);
     const refuse = ({ code, why, field }, list = ops) => ({ ok: false, code, why, field, all: now(list) });
     if (ops.some(o => o.id === given.id)) return replay(ops).odd.some(o => o.id === given.id) ? refuse({ code: "late", why: "앞의 요청이 반영되지 않았습니다. 최신 내용을 확인하고 다시 고쳐 주세요." }) : { all: now(ops) };
     for (const k of ["id", "event", "act", "base", ...PLAN_FIELDS]) op[k] = line_(given[k], 2000);
     Object.assign(op, { at: new Date().toISOString(), by: who.name, via: "app" }); // never taken from the page
-    const { events } = replay(ops), target = events.get(op.event);
-    if (op.act !== "add" && target && !mayChange(target, who)) return refuse({ code: "own", why: "등록한 사람, 담당자, 관리자만 고칠 수 있습니다." });
+    const { events } = replay(ops), target = events.get(op.event), held = target ? holders_(ties_(), target) : { by: acct_(who), who: "" };
+    if (op.act !== "add" && target && !holds_(held, who)) return refuse({ code: "own", why: "등록한 사람, 담당자, 관리자만 고칠 수 있습니다." });
     const done = judge(events, op);
     if (!done.event) return refuse(done);
+    // An unchanged name keeps the account it had, or none. Only a person chosen now, by number, is put in charge.
+    if (!target || (op.act === "edit" && done.event.who !== target.who)) {
+      const chosen = done.event.who && given.whoId ? members_().find(m => m.id === given.whoId) : null;
+      if (given.whoId && done.event.who && !(chosen && chosen.on && can_(chosen, "plan") && chosen.name === done.event.who)) return refuse({ code: "who", why: "그사이 담당의 계정이 바뀌었습니다. 담당을 다시 골라 주세요.", field: "who" });
+      tie_(who, op.event, done.event.rev, op.at, held.by, chosen ? acct_(chosen) : ""); // first: a row without its record counts for nothing
+    }
     const kept = Object.fromEntries(PLAN_FIELDS.map(f => [f, op.act === "drop" ? (f === "title" ? done.event.title : "") : done.event[f]]));
     Sheets.Spreadsheets.Values.append({ values: [rowOf({ ...op, ...kept })] }, id, `${PLAN_LOG}!A1`, { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" });
     const after = planRows_(id), good = after.some(o => o.id === op.id) && !replay(after).odd.some(o => o.id === op.id);
     return good ? { all: now(after) } : refuse({ code: "late", why: "거의 동시에 다른 기록이 들어와 반영되지 않았습니다. 최신 내용을 확인하고 다시 고쳐 주세요." }, after);
+  });
+}
+/** An administrator says which accounts a schedule belongs to: one written elsewhere, or one whose account is gone. Nothing is guessed from names. */
+function planTie_(first, sent) {
+  return locked_(() => {
+    const who = allowed_(sent, ACTS.planTie), { ops } = plan_(), e = replay(ops).events.get(sent.event), now = () => ({ all: planAll_(who, ops) });
+    if (!e || e.dropped) return { ok: false, code: "gone", why: "일정이 없거나 이미 삭제되었습니다", ...now() };
+    if (Number(sent.base) !== e.rev) return { ok: false, code: "late", why: "다른 사람이 먼저 고쳤습니다. 최신 내용을 확인하고 다시 골라 주세요", ...now() };
+    const held = holders_(ties_(), e), all = members_(), pick = (id, kept) => {
+      if (id === undefined) return kept;
+      if (id === "") return "";
+      const m = all.find(x => x.id === id);
+      if (!m || !m.on || !can_(m, "plan")) stop_("bad", "공동 일정을 쓸 수 있는 계정을 골라 주세요.");
+      return acct_(m);
+    };
+    const by = pick(sent.by, held.by), charge = e.who ? pick(sent.who, held.who) : "";
+    tie_(who, e.id, e.rev, e.history[e.rev - 1].at, by, charge);
+    const name = number => (all.find(m => acct_(m) === number) || { name: number ? "이전 계정" : "없음" }).name;
+    note_(who, "공동 일정", `계정 연결 ${e.id}: 등록 ${name(by)}, 담당 ${name(charge)}`);
+    return now();
   });
 }
