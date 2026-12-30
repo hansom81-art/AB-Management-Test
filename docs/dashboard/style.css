@@ -134,7 +134,7 @@ time { display: inline-block; max-width: 100%; } /* whole on one line if it fits
 .act .with { margin-right: 6px; padding: 2px 8px; border: 1px solid var(--edge); border-radius: 8px; color: var(--text); font-weight: 600; white-space: nowrap; }
 .quick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 14px; }
 .quick .brief dd { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.aside { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; } /* holds the text for one moment while it is copied */
+.aside { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); } /* holds the text for one moment while it is copied */
 .actions .send:not(.main) { border-color: var(--go); color: var(--go); font-weight: 600; }
 .delivery { display: flex; gap: var(--s1); align-items: baseline; margin-top: var(--s1); font-size: var(--sub); }
 .delivery a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
