@@ -52,6 +52,7 @@ function verify_(token) {
     || claims.email_verified !== true || typeof claims.sub !== "string" || !claims.sub || !claims.email || !fresh_(claims.nonce)) return null;
   const key = key_(head.kid);
   if (!key || !signed_(`${parts[0]}.${parts[1]}`, signature, decode_(key.n))) return null;
+  // Only a first sieve: Google may empty the cache at any time. login_ keeps the used ones for certain, under the lock.
   cache_().put(`n.${claims.nonce.split(".")[1]}`, "1", 3700);
-  return { sub: claims.sub, email: String(claims.email).toLowerCase(), sure: /@gmail\.com$/i.test(claims.email) || Boolean(claims.hd) }; // sure: Google itself runs this mailbox
+  return { used: `n.${claims.nonce.split(".")[1]}`, sub: claims.sub, email: String(claims.email).toLowerCase(), sure: /@gmail\.com$/i.test(claims.email) || Boolean(claims.hd) }; // sure: Google itself runs this mailbox
 }

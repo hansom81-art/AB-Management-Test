@@ -714,6 +714,8 @@ async function main() {
   await page.goBack();
   await page.waitForSelector("summary");
   await page.click(".tabs a[href='#status']");
+  await page.waitForSelector(".tabs a[href='#status'][aria-current]"); // really shown, not passed over: this screen looks for the address kept by the alerts
+  await page.waitForFunction(async () => (await indexedDB.databases()).length);
   await page.goBack();
   await page.waitForFunction(() => document.querySelector("h2.title").textContent === "AI Lab");
   await page.focus("summary");
@@ -749,7 +751,7 @@ async function main() {
   assert.deepEqual(await page.evaluate(() => Promise.all(["https://example.com/", "./", "../dashboard/"]
     .map(u => fetch(u).then(() => "sent", () => "blocked")))), ["blocked", "blocked", "blocked"]);
   assert.equal(await page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage },
-    (await indexedDB.databases()).map(d => d.name), await self.requestDoor.get() ?? null, document.cookie])), '[{},{},[],null,""]');
+    (await indexedDB.databases()).map(d => d.name), await self.requestDoor.get() ?? null, document.cookie])), '[{},{},["ab-requests"],null,""]'); // the store is opened to look, and is empty
 
   // Offline, every area opens.
   await page.context().setOffline(true);
