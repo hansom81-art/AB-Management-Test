@@ -316,8 +316,8 @@ test("everything the screen may do still passes the server", async () => {
   const out = await ask("export"), again = ready(), there = screen(again);
   assert.deepEqual(await there("import", "POST", out), { kind: "video-archive/1", created: 3, total: 3, unapproved: 0 });
   assert.equal(again.calls.filter(c => c === "bchWrite").length, 1);
-  // Coming back, every analysis carries its video's address, so that alone may differ.
-  const plain = videos => videos.map(v => ({ ...v, analyses: v.analyses.map(x => ({ ...x, analysis: { ...x.analysis, url: v.url } })) }));
+  // Coming back, every analysis carries its video's address, and videos of the same moment have no order.
+  const plain = videos => [...videos].sort((x, y) => String(x.url) < String(y.url) ? -1 : 1).map(v => ({ ...v, analyses: v.analyses.map(x => ({ ...x, analysis: { ...x.analysis, url: v.url } })) }));
   assert.deepEqual(plain((await there("export")).videos), plain(out.videos));
   assert.equal((await there(`videos/${ID}`)).newer, "pending");
   for (const v of (await there("videos")).videos) await there(`videos/${v.id}`, "DELETE");
