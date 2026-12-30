@@ -31,7 +31,7 @@
 |---|---|
 | 웹 앱을 소유자 권한으로 실행 | 직원에게 시트 편집권을 주지 않는다. [공동 일정](shared-schedule.md#권한)의 "팀원이 시트를 직접 고칠 수 있다"는 한계가 이 경로에는 없다 |
 | `Session` 대신 ID 토큰 | 소유자 권한으로 실행하면 방문자의 메일이 비어 있을 수 있다([Session](https://developers.google.com/apps-script/reference/base/session)) |
-| 서명을 서버에서 직접 확인 | Google은 `tokeninfo` 주소를 디버깅용으로만 안내한다([토큰 확인](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)). 서명, `aud`, `iss`, `exp`, 한 번만 쓰는 `nonce`를 본다 |
+| 서명을 서버에서 직접 확인 | Google은 `tokeninfo` 주소를 디버깅용으로만 안내한다([토큰 확인](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)). 서명, `aud`, `iss`, `exp`, 한 번만 쓰는 `nonce`를 본다. 쓴 번호는 캐시가 아니라 스크립트 속성에 잠금 안에서 적는다. 캐시는 일찍 비워질 수 있다(#368) |
 | 메일이 아니라 `sub`로 계정을 기억 | 메일 주소는 바뀔 수 있다. Gmail이나 회사 계정이 아닌 메일은 첫 로그인을 관리자가 확인한다 |
 | 관리자는 `setup`을 실행한 계정 | 먼저 로그인한 사람이 관리자가 되지 않는다 |
 | 일지는 본인의 Drive | 관리자의 시트에 두면 앱이 막아도 관리자가 시트를 열어 읽을 수 있다. 이 앱이 만든 파일만 쓰는 권한(`drive.file`)만 묻는다 |
@@ -69,7 +69,7 @@
 
 | 단계 | 상태 |
 |---|---|
-| 모의 시험(지어낸 계정, 실제 RSA 서명, 실제 서버 코드, 여러 브라우저) | 완료. `tests/test_staff_gate.py`. 일정의 소유는 `tests/staff_identity.cjs` |
+| 모의 시험(지어낸 계정, 실제 RSA 서명, 실제 서버 코드, 여러 브라우저) | 완료. `tests/test_staff_gate.py`. 일정의 소유는 `tests/staff_identity.cjs`, 로그인의 일회성은 `tests/staff_signin.cjs` |
 | QR을 실제 해독기로 읽기 | 완료(zxing-cpp) |
 | 실제 Google 로그인, Apps Script와의 통신, Drive 허용 창 | 미확인. 계정에서 한 번 준비해야 한다 |
 | 실제 직원 사용 | 하지 않음 |
@@ -82,6 +82,8 @@
 2. 시험용 일정 하나를 직원 계정으로 등록하면 `일정 계정` 탭이 생기고 한 줄이 적힌다. 다른 직원 계정에는 고치는 버튼이 없다.
 3. 공동 일정 시트와 `AB 웍스 직원 요청` 시트를 직원에게 공유하지 않았다.
 4. 직원이 고쳐야 하는 기존 일정은 관리자가 본인에게 확인하고 계정을 연결했다.
+5. 이 서버는 `모든 사용자`가 부를 수 있고 소유자 권한으로 실행된다. 기존의 비공개 앱들과 다른 방식이므로 **계정 소유자와 직장이 승인하기 전에는 배포하거나 실제 자료를 연결하지 않는다.**
+6. 로그인 유지 정보는 같은 `github.io` 주소의 다른 앱과 분리되지 않는다([한계](#한계)). 이대로 쓸지, 전용 주소를 만들지 승인할 때 함께 정한다.
 
 ## 고칠 때
 

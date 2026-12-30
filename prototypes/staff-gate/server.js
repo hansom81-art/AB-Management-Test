@@ -107,6 +107,7 @@ function login_(sent) {
   const who = verify_(sent.token);
   if (!who) stop_("login", "Google 로그인을 확인하지 못했습니다. 다시 로그인해 주세요.");
   return locked_(() => {
+    if (props_().getProperty(who.used)) stop_("login", "이미 쓴 로그인입니다. 다시 로그인해 주세요.");
     const all = members_();
     let m = all.find(x => x.sub === who.sub);
     if (!m) {
@@ -126,6 +127,8 @@ function login_(sent) {
     const now = Date.now(), store = props_(), open = Object.entries(store.getProperties()).filter(([k]) => k.startsWith("s.")).map(([k, v]) => ({ k, ...JSON.parse(v) }));
     const own = open.filter(s => s.m === m.id && s.until > now).sort((a, b) => b.until - a.until);
     open.filter(s => !(s.until > now)).concat(own.slice(9)).forEach(s => store.deleteProperty(s.k)); // ten devices at most
+    Object.entries(store.getProperties()).filter(([k, v]) => k.startsWith("n.") && !(Number(v) > now)).forEach(([k]) => store.deleteProperty(k));
+    store.setProperty(who.used, String(now + 3700e3)); // longer than the number itself is good for
     const session = secret_(); // only its fingerprint is kept
     put_(`s.${web_(sha_(session))}`, { m: m.id, turn: m.turn || 0, until: now + (sent.stay === true ? 30 * 864e5 : 12 * 3600e3) });
     return { session, ...view_(m) };
