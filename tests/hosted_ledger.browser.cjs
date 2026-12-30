@@ -6,7 +6,8 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 
 /** AB WORKSPACE shows the ledger at the top of 업무현황 (#277). Google is played as it is: its page, a frame of another address in it, and its refusal to be framed. */
 async function inside(browser, w) {
-  const start = async (size, { old = false, login = false, site = HOME, scheme = "light", installed = false } = {}) => {
+  const start = async (size, how = {}) => {
+    const { login = false, site = HOME, scheme = "light", installed = false } = how; // `how.old` may change while the page is open
     const context = await browser.newContext({ viewport: size, locale: "ko-KR", timezoneId: "Asia/Seoul", colorScheme: scheme, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
     await context.exposeFunction("server", (name, args) => { try { return { ok: w.run(name, ...args) }; } catch (e) { return { no: e.message }; } });
     await context.addInitScript(origin => {
@@ -20,7 +21,7 @@ async function inside(browser, w) {
       if (url.origin === "https://script.google.com") {
         if (login) return route.fulfill({ status: 302, headers: { location: "https://accounts.google.com/signin" } });
         const out = w.code_("doGet")({ parameter: Object.fromEntries(url.searchParams) });
-        return html(`<body style="margin:0"><iframe src="${APPS}/page${url.search}" style="position:absolute;border:0;width:100%;height:100%"></iframe>`, old || out.frames !== "all" ? { "X-Frame-Options": "SAMEORIGIN" } : {});
+        return html(`<body style="margin:0"><iframe src="${APPS}/page${url.search}" style="position:absolute;border:0;width:100%;height:100%"></iframe>`, how.old || out.frames !== "all" ? { "X-Frame-Options": "SAMEORIGIN" } : {});
       }
       if (url.origin === APPS) return html(w.code_("doGet")({ parameter: Object.fromEntries(url.searchParams) }).html);
       if (url.origin !== site) return route.abort();
@@ -105,6 +106,68 @@ async function inside(browser, w) {
     assert.deepEqual(page.wrong, [], name);
     await page.context().close();
   }
+  // Every other way to the ledger inside the app keeps to the app too, and leads back to where it was opened (#362).
+  const STATUS = ".tabs a[href='#status']", ways = [
+    ["#status", ".live.shown > .button", ".live.shown"], ["#status", ".launch a:has-text('업무 대장')", ".live.shown"], ["#work/requests", "main a:has-text('업무 대장에서 요청 보기')", ".views"]];
+  for (const [name, size] of [["phone", { width: 390, height: 844 }], ["cover", { width: 344, height: 882 }], ["fold", { width: 884, height: 1104 }], ["pc", { width: 1280, height: 800 }]]) {
+    const page = await start(size), tops = [];
+    page.on("framenavigated", f => { if (f === page.mainFrame()) tops.push(new URL(f.url()).origin); });
+    for (const [from, press, back] of ways) for (let i = 0; i < 2; i++) { // the first time, and again
+      await page.evaluate(h => { location.hash = h; }, from);
+      await page.waitForSelector(back);
+      await page.click(press);
+      await page.waitForSelector(".whole.shown");
+      const f = ledger(page);
+      await f.getByText("닫은 동안 적은 요청").first().waitFor();
+      assert.deepEqual(await page.locator("iframe").boundingBox(), { x: 0, y: 0, ...size }, `${name} ${press}`);
+      // The details: a department, a state, one request, the search. None of them leaves the page.
+      await f.locator("[data-v=dept]").click();
+      await f.locator("[data-pick]").first().click();
+      await f.locator("#kpi [data-status]").first().click();
+      await f.locator("#list details summary").first().click();
+      await f.locator("[data-v=goods]").click();
+      await f.locator("[data-v=dept]").click();
+      assert.equal(page.context().pages().length, 1, `${name} ${press}: no other window`);
+      await page.goBack();
+      await page.waitForSelector(back);
+      assert.equal(await page.evaluate(() => location.hash), from);
+    }
+    assert.ok(tops.every(o => o === HOME), `${name}: ${tops}`);
+    // The request screen changes things, so Google keeps it out of other pages: it still opens by itself, in its own window, from both places.
+    assert.notEqual(w.code_("doGet")({ parameter: {} }).frames, "all");
+    await page.evaluate(() => { location.hash = "#work/requests"; });
+    await page.waitForSelector(`main a[href="${APP}"][target=_blank]`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `requests-${name}.png`) });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
+    await page.click("main a:has-text('업무 대장에서 요청 보기')");
+    await page.waitForSelector(".whole.shown");
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), ledger(page).locator("#requests").click()]);
+    await tab.waitForURL(APP);
+    assert.equal(await page.locator(".whole.shown").count(), 1); // the ledger stays behind it
+    assert.deepEqual(page.wrong, [], name);
+    await page.context().close();
+  }
+  // The code that may not be framed: the same press ends at Google's own address, as before, and back leads to where it was pressed. After two refusals 업무현황 still tries,
+  // so once the code is changed one look there ends the direct way.
+  {
+    const how = { old: true }, page = await start({ width: 390, height: 844 }, how);
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => { location.hash = "#work/requests"; });
+      await page.waitForSelector(".views");
+      await page.click("main a:has-text('업무 대장에서 요청 보기')");
+      if (i < 2) { await page.waitForSelector(".whole .waiting"); await new Promise(r => setTimeout(r, 300)); await page.clock.runFor(21000); }
+      await page.waitForURL(`${APP}?v=ledger`);
+      await page.goBack();
+      await page.waitForSelector(".views");
+      assert.equal(await page.evaluate(() => location.hash), "#work/requests");
+    }
+    how.old = false; // the code is changed
+    await page.click(STATUS);
+    await page.waitForSelector(".live.shown");
+    await page.click(".live > .button");
+    await page.waitForSelector(".whole.shown");
+    await page.context().close();
+  }
   // Installed on a PC there is no back button, so a way home stands above the ledger and not on it. The browser cannot play an installed app, so the rule is told that it is one.
   {
     const page = await start({ width: 1280, height: 800 }, { installed: true }), up = page.locator(".whole > .up");
@@ -113,8 +176,15 @@ async function inside(browser, w) {
     await page.waitForSelector(".whole.shown");
     const [link, inner] = [await up.boundingBox(), await page.locator("iframe").boundingBox()];
     assert.ok(link.height >= 44 && link.y + link.height <= inner.y && inner.y + inner.height === 800, JSON.stringify([link, inner]));
+    assert.equal(await up.innerText(), "‹ 홈");
     await up.click();
     await page.waitForSelector(".planner .month");
+    await page.click(STATUS);
+    await page.click(".live.shown > .button");
+    await page.waitForSelector(".whole.shown");
+    assert.equal(await up.innerText(), "‹ 업무현황");
+    await up.click();
+    await page.waitForSelector(".live.shown");
     await page.context().close();
   }
   // The code that may not be framed yet: Google's own page fills the window, as before (#358).
