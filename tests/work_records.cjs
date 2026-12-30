@@ -258,14 +258,13 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   }
   const wrote = R.replayDays(R.recOps([Object.values(R.REC_COLUMNS), ...real])), theirs = wrote.days.get("2026-12-28");
   assert.deepEqual([wrote.odd, theirs.result, theirs.calls, theirs.runs[0].excluded.personal, R.searchDays(wrote.days, { left: "1" }).map(i => i.type).sort()], [[], "ok", "ok", 1, ["next", "todo"]]);
-  // What the user is asked in docs/guides/records-link.json (#342), with the made-up rows that GPT wrote to the two real sheets on 2026-12-29:
+  // The step the user did for #342, with the made-up rows that GPT wrote to the two real sheets on 2026-12-29:
   // only the address is missing, and the schedule GPT put on the calendar by hand must not pass for the one that came by itself.
-  const guide = require("../docs/guides/records-link.json"), own = "[합성] 가상 회의실 조명 점검", auto = "[합성] 가상 조명 점검 방문";
+  const own = "[합성] 가상 회의실 조명 점검", auto = "[합성] 가상 조명 점검 방문";
   const joined = world("work-records"), before = "GPT 글", id = "SYNTHETIC-shared-schedule-0342";
   joined.as(OWNER).setup();
   const cell = joined.tabs["설정"].findIndex(r => r[0] === "공동 일정 시트 주소");
   assert.deepEqual([joined.tabs["설정"][cell][1], joined.tabs["설정"][2][1]], ["", "아니오"]);
-  assert.ok(guide.steps.some(s => s.do.includes(`(B${cell + 1})`)));
   joined.tabs["기록"].push(["gpt-20261229-342", "2026-12-29", "채팅에서 저장", "2026-12-29 15:05", JSON.stringify({ synthetic: true, result: "ok", summary: "", scope: reach({ chats: "part", web: "none" }), excluded: { personal: 0, sensitive: 0 },
     items: [item({ title: own, state: "done" }), item({ type: "next", title: auto, state: "plan", due: "2026-12-30", time: "14:00", end: "15:00", place: "가상 건물" })] })]);
   const hand = ["gpt-20261229-342-cal", "gpt-20261229-342-event", "등록", "2026-12-29 16:10", "관리자", before, "", own, "점검", "2026-12-30 14:00", "2026-12-30 15:00", "가상 담당", "가상 회의실", "", "예정", ""];
@@ -282,6 +281,18 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
     const rows = cal.tabs["기록"].slice(1);
     assert.deepEqual([rows.map(r => [r[7], r[5]]), rows[0], seen()], [[[own, before], [auto, "업무자료"]], hand, ["등록", ""]]);
   }
-  assert.ok(guide.result.includes(auto) && guide.result.includes("달력 등록") && guide.good.includes(own));
+  // As on 2026-12-30 (#349): the address is there, but real records were allowed too. Then the made-up schedule never comes, however
+  // long one waits and also when the page is opened, and that is not a broken timer. A record that is not made up does go over.
+  cal.tabs["기록"].splice(2); joined.tabs["설정"][2][1] = "예";
+  for (const wait of [1, 2, 3]) joined.as(OWNER).sync();
+  assert.deepEqual([cal.tabs["기록"].slice(1), seen()], [[hand], ["", ""]]);
+  const made = joined.tabs["기록"].at(-1), plain = JSON.parse(made[4]), other = "가상 배관 점검 방문";
+  joined.tabs["기록"].push(["gpt-20261229-349", ...made.slice(1, 4), JSON.stringify({ ...plain, synthetic: false, items: [{ ...plain.items[1], title: other }] })]);
+  joined.as(OWNER).sync();
+  assert.deepEqual(cal.tabs["기록"].slice(2).map(r => [r[7], r[5]]), [[other, "업무자료"]]);
+  // Only with the setting back does the waiting made-up record go over by itself, once.
+  joined.tabs["기록"].pop(); cal.tabs["기록"].splice(2); joined.tabs["설정"][2][1] = "아니오";
+  joined.as(OWNER).sync(); joined.as(OWNER).sync();
+  assert.deepEqual(cal.tabs["기록"].slice(2).map(r => [r[7], r[5]]), [[auto, "업무자료"]]);
   console.log("work records checks passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });

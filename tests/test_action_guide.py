@@ -85,17 +85,11 @@ echo "WARNING: hidden-warning" >&2; printf "%b\\n" "$SAYS" >&2; exit "$CODE"
             self.assertIn("그대로: 확인 중 오류 (종료 코드 1)\n키 설정을 빼고: ChatGPT 로그인 (종료 코드 0)", seen)
 
     def test_a_guide_does_not_ask_again_for_what_was_done(self):
-        """#342: both apps of #302 are installed, so only the address is asked. #340: the ping and the login check of #298 were done,
-        and a login code must not pass another AI."""
+        """#342, #349: both apps of #302 are installed and joined, so neither is asked. #340: the ping and the login check of #298
+        were done, and a login code must not pass another AI."""
         read = lambda name: (ROOT / "docs/guides" / name).read_text(encoding="utf-8")
-        self.assertFalse((ROOT / "docs/guides/records-install.json").exists())
-        guide = json.loads(read("records-link.json"))
-        steps = json.dumps(guide["steps"], ensure_ascii=False)
-        for done in ("script.new", "setup", "배포", "링크 등록", "실제 자료 허용"):
-            self.assertNotIn(done, steps)
-        self.assertIn("공동 일정 시트 주소", steps)
-        self.assertTrue(any("실제 자료 허용" in p and "아니오" in p for p in guide["prepare"]))
-        self.assertNotRegex(json.dumps(guide), r"spreadsheets/d/|/macros/s/")
+        for done in ("records-install.json", "records-link.json"):
+            self.assertFalse((ROOT / "docs/guides" / done).exists(), done)
         for path in REAL:
             self.assertNotRegex(read(path.name).lower(), "codex|device-auth", path.name)
         page = (ROOT / "docs/workspace/records/index.html").read_text(encoding="utf-8")
