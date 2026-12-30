@@ -124,7 +124,7 @@ let given = null;
 function draw() {
   given = handed(location.hash);
   if (given !== null) history.replaceState(null, "", "#status"); // the addresses do not stay in the address bar
-  const where = place(location.hash), now = where.area;
+  const where = location.hash === "#ledger" ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
   $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(HUBS).map(([id, h]) => [id, h.tab])]
     .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : HUBS[id]?.under.includes(now) ? { "aria-current": "true" } : {}) }, name)));
   $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "ledger" ? [connect()] : HUBS[now] ? hub(now) : area(where)));

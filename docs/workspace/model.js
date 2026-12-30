@@ -134,7 +134,7 @@ export const shift = (month, by) => {
 export function place(hash) {
   const [area, view = "", id = ""] = hash.slice(1).split("/");
   if (area === "systems") return { area: "status" }; // the address before #274
-  if (Object.hasOwn(HUBS, area) || area === "ledger") return { area };
+  if (Object.hasOwn(HUBS, area)) return { area };
   if (area === "records") return { area, day: /^(?:20\d\d-\d\d-\d\d|todo)$/.test(view) ? view : "" };
   if (!Object.hasOwn(AREAS, area)) return { area: "home" };
   if (area === "projects" && view) return { area, view: "case", id: view };
