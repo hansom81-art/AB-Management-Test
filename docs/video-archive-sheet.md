@@ -12,7 +12,22 @@ Firebase와 Starter Tier는 업무 목적 사용만 허용해 보류했다(#108,
 | [한도](https://developers.google.com/apps-script/guides/services/quotas) | 일반 계정(gmail.com)의 한도를 따로 공개함. 1회 6분, 동시 실행 30개, 속성 읽기·쓰기 하루 50,000회 |
 | [접근](https://developers.google.com/apps-script/manifest/web-app-api-executable) | `MYSELF`는 배포한 계정만 열 수 있음 |
 
-**약관 원문은 이 환경에서 막혀 공식 사이트의 검색 결과로만 대조했다.** 제한이 없다는 증명이 아니므로 설치하기 전에 GPT가 두 약관의 원문을 대조한다. 병원·환자 자료는 넣지 않는다.
+GPT가 2026-12-30에 두 약관의 원문을 열어 대조했고 업무 목적 한정 조항을 발견하지 못했다([C-8214277850](https://github.com/hansom81-art/AB-Management-Test/issues/347#issuecomment-8214277850)). Claude의 환경에서는 원문이 막혀 있다. **약관 준수 전체의 보증도, 실제 개인 자료를 넣어도 된다는 허가도 아니다.** 병원·환자 자료는 넣지 않는다.
+
+### 정책과 코드의 대조
+
+정책의 내용은 GPT가 원문에서 확인한 것이고(위 댓글), 코드 쪽은 `tests.test_video_sheet`가 지킨다.
+
+| 요건 | 코드 |
+|---|---|
+| [사용자 데이터 정책](https://developers.google.com/terms/api-services-user-data-policy): 정확한 고지 | 화면 위의 `개인정보와 저장 위치`. 저장하는 것과 곳, 보내지 않는 것, 백업, 삭제의 한계 |
+| 같은 정책: 최소 권한 | `drive.file`과 `userinfo.email`만. 더하면 시험이 실패한다 |
+| 같은 정책: 보안 | `MYSELF`와 `USER_DEPLOYING`, 호출마다 본인 확인, 오류에 시트 주소를 넣지 않음, 브라우저에 남기지 않음 |
+| [Drive API 약관](https://developers.google.com/workspace/drive/api/terms): 앱 콘텐츠의 Drive 백업 제한 | **Drive API를 부르지 않는다.** 부르는 것은 Sheets API의 `create`, `batchUpdate`, `values.batchGet`, `values.batchUpdate`뿐이다. `drive.file`은 이 호출에 쓰는 권한의 이름이다 |
+
+- **주 저장소와 백업은 다르다.** 주 저장소는 네이티브 Google 시트 하나이다. 백업은 사용자가 `전체 내보내기`를 누를 때 브라우저가 이 기기에 만드는 파일이고, 복원은 그 파일을 직접 넣는 것이다. 내보내는 동안 서버는 읽기만 하고 시트와 드라이브에 아무것도 쓰지 않는다.
+- 자동 백업, 드라이브로 보내는 백업, 시트의 사본 만들기는 넣지 않는다. 내려받은 폴더를 드라이브와 동기화할지는 사용자가 정한다.
+- [Sheets API](https://developers.google.com/workspace/sheets/api/limits)는 추가 요금이 없고 한도를 넘으면 거절된다. 결제 계정을 연결하지 않으므로 요금이 생길 곳이 없다.
 
 ## 구조
 
@@ -27,6 +42,7 @@ BCH 화면(app.js 그대로) → 보관 규칙(records.js, model.js) → store.j
 | `sheet/server.js` | 본인 확인, 시트 읽기와 쓰기. `setup`은 처음 한 번만 시트를 만든다 |
 | `sheet/client.js` | 화면과 서버의 연결. 거부되면 화면을 비운다 |
 | `sheet/build.py 폴더` | 위의 것을 `Code.gs`와 `appsscript.json`으로 만든다. 설치하지 않는다 |
+| `sheet/install/` | 사용자가 붙여 넣을 완성본. 코드를 바꾸면 `build.py`로 다시 만들며, 다르면 시험이 실패한다 |
 
 - 시트의 `영상`과 `분석` 탭에 문서 하나를 한 줄로 둔다. 바꿀 때마다 새 표시를 붙이고, 읽었을 때의 표시와 다르면 쓰지 않는다. 여러 줄의 변경은 한 요청으로 보내 [모두 되거나 모두 안 된다](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate).
 - 권한은 `drive.file`(이 스크립트가 만든 파일만)과 `userinfo.email`(본인 확인) 두 개이다. AB 업무용 스크립트, 시트, 권한과 섞지 않는다.
@@ -82,11 +98,20 @@ BCH 화면(app.js 그대로) → 보관 규칙(records.js, model.js) → store.j
 
 ## 알아 둘 것
 
-- 삭제해도 시트의 **버전 기록**에는 이전 내용이 남을 수 있다. 완전히 없애려면 백업을 새 시트에 옮기고 이전 시트를 휴지통에서도 지운다.
+- 삭제해도 시트의 **버전 기록**에는 이전 내용이 남을 수 있다. [Google 안내](https://support.google.com/docs/answer/190843)의 검색 결과로는 개인 계정에서 버전 기록을 지울 수 있고 되돌릴 수 없다(실제 화면은 미확인). 그 단추가 없으면 백업을 새로 설치한 보관함에 넣고 이전 시트를 휴지통에서도 지운다. 내려받은 백업 파일은 따로 지운다.
 - 시트를 직접 고치거나 정렬하지 않는다. 같은 이름이 두 줄이면 추측하지 않고 멈춘다.
 - 시트는 [1,000만 칸](https://support.google.com/drive/answer/37603)까지이다. 한 줄이 62칸이므로 약 16만 줄이다.
 - `GPT 검수 자료 복사`를 눌러 붙여넣으면 그 내용이 GPT로 간다.
 
+## 어디까지 되었나
+
+| 구분 | 상태 |
+|---|---|
+| 화면, 저장, 백업, 거부의 코드 | 준비됨. 합성 자료와 모의 Google에서만 확인 |
+| 실제 Google 설치, 권한 허용, 접근 거부, 속도 | **안 함.** 본인만 할 수 있음 |
+| 독립 PWA | **불가.** 홈 바로가기만 가능 |
+| 무인 수집과 `tick` | **미완료.** 연결 설계만 있고 실행 장소와 예약이 없음 |
+
 ## 사용자가 할 일
 
-**지금은 없다.** 쓰기로 정하면 [GPT의 약관 원문 대조](#개인-용도에-쓸-수-있는가) 뒤에 사용자만 할 수 있는 일은 한 번의 설치이다. 새 스크립트에 코드를 붙여 넣고, `setup`을 실행해 권한을 허용하고, "나만"으로 배포한다. 그때 [안내 기준](action-guide.md)대로 단계별 안내를 만들고 합성 자료부터 넣는다.
+쓰기로 정했을 때만 💻 노트북에서 [단계별 안내](guides/bch-sheet.json)대로 한 번 설치하고, 지어낸 영상 하나로 등록, 재조회, 백업, 비로그인·다른 계정 거부, 삭제와 버전 기록을 본다. 설치와 권한 허용은 본인만 한다. 결과를 확인하기 전에는 실제 자료를 넣지 않는다.

@@ -46,6 +46,10 @@ const analysis = { schema: "video-analysis/1", synthetic: true, url: LINK, provi
   let context = await start("owner"), page = await open(context);
   await page.app.locator("text=아직 영상이 없습니다").waitFor();
   assert.match(await page.app.locator("#mode").textContent(), /본인만 보는 비공개 보관함/);
+  await page.app.locator("#privacy summary").click();
+  assert.match(await page.app.locator("#privacy").textContent(), /드라이브에 자동 백업하지 않습니다.*버전 기록.*병원·환자 자료/);
+  if (shots) await page.screenshot({ path: `${shots}/sheet-privacy.png` });
+  await page.app.locator("#privacy summary").click();
   await tab(page, "등록");
   await page.app.locator("input[type=url]").fill("https://youtu.be/SYNTH-demo1?si=x");
   await page.app.locator("button:text-is('등록하기')").click();
@@ -80,9 +84,12 @@ const analysis = { schema: "video-analysis/1", synthetic: true, url: LINK, provi
 
   // The backup is saved as a file, and what is left in the browser holds nothing.
   await tab(page, "등록");
+  const before = w.calls.length, kept = w.text();
   const [download] = await Promise.all([page.waitForEvent("download"), page.app.locator("text=전체 내보내기 (JSON)").click()]);
   const backup = JSON.parse(fs.readFileSync(await download.path(), "utf8"));
   assert.deepEqual([backup.videos.length, backup.videos[0].analyses[0].review.decision], [1, "approved"]);
+  // The backup goes to this device only: the server is asked to read, and the sheet stays as it was.
+  assert.deepEqual([[...new Set(w.calls.slice(before))].filter(n => !/^bch(Read|Page)$/.test(n)), w.text() === kept, w.created], [[], true, 1]);
   await download.delete();
   const stores = await page.in().evaluate(async () => [localStorage.length, sessionStorage.length, document.cookie, (await caches.keys()).length, (await indexedDB.databases()).length, (await navigator.serviceWorker.getRegistrations().catch(() => [])).length]);
   assert.deepEqual(stores, [0, 0, "", 0, 0, 0]);

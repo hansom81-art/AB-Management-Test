@@ -2,6 +2,7 @@
 """Joins the archive's own screen, its rules and server.js into one Code.gs for Apps Script. See docs/video-archive-sheet.md.
 
 python3 build.py FOLDER    writes Code.gs and appsscript.json there. Nothing is installed or sent.
+python3 build.py install   the copy that docs/guides/bch-sheet.json asks the owner to paste. Run it after every change.
 """
 import base64
 import hashlib
