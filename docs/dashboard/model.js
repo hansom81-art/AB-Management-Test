@@ -229,6 +229,7 @@ export const PASSING = ["pending", "unknown"];
 /** Checks that are still running are verification, not trouble. */
 const heldAs = (hold, label) => PASSING.includes(hold) ? { tab: "verify", tone: "wait", label } : { tab: "trouble", tone: "bad", label };
 
+const OVERTIME = "정체 · 제한 시간 초과";
 const AUTO = "PR 병합 대기 · AI 처리 대상";
 /** A request without a device and exact steps is not the user's turn yet: an AI has to finish it first (#301). */
 const UNGUIDED = "조치 안내 보완 필요 · AI 처리 대상";
@@ -277,7 +278,7 @@ function judge(issue, rec, pull, heir, mail, now, verdict) {
   if (ACTIVE.includes(rec.state)) {
     if (!issue.open && now - rec.beat > LIMIT.dead) return as("past", "off", "작업 중 닫힘 · 완료 기록 없음");
     if (now - rec.beat > LIMIT.dead) return as("trouble", "bad", "실행 미확인 · 작동 신호 끊김");
-    if (now - (rec.resumed || rec.created) > LIMIT.total) return as("trouble", "bad", "정체 · 제한 시간 초과");
+    if (now - (rec.resumed || rec.created) > LIMIT.total) return as("trouble", "bad", OVERTIME);
     if (mail === "waiting") return as("trouble", "wait", "GPT 답변 대기");
     if (quiet(rec, now)) return as("active", "wait", "실행 미확인 · 작동 신호만 있음");
     if (pull?.state === "open") return as("verify", "go", "PR 제출 · 검증 중");
@@ -351,6 +352,23 @@ function nextOf(status, rec, pull, child, mail, warned, evidence) {
   return child ? as(`후속 #${child}에서 이어집니다.`, "child") : as(null, "issue");
 }
 
+/**
+ * What kind of help moves this work on (#366), so that nobody has to choose an AI. null: it moves by itself, or nothing is known.
+ * Only the state decides. Words from issues and comments never do. Who does what: TASKS in help.js.
+ */
+function taskOf(status, rec, pull, mail) {
+  if (status.tab === "decide") return "user";
+  if (!["trouble", "verify"].includes(status.tab)) return null;
+  if (status.label === UNGUIDED) return "guide";
+  if (status.label === AUTO) return "merge";
+  if (pull?.state === "open" && HOLD[pull.hold] && !ACTIVE.includes(rec?.state) && rec?.state !== "queued") return PASSING.includes(pull.hold) ? null : "repair";
+  if (!rec) return pull ? "judge" : "rerun";
+  if (rec.state === "queued") return "rerun";
+  if (ACTIVE.includes(rec.state)) return status.tone !== "bad" ? null : status.label === OVERTIME ? "investigate" : "rerun";
+  if (status.tab === "verify" || rec.spared || (rec.pr && !pull && rec.state !== "failed")) return "verify";
+  return mail ? { silent: "answer", stuck: "rerun" }[mail] ?? null : "investigate";
+}
+
 /** What the card asks of the user, or null. Unknown facts stay null and are shown as unknown. */
 function askOf(issue, status, rec, pull, next, asked, hidden, ended) {
   const decide = status.tab === "decide", merge = decide && pull?.state === "open";
@@ -387,7 +405,7 @@ function mergeAsks(cards) {
     const kept = first.get(c.ask.same);
     if (!kept) { first.set(c.ask.same, c); continue; }
     kept.ask.also.push(c.number);
-    Object.assign(c, { ask: null, status: { tab: "past", tone: "off", label: `같은 조치 · #${kept.number}에 표시` },
+    Object.assign(c, { ask: null, task: null, status: { tab: "past", tone: "off", label: `같은 조치 · #${kept.number}에 표시` },
       next: { text: `#${kept.number} 카드의 조치를 하면 됩니다.`, to: "issue", who: "사용자" } });
   }
   return cards;
@@ -428,7 +446,7 @@ function progressOf(rec, status, stages, warnings) {
 /** A request that could not be checked is not repeated as if it were still true. */
 function unverified(card) {
   if (card.status.tab !== "decide") return card;
-  return { ...card, ask: null, status: { tab: "trouble", tone: "wait", label: "최신 상태 미확인" },
+  return { ...card, ask: null, task: null, status: { tab: "trouble", tone: "wait", label: "최신 상태 미확인" },
     next: { text: "연결되면 자동으로 다시 확인합니다. 그 전에는 할 일로 보지 않습니다.", to: card.next.to, who: null } };
 }
 
@@ -507,6 +525,7 @@ export function build(rawIssues, comments, now, { checks = new Map(), stale = fa
       record: rec?.url ?? null, beat: rec?.attempt ? rec.beat : null,
       lastStep,
       steps: (rec?.history || []).map(h => ({ at: h.at, ...describe(h.event, hidden) })),
+      left: hidden ? null : rec?.left ?? null, task: taskOf(status, rec, pull, mail),
       stages, progress: progressOf(rec, status, stages, warnings), warnings,
       next, ask: askOf(issue, status, rec, pull, next, asked, hidden,
         verdict?.verdict ?? (heir?.status.tab === "done" ? `후속 #${child} · ${heir.status.label}` : null)), talk: hidden ? null : issue.talk,

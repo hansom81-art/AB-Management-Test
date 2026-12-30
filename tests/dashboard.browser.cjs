@@ -112,8 +112,10 @@ async function main() {
         assert.equal(await card.locator("textarea").isVisible(), false); // folded until asked for
         for (const f of await card.locator(".fold > summary").all()) await f.click();
         await card.locator("textarea").waitFor();
-        const asks = await card.locator(".send").allTextContents();
-        assert.deepEqual(asks, ["done", "past"].includes(tab) ? [] : ["GPT에게 조치 요청", "Claude에게 조치 요청"]);
+        // One filled button at most, chosen by the state (#366). The other AI is there for who looks for it.
+        const main = await card.locator(".act .main").allTextContents(), other = await card.locator("[id^=pick-send]").allTextContents();
+        assert.deepEqual([main, other], { active: [[], ["복사하고 GPT 열기", "복사하고 Claude 열기"]], done: [[], []], decide: [["바로 조치하기"], ["복사하고 GPT 열기", "복사하고 Claude 열기"]],
+          verify: [[], ["복사하고 GPT 열기", "복사하고 Claude 열기"]], trouble: [[], ["복사하고 GPT 열기", "복사하고 Claude 열기"]], past: [[], []] }[tab], `${name} ${tab}`);
         assert.deepEqual(await card.locator("h3").allTextContents().then(all => all.filter(t => /^(GPT|Claude)$/.test(t))), ["GPT", "Claude"]);
         assert.match(await card.textContent(), /메시지 복사GPT 열기Claude (세션 )?열기/);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${tab} opened`);
@@ -178,7 +180,7 @@ async function main() {
       await page.click("#tab-past"); // draws the cards again
       assert.deepEqual(await page.$$eval(".chips", all => all.map(c => c.textContent)), ["#907#908", "#921#916#917+3", "#906#901#905+2", "", "#924"]);
       await page.click("#chip-921");
-      assert.match(await page.innerText("#where"), /답하지 않음[^]*정체 · GPT 답변 없음[^]*멈춘 이유\s*무료 등급 확인 필요[^]*GPT에게 조치 요청\s*Claude에게 조치 요청/);
+      assert.match(await page.innerText("#where"), /답하지 않음[^]*정체 · GPT 답변 없음[^]*멈춘 이유\s*무료 등급 확인 필요[^]*복사하고 GPT 열기[^]*질문 답변 · ChatGPT에서 전송 한 번/);
       assert.doesNotMatch(await page.innerText("#where"), /위치|담당|\?/);
       assert.deepEqual(await page.$$eval("#overview-way > li.here", all => all.map(l => l.className)), ["who-gpt here"]);
       const panel = await page.locator("#where").boundingBox();
@@ -627,7 +629,15 @@ async function main() {
       assert.match(await page.textContent("#device-907"), /💻노트북에서만 가능/);
       assert.match(await page.textContent("#device-908"), /💻📱둘 다 가능/);
       if (shots) await page.locator("#cards").screenshot({ path: `${shots}/${name}-devices.png` });
-      await page.click("#device-907");
+      // On a phone a laptop's work can be taken along; the steps can still be read there (#366).
+      if (phone) {
+        assert.equal(await page.textContent("#do-907"), "노트북용 지시 복사");
+        await page.click("#do-907");
+        await page.waitForSelector("#said:has-text('노트북으로 보내')");
+        assert.match(await page.evaluate(() => navigator.clipboard.readText()), /노트북에서만 가능[^]*#guide-907[^]*echo "합성 스위치"/);
+      }
+      const steps = page.locator(".card:has(#more-907)").getByText(phone ? "순서 보기" : "바로 조치하기", { exact: true });
+      await steps.click();
       await page.waitForSelector("#guide[open]");
       assert.equal(await page.textContent("#guide-title"), "저장소 설정에서 합성 스위치를 켜세요.");
       assert.deepEqual(await page.locator("#guide h3").allTextContents(), ["준비물", "순서", "이렇게 나오면 정상", "다르게 나오면", "다 했으면"]);
@@ -661,19 +671,23 @@ async function main() {
       await page.evaluate(() => { location.hash = "#guide-904"; });
       await page.waitForSelector("#said:has-text('지금 할 조치가 없습니다')");
       await page.click("#more-907");
-      await card.getByText("바로 조치하기", { exact: true }).click();
+      await steps.click();
       await page.waitForSelector("#guide[open]");
       await page.click("#guide-close");
       // Both requests open filled in, and stay unproven until a record says otherwise (#199).
       await context.route(/github\.com\/.*issues\/new/, route => route.fulfill({ body: "form" }));
-      for (const [ai, host, words] of [["GPT", "chatgpt.com", /전송을 눌러야/], ["Claude", "github.com", /이슈 등록을 눌러야/]]) {
-        const [popup] = await Promise.all([context.waitForEvent("page"), card.getByText(`${ai}에게 조치 요청`, { exact: true }).click()]);
+      await page.click("#fold-907-pick");
+      for (const [ai, host, words] of [["GPT", "chatgpt.com", /전송을 눌러야/], ["Claude", "github.com", /GitHub에서 등록을 눌러야/]]) {
+        const [popup] = await Promise.all([context.waitForEvent("page"), card.getByText(`복사하고 ${ai} 열기`, { exact: true }).click()]);
         await popup.waitForURL(u => u.host === host);
         assert.match(decodeURIComponent(popup.url()), new RegExp(`N-907-${ai.toLowerCase()}-`));
+        const text = new URL(popup.url()).searchParams.get(ai === "GPT" ? "q" : "body");
         await popup.close();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), text);
         await card.getByText(`${ai} · 전달 미확인`).waitFor();
+        await page.waitForTimeout(1600); // a press this soon after another one is the same press
         assert.match(await card.textContent(), words);
-        assert.equal(await card.getByText(`${ai} 요청 화면 다시 열기`).count(), 1);
+        assert.equal(await card.getByText(`다시 복사하고 ${ai} 열기`).count(), 1);
       }
       if (shots) await card.screenshot({ path: `${shots}/${name}-sent.png` });
       await page.click("#fold-907-words");
@@ -719,6 +733,135 @@ async function main() {
       await context.close();
     }
 
+    // One press from the folded card (#366): who gets it is chosen, the whole request is copied, and the place opens. Nothing is really sent.
+    await Promise.all([["360", 360, 780, 1], ["390", 390, 844, 1], ["unfolded", 690, 829, 1], ["pc", 1280, 800, 0]].map(async ([name, width, height, touch]) => {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "ko-KR", serviceWorkers: "block", hasTouch: Boolean(touch), deviceScaleFactor: shots ? 2 : 1 });
+      const page = await context.newPage(), opened = [];
+      page.setDefaultTimeout(10000);
+      await context.route(/chatgpt\.com|github\.com\/.*issues\/new/, route => { opened.push(route.request().url()); return route.fulfill({ body: "form" }); });
+      // Each page keeps its own clipboard here, because the four sizes run at the same time.
+      const watch = () => page.evaluate(() => {
+        window.copies = [];
+        const real = document.execCommand.bind(document);
+        document.execCommand = name => { if (window.refuse) return false; const ok = real(name); window.copies.push([ok, window.taken]); return ok; };
+        document.addEventListener("copy", event => { window.taken = event.clipboardData.getData("text/plain"); });
+        navigator.clipboard.writeText = words => window.refuse ? Promise.reject(new Error("denied")) : (window.copies.push([true, words]), Promise.resolve());
+      });
+      await page.goto(`${url}?demo=1`);
+      await page.waitForSelector(".card");
+      await watch();
+      const card = n => page.locator(`.card:has(#more-${n})`), press = locator => touch ? locator.tap() : locator.click();
+      const last = () => page.evaluate(() => window.copies.at(-1)), field = address => { const u = new URL(address).searchParams; return u.get("q") ?? u.get("body"); };
+      // Nothing is opened to see why, what to do, and one big button, and all of it is within the screen.
+      for (const tab of ["decide", "trouble"]) {
+        await page.click(`#tab-${tab}`);
+        const seen = await page.$$eval(".card", all => all.map(c => { const main = [...c.querySelectorAll(".main")], b = main[0]?.getBoundingClientRect(), l = c.getBoundingClientRect();
+          return { open: c.querySelector("details").open, mains: main.length, high: b?.height, inside: !b || (b.x >= 0 && b.right <= innerWidth && l.right <= innerWidth), tall: l.height,
+            words: c.querySelector(".quick")?.textContent }; }));
+        assert.ok(seen.every(c => !c.open && c.mains <= 1 && c.inside && c.tall < height), `${name} ${tab}: ${JSON.stringify(seen)}`);
+        assert.ok(seen.filter(c => c.mains).every(c => c.high >= 56 && /멈춘 이유/.test(c.words)));
+        assert.equal(seen.filter(c => c.mains).length, tab === "decide" ? 2 : 5);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (shots) await page.locator("#cards").screenshot({ path: `${shots}/one-${name}-${tab}.png` });
+      }
+      assert.deepEqual(await page.$$eval(".act .send", all => all.map(a => a.id.slice(5) + (a.closest(".act").querySelector(".with") ? " with Claude" : ""))),
+        ["GPT-921", "Claude-906", "GPT-916 with Claude", "GPT-917 with Claude", "GPT-918 with Claude"]);
+      for (const [n, ai, host] of [[921, "GPT", "chatgpt.com"], [906, "Claude", "github.com"], [916, "GPT", "chatgpt.com"]]) {
+        await page.waitForTimeout(1600);
+        const before = opened.length, [popup] = await Promise.all([context.waitForEvent("page"), press(card(n).locator(".act .send"))]);
+        await popup.waitForURL(u => u.host === host);
+        const [ok, words] = await last();
+        assert.ok(ok);
+        assert.equal(words, field(popup.url()), `${name} ${n}: copied and filled in are the same`);
+        assert.match(words, new RegExp(`#${n} [^]*요청 ID: N-${n}-${ai.toLowerCase()}-`));
+        await popup.close();
+        assert.match(await card(n).locator(".act").textContent(), new RegExp(`다시 복사하고 ${ai} 열기[^]*전달 미확인[^]*지시를 복사했습니다`));
+        assert.equal(opened.length, before + 1);
+        await press(card(n).locator(".act .send")); // the second of two quick presses does nothing
+        await page.waitForTimeout(150);
+        assert.equal(opened.length, before + 1, `${name} ${n}: pressed twice`);
+      }
+      // The user acted: GPT checks first and hands the repair to Claude, still from one place.
+      await page.click("#tab-decide");
+      await press(page.locator("#done-907"));
+      assert.match(await card(907).locator(".quick").textContent(), /확인 요청 보내기복사하고 GPT 열기Claude 협업조치 확인 뒤 재개/);
+      if (shots) await card(907).screenshot({ path: `${shots}/one-${name}-acted.png` });
+      await press(page.locator("#done-907"));
+      // Copying refused: the whole text is there, selected, with a way on. Nothing was opened and nothing counts as sent.
+      await page.click("#tab-trouble");
+      await page.evaluate(() => { window.refuse = true; });
+      await page.waitForTimeout(1600);
+      const before = opened.length;
+      await press(card(917).locator(".act .send"));
+      const box = page.locator("#raw-GPT-917");
+      await box.waitFor();
+      assert.equal(opened.length, before);
+      assert.deepEqual(await box.evaluate(t => [t.selectionStart, t.selectionEnd === t.value.length, document.activeElement === t, /요청 ID: N-917/.test(t.value)]), [0, true, true, true]);
+      assert.match(await card(917).textContent(), /복사되지 않음/);
+      assert.doesNotMatch(await card(917).textContent(), /전달 미확인/);
+      if (shots) await card(917).screenshot({ path: `${shots}/one-${name}-refused.png` });
+      const [by] = await Promise.all([context.waitForEvent("page"), press(card(917).getByText("ChatGPT 열기", { exact: true }).first())]);
+      await by.close();
+      // The page did not open: the text is copied, and the same button tries again. (The first way to copy is refused, so the page is opened by the app itself.)
+      await page.evaluate(() => { document.activeElement.blur(); window.refuse = false; document.execCommand = () => false; window.realOpen = window.open; window.open = () => null; });
+      await page.waitForTimeout(1600);
+      await press(card(918).locator(".act .send"));
+      await card(918).getByText("화면이 열리지 않음").waitFor();
+      await page.evaluate(() => { window.open = window.realOpen; });
+      await page.waitForTimeout(1600);
+      const [again] = await Promise.all([context.waitForEvent("page"), press(card(918).locator(".act .send"))]);
+      await again.waitForURL(u => u.host === "chatgpt.com");
+      await again.close();
+      await card(918).getByText("전달 미확인").waitFor();
+      // Coming back later: what was opened is still known, and it is still not called delivered or copied.
+      await page.reload();
+      await page.waitForSelector(".card");
+      assert.match(await card(918).locator(".act").textContent(), /다시 복사하고 GPT 열기[^]*GPT · 전달 미확인 · ChatGPT에서/);
+      await context.close();
+    }));
+
+    // The state changed on GitHub after the card was drawn: the press looks again and does not copy the old request. Another session has it.
+    {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ko-KR", serviceWorkers: "block" });
+      const page = await context.newPage(), opened = [];
+      page.setDefaultTimeout(10000);
+      await page.clock.install();
+      await context.route(/chatgpt\.com|issues\/new/, route => { opened.push(1); return route.fulfill({ body: "form" }); });
+      const { demo } = await import("../docs/dashboard/demo.js");
+      let taken = false, down = false;
+      await context.route("https://api.github.com/**", async route => {
+        if (down) return route.abort();
+        const data = demo(Date.now()), at = route.request().url(), iso = new Date().toISOString();
+        if (taken) {
+          const { deliveries } = await import("../docs/dashboard/help.js"), { build, readComment } = await import("../docs/dashboard/model.js");
+          const c = build(data.issues, data.comments.map(readComment).filter(Boolean), Date.now()).cards.find(x => x.number === 906);
+          data.issues.push({ ...data.issues[0], number: 990, title: "합성 요청", body: `후속: #906\n요청: ${deliveries(c)[1].id}\n구분: 시험`, created_at: iso, updated_at: iso });
+        }
+        return route.fulfill({ status: 200, headers: headers({ "content-type": "application/json", "x-ratelimit-remaining": "50", "x-ratelimit-limit": "60", "x-ratelimit-reset": String(Math.round(Date.now() / 1000) + 3600) }),
+          body: JSON.stringify(at.includes("/comments") ? data.comments : at.includes("/pulls/") ? data.pulls[0] : data.issues) });
+      });
+      await page.goto(url);
+      await page.waitForSelector(".card");
+      await page.click("#tab-trouble");
+      const send = page.locator("#send-Claude-906");
+      await send.waitFor();
+      await page.evaluate(() => { window.copies = 0; document.addEventListener("copy", () => { window.copies++; }); });
+      taken = true;
+      await page.clock.fastForward(20e3);
+      await send.click();
+      await page.waitForSelector("#said:has-text('상태가 바뀌었습니다')");
+      assert.equal(await send.count(), 0);
+      assert.match(await page.locator(".card:has(#more-906)").textContent(), /Claude · 등록됨 · 수신 전/);
+      // Without a connection nothing is copied either.
+      down = true;
+      await page.waitForTimeout(100);
+      await page.clock.fastForward(20e3);
+      await page.locator("#send-GPT-916").click();
+      await page.waitForSelector("#said:has-text('확인하지 못해 복사하지 않았습니다')");
+      assert.deepEqual([opened.length, await page.evaluate(() => window.copies)], [0, 0]);
+      await context.close();
+    }
+
     // A request that ended at the user again: no button until the user says it is done (#230).
     site.change = (name, body) => name === "demo.js" ? body.replace("  issue(908,", `  issue(990, "다시 확인한 요청 — 조치 요청", 40, "후속: #907\\n요청: N-907-claude-0000000\\n구분: 시험");
   record(990, "blocked", [[39, "accepted"], [30, "blocked"]], 30, { reason: "본인만 가능", needs: "권한", action: "설정 글 붙여 넣기", purpose: "합성", guide: { ...GUIDE, device: "phone" } });
@@ -730,14 +873,16 @@ async function main() {
       await page.goto(`${url}?demo=1`);
       await page.click("#tab-decide");
       await page.click("#more-990");
-      const card = page.locator(".card:has(#more-990)"), ask = card.getByText(/에게 조치 요청$/), mark = card.locator(".senders button");
+      const card = page.locator(".card:has(#more-990)"), ask = card.locator(".send"), mark = card.locator("#done-990");
       assert.equal(await ask.count(), 0);
-      assert.match(await card.locator(".senders").textContent(), /GPT와 Claude: 이미 다시 확인했고[^]*조치했다고 표시/);
+      await page.click("#fold-990-pick");
+      assert.match(await card.textContent(), /GPT와 Claude: 이미 다시 확인했고/);
       if (shots) await card.screenshot({ path: `${shots}/settled-${width}.png` });
       await mark.click();
       await ask.first().waitFor();
-      assert.equal(await ask.count(), 2);
-      assert.match(decodeURIComponent(await ask.last().getAttribute("href")), /조치했다고\+?\s?표시함/);
+      assert.deepEqual(await ask.allTextContents(), ["복사하고 GPT 열기", "복사하고 Claude 열기"]);
+      assert.match(await card.locator(".act").textContent(), /^복사하고 GPT 열기Claude 협업/);
+      assert.match(decodeURIComponent(await ask.first().getAttribute("href")), /조치했다고\+?\s?표시함/);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await context.close();
     }

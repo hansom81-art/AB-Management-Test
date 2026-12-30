@@ -123,13 +123,19 @@ time { display: inline-block; max-width: 100%; } /* whole on one line if it fits
 .actions { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .actions a, .actions button { flex: 1 1 auto; }
 .actions .main, .actions .copy { flex: 1 0 100%; }
-.k-done .actions .main, .k-wait .actions .main { flex: 1 1 auto; background: transparent; color: var(--text); font-weight: 500; border-color: var(--edge); }
+.k-done .actions .main:not(.send), .k-wait .actions .main:not(.send) { flex: 1 1 auto; background: transparent; color: var(--text); font-weight: 500; border-color: var(--edge); }
 .actions .copy { border-color: var(--go); color: var(--go); font-weight: 600; }
 /* The detail screen (#199): three facts, one action, two requests. The rest is folded. */
 .brief dt { flex-basis: 5.5em; } .brief dd { font-weight: 600; }
-.senders .actions a { flex: 1 1 9em; min-width: 0; padding: 8px 10px; }
-.actions .send { border-color: var(--go); color: var(--go); font-weight: 600; }
-.actions .sent { border-color: var(--line); }
+/* One big button per card (#366), also while the card is folded. Everything next to it is quiet. */
+.act { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+.act .actions .main { min-height: 56px; border-radius: 28px; font-size: 1.0625rem; font-weight: 700; }
+.act .quiet, .act [aria-pressed] { border-color: transparent; color: var(--go); }
+.act .with { margin-right: 6px; padding: 2px 8px; border: 1px solid var(--edge); border-radius: 8px; color: var(--text); font-weight: 600; white-space: nowrap; }
+.quick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 14px; }
+.quick .brief dd { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.aside { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); } /* holds the text for one moment while it is copied */
+.actions .send:not(.main) { border-color: var(--go); color: var(--go); font-weight: 600; }
 .delivery { display: flex; gap: var(--s1); align-items: baseline; margin-top: var(--s1); font-size: var(--sub); }
 .delivery a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .fold { border-top: 1px solid var(--line); } details .fold { margin-top: var(--s1); }
@@ -324,7 +330,6 @@ footer { margin-top: var(--s3); padding-top: var(--s1); border-top: 1px solid va
 .device-icon { font-size: 1.5rem; line-height: 1; }
 .device.d-laptop, .device.d-both { background: var(--text); color: var(--bg); }
 .device.d-laptop .device-icon { font-size: 2rem; }
-.device-more { font-size: var(--sub); font-weight: 600; text-decoration: underline; }
 .card > .device { margin-top: 18px; }
 #guide { width: min(100% - 16px, 720px); max-height: calc(100dvh - 16px); padding: var(--s2); overscroll-behavior: contain; background: var(--bg); }
 #guide .top { display: flex; gap: var(--s1); align-items: center; } #guide .top h2 { flex: 1; min-width: 0; outline: none; }

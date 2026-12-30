@@ -60,3 +60,11 @@ export const hiddenGuide = (device, url) => ({
   trouble: [{ see: "이슈가 열리지 않음", fix: "GitHub에 로그인했는지 확인합니다." }],
   done: "이슈에 적힌 완료 기준을 확인한 뒤 NEXUS에서 표시합니다.", checked: "이슈의 기록 참고",
 });
+
+/** The whole guide as text, to take it to the device where it has to be done (#366). */
+export const guideText = (guide, action, address) => [
+  `[NEXUS 조치 안내] ${action}`, `기기: ${DEVICES[guide.device].label}`, `안내 화면: ${address}`,
+  "", "준비물", ...guide.prepare.map(p => `- ${p}`),
+  "", "순서", ...guide.steps.flatMap((s, i) => [`${i + 1}. ${s.do}: ${s.where}`, s.link ? `   ${s.link}` : null, ...(s.copy ?? []).flatMap(c => [`[${c.name}]`, c.text]), s.same ? `   ${s.same}` : null]),
+  "", `정상: ${guide.good}`, ...guide.trouble.map(t => `문제: ${t.see} → ${t.fix}`), `다 했으면: ${guide.done}`,
+].filter(l => l !== null).join("\n");
