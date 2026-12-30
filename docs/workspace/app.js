@@ -116,14 +116,15 @@ function area(where) {
   return [head, list.length ? el("ul", { class: "list" }, list) : none(id)];
 }
 
-let given = null;
+let given = null, before = { href: "#home", name: "홈" }; // where the ledger was opened from
 function draw() {
   given = handed(location.hash);
   if (given !== null) history.replaceState(null, "", "#status"); // the addresses do not stay in the address bar
   const where = location.hash === "#ledger" ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
   $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(HUBS).map(([id, h]) => [id, h.tab])]
     .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : HUBS[id]?.under.includes(now) ? { "aria-current": "true" } : {}) }, name)));
-  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "ledger" ? [connect()] : HUBS[now] ? hub(now) : area(where)));
+  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "ledger" ? [connect(before)] : HUBS[now] ? hub(now) : area(where)));
+  if (now !== "ledger") before = { href: location.hash || "#home", name: AREAS[now]?.name ?? HUBS[now]?.tab ?? (now === "records" ? "개인 업무자료" : "홈") };
   $("sample").hidden = !AREAS[now];
   $("sample").textContent = sample ? "예시 숨기기" : "예시 보기";
   $("receive").hidden = now !== "work" || !sample;

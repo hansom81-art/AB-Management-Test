@@ -279,20 +279,20 @@ async function opens(browser, url) {
     await page.reload();
     await page.waitForSelector(".launch a");
     assert.deepEqual(await ready.evaluateAll(all => all.map(a => [a.textContent, a.href, a.target, a.rel])),
-      [["업무 대장 (자동 확인)", LEDGER, "_blank", "noopener noreferrer"], ["관리 대시보드 (Claude)", BOARD, "_blank", "noopener noreferrer"], ["원본 업무 시트 (Google Sheets)", SHEET, "_blank", "noopener noreferrer"]]);
+      [["업무 대장 (자동 확인)", `${url}#ledger`, "", ""], ["관리 대시보드 (Claude)", BOARD, "_blank", "noopener noreferrer"], ["원본 업무 시트 (Google Sheets)", SHEET, "_blank", "noopener noreferrer"]]);
     await shot("set");
 
-    // Each opens its own new tab, without telling where it came from. The services are played here.
+    // The dashboard and the sheet open their own new tab, without telling where it came from. The services are played here.
     const asked = [];
     await page.context().route(/^https:\/\/(docs\.google\.com|script\.google\.com|claude\.ai)\//, route => { asked.push(route.request()); return route.fulfill({ contentType: "text/html", body: "<title>played</title>" }); });
-    for (const [i, address] of [LEDGER, BOARD, SHEET].entries()) {
-      const [tab] = await Promise.all([page.context().waitForEvent("page"), ready.nth(i).click()]);
+    for (const [i, address] of [BOARD, SHEET].entries()) {
+      const [tab] = await Promise.all([page.context().waitForEvent("page"), ready.nth(i + 1).click()]);
       await tab.waitForLoadState();
       assert.equal(tab.url(), address);
       assert.equal(await tab.evaluate(() => window.opener), null);
       await tab.close();
     }
-    assert.deepEqual(asked.filter(r => r.isNavigationRequest() && r.headers()["sec-fetch-dest"] !== "iframe").map(r => r.headers().referer), [undefined, undefined, undefined]);
+    assert.deepEqual(asked.filter(r => r.isNavigationRequest() && r.headers()["sec-fetch-dest"] !== "iframe").map(r => r.headers().referer), [undefined, undefined]);
     assert.match(page.url(), /#status$/);
 
     // Change one, cancel, delete one, delete both.
@@ -324,7 +324,7 @@ async function opens(browser, url) {
     }
     // A phone that gets the alerts opens the ledger without registering it (#271). What is kept there is checked as well.
     await page.evaluate(() => localStorage.clear());
-    for (const [app, links] of [["https://example.com/macros/s/SYNTHETIC/exec", []], [APP, [["업무 대장 (자동 확인)", LEDGER]]]]) {
+    for (const [app, links] of [["https://example.com/macros/s/SYNTHETIC/exec", []], [APP, [["업무 대장 (자동 확인)", `${url}#ledger`]]]]) {
       await page.evaluate(a => self.requestDoor.set(a), app);
       await page.reload();
       await page.waitForSelector(".system");
@@ -354,7 +354,8 @@ async function opens(browser, url) {
     await page.click("text=링크 등록");
     await page.fill("textarea", sent);
     await page.click("button[type=submit]");
-    assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [LEDGER]);
+    assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [`${url}#ledger`]);
+    assert.equal(JSON.parse(await kept()).requests.ledger, LEDGER);
     assert.equal(await real(), APP);
     // Another device opens the link instead (#334). Nothing is kept before the person saves, what was there stays, and no server sees an address.
     const seen = [];
@@ -366,7 +367,8 @@ async function opens(browser, url) {
     assert.doesNotMatch(await kept(), /SYNTHETICsynthetic1234/);
     await shot("given");
     await page.click("button[type=submit]");
-    assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [LEDGER, BOARD, SHEET]);
+    assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [`${url}#ledger`, BOARD, SHEET]);
+    assert.equal(JSON.parse(await kept()).requests.ledger, LEDGER);
     await page.click(".tabs a[href='#status']");
     await page.waitForSelector(".system");
     await give(encodeURIComponent(BOARD));
