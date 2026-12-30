@@ -68,25 +68,64 @@ async function inside(browser, w) {
     assert.deepEqual(page.wrong, [], name);
     await page.context().close();
   }
-  // From the home screen the ledger is the whole window, also with the code that may not be framed yet, and going back leads home (#358).
-  for (const [name, size, how] of [["phone", { width: 390, height: 844 }], ["fold", { width: 884, height: 1104 }, { old: true }], ["pc", { width: 1280, height: 800 }]]) {
-    const page = await start(size, how);
+  // From the home screen the ledger is the whole window and the app is not left, so Google's own page is never the one on top (#360).
+  for (const [name, size] of [["phone", { width: 390, height: 844 }], ["cover", { width: 344, height: 882 }], ["fold", { width: 884, height: 1104 }], ["pc", { width: 1280, height: 800 }]]) {
+    const page = await start(size), tops = [];
+    page.on("framenavigated", f => { if (f === page.mainFrame()) tops.push(new URL(f.url()).origin); });
     await page.click(".tabs a[href='#home']");
-    for (let i = 0; i < 2; i++) { // the first time, and again
-      await page.click(".cards a:has-text('경영지원 업무현황')");
-      await page.waitForURL(`${APP}?v=ledger`);
-      await page.waitForSelector("iframe");
+    const alone = async () => {
+      await page.waitForSelector(".whole.shown");
       const f = ledger(page);
       await f.getByText("닫은 동안 적은 요청").first().waitFor();
       assert.deepEqual(await page.locator("iframe").boundingBox(), { x: 0, y: 0, ...size }, name);
+      assert.equal(await page.locator("header, nav, footer, .waiting").filter({ visible: true }).count(), 0, name);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), name);
       assert.ok(await f.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
       assert.ok(await f.locator("#kpi").isVisible() && await f.locator("[data-v=find]").isVisible(), `${name}: the counts, the departments and the search`);
+      await f.locator("[data-v=find]").click(); // it takes presses
+      await f.locator("#q").waitFor();
+      await f.locator("[data-v=dept]").click(); // the ledger remembers its last view
       assert.equal(page.context().pages().length, 1);
+    };
+    for (let i = 0; i < 2; i++) { // the first time, and again
+      await page.click(".cards a:has-text('경영지원 업무현황')");
+      await alone();
       if (SHOTS && !i) await page.screenshot({ path: path.join(SHOTS, `alone-${name}.png`) });
+      await page.clock.runFor(30000); // the wait is over: it stays
+      assert.equal(await page.locator(".whole.shown").count(), 1);
+      if (!i) { await page.reload(); await alone(); }
+      if (name === "pc") { // installed on a PC there is no back button of its own, so a way home stands above the ledger and not on it
+        const cdp = await page.context().newCDPSession(page), up = page.locator(".whole > .up");
+        assert.equal(await up.isVisible(), false);
+        await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
+        await up.waitFor();
+        const [link, inner] = [await up.boundingBox(), await page.locator("iframe").boundingBox()];
+        assert.ok(link.y + link.height <= inner.y && inner.y + inner.height === size.height, JSON.stringify([link, inner]));
+        await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+      }
       await page.goBack();
       await page.waitForSelector(".planner .month");
+      assert.ok(await page.locator("nav.tabs").isVisible());
     }
+    assert.ok(tops.every(o => o === HOME), `${name}: ${tops}`);
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
     assert.deepEqual(page.wrong, [], name);
+    await page.context().close();
+  }
+  // The code that may not be framed yet: Google's own page fills the window, as before (#358).
+  {
+    const size = { width: 884, height: 1104 }, page = await start(size, { old: true });
+    await page.click(".tabs a[href='#home']");
+    await page.click(".cards a:has-text('경영지원 업무현황')");
+    await page.waitForSelector(".whole .waiting");
+    await new Promise(r => setTimeout(r, 300));
+    await page.clock.runFor(21000);
+    await page.waitForURL(`${APP}?v=ledger`);
+    await ledger(page).getByText("닫은 동안 적은 요청").first().waitFor();
+    assert.deepEqual(await page.locator("iframe").boundingBox(), { x: 0, y: 0, ...size });
+    await page.goBack();
+    await page.waitForSelector(".planner .month");
+    assert.deepEqual(page.wrong, []);
     await page.context().close();
   }
   // The code before this one, or no login: no empty or broken frame, but one press and the reason.

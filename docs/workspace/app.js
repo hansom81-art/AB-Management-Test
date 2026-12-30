@@ -9,7 +9,7 @@ import collected from "./recorddemo.js";
 import { planSync } from "./recordplan.js";
 import { replayDays } from "./records.js";
 import { recorder } from "./recordview.js";
-import { connect, handed, ledgerApp, planApp, recordApp, systems } from "./systems.js";
+import { connect, handed, planApp, recordApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -72,12 +72,8 @@ function records({ day }) {
       beside: d => (recordApp(d) ? outside(recordApp(d), "이 날의 실제 자료 열기") : null) })];
 }
 
-/** One press shows the ledger alone, in this window, so that going back leads here (#358). #ledger takes its address once where this device does not know it. */
-function ledgerCard(h) {
-  const card = el("a", { class: "item", href: "#ledger" }, icon("status"), el("span", { class: "words" }, el("strong", {}, h.name), soft("부서별 업무 요청 대장. 업무일지 등은 ‘업무현황’ 탭")));
-  ledgerApp().then(url => { if (url) card.href = url; });
-  return card;
-}
+/** One press shows the ledger alone, in this window, so that going back leads here (#358, #360). #ledger takes its address once where this device does not know it. */
+const ledgerCard = h => el("a", { class: "item", href: "#ledger" }, icon("status"), el("span", { class: "words" }, el("strong", {}, h.name), soft("부서별 업무 요청 대장. 업무일지 등은 ‘업무현황’ 탭")));
 function home() {
   const shown = open(data), all = days(shown.cases), real = planApp();
   const others = month => [...all].filter(([d]) => d.startsWith(month)).flatMap(([d, list]) => list.filter(e => e.plan && e.case.stage !== "done")
