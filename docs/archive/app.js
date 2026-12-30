@@ -20,6 +20,7 @@ const WHY = {
   forbidden: "Gemini가 요청을 거절했습니다(403). 키의 권한이나 영상의 공개 여부를 확인해 주세요.", not_available: "영상이나 분석 모델을 찾을 수 없습니다.",
   bad_request: "Gemini가 요청을 처리하지 못했습니다. 비공개 영상이거나 너무 길 수 있습니다.", unreachable: "여러 번 시도했지만 응답이 없습니다.",
   incomplete: "분석이 중간에 끊겨 저장하지 않았습니다.", bad_answer: "분석 결과의 형식이 맞지 않아 저장하지 않았습니다.",
+  later: "다른 저장이 진행 중이라 하지 못했습니다. 잠시 뒤 다시 눌러 주세요.", sheet: "보관함 시트가 직접 고쳐져 읽을 수 없습니다. 시트의 버전 기록에서 이전 상태로 되돌려 주세요.",
   offline: "프로그램에 연결하지 못했습니다. 실행 중인지, 인터넷이 되는지 확인해 주세요.",
   not_public_test: "공개 시험 연결은 정해진 시험 영상만 분석합니다. 이 영상의 주소는 보내지 않았습니다.", free_tier: "Gemini 무료 연결에는 공개 시험 영상만 보냅니다. 이 영상의 주소는 보내지 않고 보관만 했습니다.", relay: "공개 시험 연결이 응답하지 않습니다.",
   provider: "분석 중 오류가 났습니다.", internal: "프로그램 오류로 분석하지 못했습니다.", interrupted: "프로그램이 꺼져 분석이 중단됐습니다. 다시 분석해 주세요.",
@@ -147,6 +148,7 @@ const MODE = {
   "gemini-relay": "공개 시험: 정해진 시험 영상만 분석하며 주소와 결과가 공개 기록에 남습니다. 다른 주소는 보내지 않고 보관만 합니다.",
   demo: "바꾼 내용은 저장되지 않고 새로 고치면 사라집니다. 시연 영상 1개의 대표 이미지와, 재생을 누른 영상만 YouTube에서 불러옵니다.",
   keep: "보관만 하고 분석하지 않습니다. 재생, YouTube에서 열기, 제목 가져오기를 누를 때만 그 영상의 번호가 YouTube로 갑니다.",
+  private: "본인만 보는 비공개 보관함입니다. 기록은 내 Google 시트에만 저장하고 분석하지 않습니다. 'YouTube에서 열기'를 누를 때만 YouTube로 갑니다.",
   mock: "시험판: 합성 예시만 분석하며 외부로 보내지 않습니다.",
 };
 const showMode = name => { provider = name; $("mode").textContent = MODE[name] || ""; };
@@ -362,7 +364,7 @@ function player(v) {
   if (!watchable(v)) return [el("div", { className: "player" }, picture(v)),
     v.id.startsWith("yt-") ? el("p", { className: "soft" }, "합성 예시라서 재생할 원본이 없습니다.") : link(v.url, "원본 영상 열기", "jump")];
   const box = el("div", { className: v.tall ? "player tall" : "player" }, picture(v));
-  if (provider !== "mock") box.append(button("▶ 재생", () => box.replaceChildren(el("iframe", {
+  if (!["mock", "private"].includes(provider)) box.append(button("▶ 재생", () => box.replaceChildren(el("iframe", {
     src: `https://www.youtube-nocookie.com/embed/${v.id.slice(3)}?autoplay=1&playsinline=1&rel=0`, title: v.title,
     allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
     referrerPolicy: "strict-origin-when-cross-origin", // YouTube refuses to play for a page it cannot name.
@@ -408,7 +410,7 @@ async function videoPage(id) {
     a ? el("div", { className: "split" }, el("div", { className: "pane" }, findings(v, a)), el("div", { className: "pane" }, review(v), facts(v, a))) : null,
     editor(v),
     el("div", { className: "row" },
-      v.url && !busy && analysing() && !REFUSED.includes(v.error) ? [a?.missing?.length ? start("빠진 구간만 분석", true, "main") : null, start(a ? "다시 분석" : "분석하기", false)] : null,
+      v.url && !busy && analysing() && provider !== "private" && !REFUSED.includes(v.error) ? [a?.missing?.length ? start("빠진 구간만 분석", true, "main") : null, start(a ? "다시 분석" : "분석하기", false)] : null,
       button("삭제", act(async () => {
         if (!confirm("이 영상의 기록을 모두 지울까요? 되돌릴 수 없습니다.")) return;
         await api(`videos/${v.id}`, "DELETE");
