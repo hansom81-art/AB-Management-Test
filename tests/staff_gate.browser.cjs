@@ -98,6 +98,15 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   await tab(a2, "공동 일정"); await a2.waitForSelector(".planner"); await a2.click("#new"); await a2.fill("dialog input >> nth=0", "가상 회의"); await a2.click("dialog [type=submit]");
   await a2.waitForFunction(() => !document.querySelector("dialog").open);
   await tab(o, "공동 일정"); await o.waitForSelector("text=가상 회의"); await shot(o, "plan");
+  // A schedule written elsewhere under this person's name: only the administrator can change it, and says there whose it is.
+  w.books[PLANS]["기록"].push(["op-elsewhere-1", "ev-elsewhere-1", "등록", new Date().toISOString(), "직원 가", "GPT 글", "", "가상 외부 일정", "기타", ...Array(2).fill(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)), "직원 가", "", "", "예정", ""]);
+  const look = async page => { await tab(page, "업무현황"); await tab(page, "공동 일정"); await page.click(".day:not(.soon) [data-event=ev-elsewhere-1]"); await page.waitForSelector("dialog[open]"); };
+  await look(a2); await has(a2, "등록한 사람, 담당자, 관리자만"); assert.equal(await a2.locator("dialog .tie").count(), 0); await a2.click("dialog >> text=닫기");
+  await look(o); await o.click("dialog .tie summary"); await o.selectOption("dialog .tie select >> nth=1", { label: "직원 가" }); await fits(o, "tie"); await shot(o, "tie"); await o.click("text=계정 연결 저장"); await has(o, "계정을 연결했습니다."); await o.click("dialog >> text=닫기");
+  await look(a2); await a2.click("dialog >> text=완료로"); await has(a2, "저장했습니다."); await a2.click("dialog >> text=닫기");
+  // Chosen in the form: the account goes along with the name.
+  await o.click("#new"); await o.fill("dialog input >> nth=0", "가상 맡긴 일"); await o.selectOption("dialog label:has-text('담당') select", "직원 가"); await o.click("dialog [type=submit]"); await o.waitForFunction(() => !document.querySelector("dialog").open);
+  assert.equal(w.books.BOOK["일정 계정"].at(-1)[4], w.member("직원 가").id);
   const seen = page => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   w.edit("직원 가", { can: ["request", "status", "journal"] });
   await seen(a2); await a2.waitForSelector(".planner", { state: "detached" });

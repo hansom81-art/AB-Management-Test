@@ -18,7 +18,7 @@ function world() {
   const context = { console: { log() {} }, Date: Clock, JSON,
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => w.props[k] ?? null, setProperty: (k, v) => { w.props[k] = String(v); }, deleteProperty: k => { delete w.props[k]; }, getProperties: () => ({ ...w.props }) }) },
     CacheService: { getScriptCache: () => ({ get: k => { const c = w.cache.get(k); return c && c.until > now() ? c.v : null; }, put: (k, v, s) => w.cache.set(k, { v, until: now() + s * 1000 }) }) },
-    LockService: { getScriptLock: () => ({ tryLock: () => !w.busy, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => { const f = w.waiting; w.waiting = null; if (f) f(); return !w.busy; }, releaseLock() {} }) },
     Session: { getActiveUser: () => ({ getEmail: () => w.active }), getEffectiveUser: () => ({ getEmail: () => OWNER }) },
     ScriptApp: { getService: () => ({ getUrl: () => `https://script.google.com/macros/s/${GATE}/exec` }), getIdentityToken: () => w.identity },
     ContentService: { MimeType: { JSON: 1, TEXT: 2 }, createTextOutput: output },
@@ -27,7 +27,7 @@ function world() {
       computeHmacSha256Signature: (t, k) => signed(crypto.createHmac("sha256", k).update(t).digest()), base64EncodeWebSafe: b => Buffer.from(b.map(x => x & 255)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_"),
       base64DecodeWebSafe: t => signed(Buffer.from(t, "base64url")), newBlob: b => ({ getDataAsString: () => Buffer.from(b.map(x => x & 255)).toString() }) },
     Sheets: { Spreadsheets: {
-      create: body => { w.books.BOOK = Object.fromEntries(body.sheets.map(s => [s.properties.title, []])); return { spreadsheetId: "BOOK" }; }, batchUpdate() {},
+      create: body => { w.books.BOOK = Object.fromEntries(body.sheets.map(s => [s.properties.title, []])); return { spreadsheetId: "BOOK" }; }, batchUpdate: ({ requests }, id) => { for (const r of requests) if (r.addSheet) { if (book(id)[r.addSheet.properties.title]) throw new Error("already exists"); book(id)[r.addSheet.properties.title] = []; } },
       get: id => ({ sheets: Object.keys(book(id)).map((title, i) => ({ properties: { sheetId: i, title, gridProperties: {} } })) }),
       Values: {
         batchGet: (id, { ranges }) => { w.reads.push(id); return { valueRanges: ranges.map(r => ({ values: copy(book(id)[name(r)]) })) }; },
