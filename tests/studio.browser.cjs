@@ -360,7 +360,7 @@ async function main() {
         await page.click("#card-nexus"); await states(() => /현재 승인본/.test(document.getElementById("state").textContent));
         await page.click("#reset").catch(() => {});
         await page.click("#mark-draw");
-        await page.locator("#after canvas").scrollIntoViewIfNeeded();
+        await page.locator("#after .frame").scrollIntoViewIfNeeded(); // the canvas in it is replaced after "처음으로", at any moment
         await page.mouse.move(...await spot(.45, .18)); await page.mouse.down();
         for (const [x, y] of [[.55, .18], [.55, .24], [.45, .24]]) await page.mouse.move(...await spot(x, y), { steps: 3 });
         await page.mouse.up();
