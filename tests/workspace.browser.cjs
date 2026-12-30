@@ -145,6 +145,7 @@ async function alone(browser, url) {
       const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1 });
       await page.context().route("https://script.google.com/**", route => login ? route.fulfill({ status: 302, headers: { location: `https://accounts.google.com/signin?continue=${encodeURIComponent(route.request().url())}` } })
         : route.fulfill({ contentType: "text/html", body: "<title>ledger</title>" }));
+      await page.clock.install();
       await page.context().route("https://accounts.google.com/**", route => route.fulfill({ contentType: "text/html", body: "<title>login</title>" }));
       await page.evaluate(([l, d]) => { localStorage.setItem("ab-workspace.links", JSON.stringify({ requests: l, more: [{ name: "가상 링크", url: "https://example.com/" }] })); return self.requestDoor.set(d); }, [links, door]);
       await page.goto("about:blank");
@@ -152,7 +153,16 @@ async function alone(browser, url) {
       await page.waitForSelector(CARD);
       return page;
     };
-    const lands = async (page, want = u => u.href === LEDGER) => {
+    // Google does not let itself be shown inside here (hosted_ledger.browser.cjs has the case where it does), so its own page opens after the wait.
+    const lands = async (page, want = u => u.href === LEDGER, waits = true) => {
+      if (waits) {
+        await page.waitForSelector(".whole .waiting button");
+        const press = await page.locator(".waiting button").boundingBox();
+        assert.ok(press.height >= 44 && press.x >= 0 && press.x + press.width <= width, `${name}: ${JSON.stringify(press)}`);
+        assert.equal(await page.locator("header, nav, footer").filter({ visible: true }).count(), 0, `${name}: nothing but the ledger`);
+        await page.waitForTimeout(300);
+        await page.clock.runFor(21000);
+      }
       await page.waitForURL(want);
       assert.equal(page.context().pages().length, 1, `${name}: no other window`);
       assert.deepEqual(page.asked.filter(a => a.includes("claude.ai")), [], name);
@@ -175,7 +185,13 @@ async function alone(browser, url) {
     await lands(page);
     await home(page);
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("ab-workspace.links"))), { more: [{ name: "가상 링크", url: "https://example.com/" }], requests: { ledger: LEDGER, ...both } }); // nothing else is lost
-    for (let i = 0; i < 2; i++) { await page.waitForSelector(`${CARD}[href^="https:"]`); await page.click(CARD); await lands(page); await home(page); } // again, without registering
+    await page.click(CARD); await lands(page); await home(page); // again, without registering
+    await page.click(CARD); await lands(page, undefined, false); await home(page); // refused twice in a row: no more waiting
+    await page.clock.runFor(25 * 3600000); // a day later it is tried again
+    await page.click(CARD);
+    await page.click(".waiting button"); // and nobody has to wait
+    await lands(page, undefined, false);
+    await home(page);
     await page.click(".tabs a[href='#status']");
     await page.waitForSelector(".launch a");
     assert.equal(await page.locator(".launch a").count(), 3); // the management screen is as before
@@ -730,9 +746,8 @@ async function main() {
   assert.deepEqual(page.problems, []);
   assert.deepEqual(await page.evaluate(() => Promise.all(["https://example.com/", "./", "../dashboard/"]
     .map(u => fetch(u).then(() => "sent", () => "blocked")))), ["blocked", "blocked", "blocked"]);
-  // The home screen looks for the address that the alerts keep (#358), which leaves their store, empty.
   assert.equal(await page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage },
-    (await indexedDB.databases()).map(d => d.name), await self.requestDoor.get() ?? null, document.cookie])), '[{},{},["ab-requests"],null,""]');
+    (await indexedDB.databases()).map(d => d.name), await self.requestDoor.get() ?? null, document.cookie])), '[{},{},[],null,""]');
 
   // Offline, every area opens.
   await page.context().setOffline(true);

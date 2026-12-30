@@ -1,6 +1,6 @@
 // The work systems: opens the owner's own ledger, artifact and sheet. This public app holds no real address (#264).
 // The addresses are kept in this browser only and sent nowhere. Other apps on the same github.io address could read them,
-// so nothing but the addresses is kept: Google and Claude still decide who may open them.
+// so nothing is kept but the addresses, and whether the ledger could lately be shown inside (#360): Google and Claude still decide who may open them.
 import { el, soft } from "./ui.js";
 
 const KEEP = "ab-workspace.links";
@@ -54,8 +54,8 @@ export async function requestApp() {
   const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null));
   return found && found.slice(0, -link.page.length);
 }
-/** The ledger alone (#358): Google's page of it, the only one that is sure to fill the window. claude.ai may put a chat beside its artifact, and has no address without one. */
-export const ledgerApp = async () => { const app = await requestApp(); return app && app + SYSTEMS[0].links.find(l => l.door).page; };
+/** The ledger alone (#358): Google's page of it. claude.ai may put a chat beside its artifact, and has no address without one. */
+const ledgerApp = async () => { const app = await requestApp(); return app && app + SYSTEMS[0].links.find(l => l.door).page; };
 export const planApp = () => load(PLAN).plan;
 /** The owner's records, opened at one day. */
 export const recordApp = day => { const found = load(RECORDS).days; return found && `${found.split(/[?#]/)[0]}?d=${day}`; };
@@ -96,30 +96,45 @@ function save(system, links) {
 }
 
 /**
- * The owner's ledger itself, at the top of 업무현황 (#277). Google serves it and asks for the login; this page cannot read what is in it.
- * A refused frame looks like a loaded one from here, so it stays out of sight until the ledger says that it is shown.
- * Until then, and where it never comes, one press opens the same ledger in a new tab.
+ * The ledger inside this page, by the way Google documents for it (setXFrameOptionsMode, #277). Google serves it and asks for the login; this page cannot read
+ * what is in it. A refused frame looks like a loaded one from here, so it stays out of sight until the ledger says that it is shown: then `seen` is called.
  */
+function framed(url, seen) {
+  const frame = el("iframe", { src: url, title: "업무 대장", tabindex: "-1", "aria-hidden": "true" });
+  const within = source => { for (let w = source, i = 0; w && i < 5; w = w.parent, i++) { if (w === frame.contentWindow) return true; if (w === w.parent) return false; } return false; };
+  const hear = event => {
+    if (!frame.isConnected) return removeEventListener("message", hear); // the person went to another screen
+    if (event.data?.ledger !== "shown" || !/^https:\/\/([\w-]+\.googleusercontent|script\.google)\.com$/.test(event.origin) || !within(event.source)) return;
+    removeEventListener("message", hear);
+    frame.removeAttribute("tabindex"); frame.removeAttribute("aria-hidden");
+    refusals(0);
+    seen();
+  };
+  addEventListener("message", hear);
+  return frame;
+}
+/** How often in a row the ledger could not be shown inside. Given a number, keeps it; what is older than a day does not count. */
+function refusals(set) {
+  const key = "ab-workspace.frame";
+  try {
+    if (set === 0) localStorage.removeItem(key);
+    else if (set) localStorage.setItem(key, JSON.stringify({ n: set, at: Date.now() }));
+    else { const { n, at } = JSON.parse(localStorage.getItem(key)) ?? {}; return Math.abs(Date.now() - at) < 24 * 3600000 ? Number(n) || 0 : 0; }
+  } catch { /* works without it */ }
+  return 0;
+}
+
+/** The ledger at the top of 업무현황 (#277). Until it is shown, and where it never comes, one press opens the same ledger in a new tab. */
 function live(patience = 15000) {
   const box = el("section", { class: "panel live", "aria-label": "업무 대장", hidden: "" }), said = el("p", { class: "soft", role: "status" });
   const go = el("a", { class: "button", target: "_blank", rel: "noopener noreferrer" });
   let frame = null, timer = 0;
-  const within = source => { for (let w = source, i = 0; w && i < 5; w = w.parent, i++) { if (w === frame?.contentWindow) return true; if (w === w.parent) return false; } return false; };
-  const hear = event => {
-    if (!box.isConnected) return removeEventListener("message", hear); // the person went to another screen
-    if (event.data?.ledger !== "shown" || !/^https:\/\/([\w-]+\.googleusercontent|script\.google)\.com$/.test(event.origin) || !within(event.source)) return;
-    clearTimeout(timer);
-    box.classList.add("shown");
-    frame.removeAttribute("tabindex"); frame.removeAttribute("aria-hidden");
-    said.textContent = ""; said.hidden = true; go.textContent = "업무 대장 크게 열기";
-  };
-  addEventListener("message", hear);
   box.set = url => {
     if (url === (frame?.src ?? null)) return;
     clearTimeout(timer);
     box.classList.remove("shown"); box.hidden = !url; frame = null; box.replaceChildren();
     if (!url) return;
-    frame = el("iframe", { src: url, title: "업무 대장", tabindex: "-1", "aria-hidden": "true" });
+    frame = framed(url, () => { clearTimeout(timer); box.classList.add("shown"); said.textContent = ""; said.hidden = true; go.textContent = "업무 대장 크게 열기"; });
     go.href = url; go.textContent = "업무 대장 열기"; said.hidden = false; said.textContent = "업무 대장을 불러오는 중입니다.";
     timer = setTimeout(() => said.replaceChildren("이 화면 안에 업무 대장을 표시하지 못했습니다. 위 버튼을 한 번 누르면 열립니다. 업무 요청 코드가 이전 버전이거나, Google에 로그인하지 않았거나, 브라우저가 다른 사이트의 쿠키를 막은 경우입니다. ",
       el("a", { href: "alert/#update" }, "코드 바꾸는 방법")), patience);
@@ -129,14 +144,35 @@ function live(patience = 15000) {
 }
 
 /**
- * Where the home screen leads while it does not know the ledger's address (#358). It takes the address once and then opens the ledger in this window.
- * This place is replaced in the history, so going back from the ledger leads to the home screen.
+ * The ledger over the whole window, without leaving this app (#360): Google's own page puts a notice above it, and this one is not that page.
+ * Whether Google also leaves the notice out inside can only be seen with a real account. Nothing here covers or cuts it.
+ * Where the ledger does not come (older script, login that ran out, cookies refused), its own address opens in this window, as before (#358).
+ * After two refusals in a row that is done at once, for a day.
+ */
+function fill(box, url) {
+  const before = refusals(), direct = () => location.replace(url);
+  if (before >= 2) return direct();
+  let timer = 0;
+  const wait = ms => { clearTimeout(timer); timer = setTimeout(() => { if (box.isConnected) { refusals(before + 1); direct(); } }, ms); };
+  const now = el("button", { type: "button" }, "기다리지 않고 바로 열기");
+  now.addEventListener("click", direct);
+  const waiting = el("div", { class: "waiting" }, el("p", { role: "status" }, "업무 대장을 불러오는 중입니다."), now);
+  const frame = framed(url, () => { clearTimeout(timer); box.classList.add("shown"); waiting.remove(); frame.focus(); });
+  frame.addEventListener("load", () => { if (!box.classList.contains("shown")) wait(10000); }, { once: true }); // a refusal comes quickly, a sleeping script does not
+  box.className = "whole";
+  box.replaceChildren(el("a", { class: "up", href: "#home" }, "‹ 홈"), waiting, frame);
+  wait(20000);
+}
+
+/**
+ * Where the home screen leads while it does not know the ledger's address (#358), or the ledger itself where it does (#360).
+ * It takes the address once. Going back from the ledger leads to the home screen: its own address, where needed, replaces this place in the history.
  */
 export function connect() {
   const [system] = SYSTEMS, box = el("section", { class: "panel system connect", "aria-label": "업무 대장 연결" }, soft("업무 대장을 여는 중입니다."));
   ledgerApp().then(url => {
     if (!box.isConnected) return; // the person went to another screen
-    if (url) return location.replace(url);
+    if (url) return fill(box, url);
     const { dashboard } = load(system), said = el("p", { class: "soft", role: "status" });
     const paste = el("textarea", { rows: "3", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "주소가 들어 있는 글을 그대로 붙여 넣으세요" });
     const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "업무 요청 웹 앱 주소", paste), el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장하고 대장 열기")));
@@ -147,7 +183,7 @@ export function connect() {
       const other = [planApp(), load(RECORDS).days].some(o => o && o.split(/[?#]/)[0] === app);
       if (!app || other) said.textContent = other ? "공동 일정이나 개인 업무자료의 주소입니다. 업무 요청의 주소를 넣어 주세요." : "업무 요청 웹 앱 주소를 찾지 못했습니다. script.google.com으로 시작하고 /exec가 들어 있는 주소 하나를 넣어 주세요.";
       else if (!save(system, { ...load(system), ledger: found.ledger })) said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.";
-      else return location.replace(found.ledger);
+      else return fill(box, found.ledger);
       paste.focus();
     });
     box.replaceChildren(el("h3", {}, "이 기기에서 처음 한 번만 연결하면 됩니다"),
