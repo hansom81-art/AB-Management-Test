@@ -87,15 +87,28 @@ const sorted_ = v => Array.isArray(v) ? `[${v.map(sorted_).join(", ")}]` : v && 
 const name_ = ({ analyzed_at, url, ...same }) => hash_(sorted_(same));
 const parsed_ = (text, code) => { try { return JSON.parse(text); } catch (error) { return stop_(code); } };
 
-/** Whether an address inside an analysis can be the one of this video. Of other pages the part after "?" is not compared. */
-function belongs_(address, id, url) {
-  if (address === null) return true; // It was held without one and got its video later.
-  const cut = text => /^https?:\/\/([^/?#]*)([^?#]*)/i.exec(String(text).trim()) || stop_("internal"), host = m => m[1].toLowerCase().replace(/:\d*$/, "");
-  const a = cut(address), b = cut(url);
-  if (!id.startsWith("yt-")) return host(a) === host(b) && (a[2] || "/") === b[2];
-  let plain = address;
-  try { plain = decodeURIComponent(address); } catch (error) { /* as it is written */ }
-  return /^(?:[\w-]+\.)?(?:youtu\.be|youtube(?:-nocookie)?\.com)$/.test(host(a)) && plain.includes(id.slice(3));
+// Apps Script has no URL or URLSearchParams, so what identify() in ../firebase/web/model.js takes from them is spelled out here.
+const YOUTUBE = /^(?:(?:www\.|m\.|music\.)?youtube\.com|(?:www\.)?youtube-nocookie\.com)$/;
+// One letter as escaped bytes, or as much of a broken one as a browser turns into a single "\ufffd".
+const LETTER = /%(?:(?:C[2-9A-F]|D[0-9A-F])(?:%[89AB][0-9A-F])?|E0(?:%[AB][0-9A-F](?:%[89AB][0-9A-F])?)?|ED(?:%[89][0-9A-F](?:%[89AB][0-9A-F])?)?|E[1-9A-CEF](?:%[89AB][0-9A-F]){0,2}|F0(?:%[9AB][0-9A-F](?:%[89AB][0-9A-F]){0,2})?|F[1-3](?:%[89AB][0-9A-F]){0,3}|F4(?:%8[0-9A-F](?:%[89AB][0-9A-F]){0,2})?|[0-9A-F]{2})/gi;
+const plain_ = text => text.replace(/\+/g, " ").replace(/[\ud800-\udfff]/gu, "\ufffd").replace(LETTER, s => { try { return decodeURIComponent(s); } catch (error) { return "\ufffd"; } });
+const query_ = text => text.split("&").filter(Boolean).map(s => { const [k, ...v] = s.split("="); return [plain_(k), plain_(v.join("="))]; });
+const escaped_ = text => encodeURIComponent(text).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/g, "+");
+
+/** The name of the video or page at this address, as identify(). null: not an address that it takes. */
+function named_(address) {
+  const text = String(address).trim(), m = /^https?:\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?/i.exec(text);
+  if (!m || /[\s\\]/.test(text)) return null;
+  const host = m[1].replace(/:\d*$/, "").toLowerCase(), path = m[2].replace(/^\/+|\/+$/g, "").split("/"), query = query_(m[3] || "");
+  if (host === "youtu.be" || YOUTUBE.test(host)) {
+    const code = host === "youtu.be" ? path[0] : ["watch", ""].includes(path[0]) ? (query.filter(([k]) => k === "v").pop() || [])[1]
+      : ["shorts", "live", "embed", "v"].includes(path[0]) ? path[1] : null;
+    return /^[\w-]{11}$/.test(code || "") ? `yt-${code}` : null;
+  }
+  const order = (a, b) => a < b ? -1 : a > b ? 1 : 0, port = Number((/:(\d+)$/.exec(m[1]) || [])[1] || 80);
+  const keep = query.filter(([k]) => !/^(?:utm_.*|fbclid|gclid|si|feature)$/i.test(k)).sort((a, b) => order(a[0], b[0]) || order(a[1], b[1]));
+  const asked = keep.map(pair => pair.map(escaped_).join("=")).join("&");
+  return `web-${hash_(`//${host}${[80, 443].includes(port) ? "" : `:${port}`}${m[2] || "/"}${asked && `?${asked}`}`).slice(0, 16)}`;
 }
 
 function video_(id, d, old) {
@@ -117,7 +130,7 @@ function analysis_(key, d, old, video, latest) {
     must_(d.body === old.body && d.observed === old.observed && (r || !old.review));
   }
   const body = parsed_(d.body, "internal");
-  must_(body && Array.isArray(body.parts) && body.parts.length && name_(body) === hash && belongs_(body.url, id, video.url));
+  must_(body && Array.isArray(body.parts) && body.parts.length && name_(body) === hash && (body.url === null || named_(body.url) === id)); // null: held without one, it may have got its video later.
   if (!video.url) must_(hash.startsWith(id.slice(5)));
   must_(d.observed === body.parts.every(p => Boolean(p.content.basis.frames || p.content.basis.audio)));
   if (r === null || old && JSON.stringify(r) === JSON.stringify(old.review)) return;

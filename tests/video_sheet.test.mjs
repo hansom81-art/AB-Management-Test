@@ -281,9 +281,9 @@ test("past the screen: what was analysed, and of which video, never changes", as
   const page = await identify("http://example.com/v?b=2&a=%20&utm_source=x");
   assert.deepEqual(send({ [page.id]: empty(page.url) }), { ok: true });
   refuses({ [page.id]: { ...empty(page.url), url: page.url.replace("http:", "https:") } }, "internal", "the same name, another address");
-  const site = { ...swapped, url: "http://example.com/v?b=2" }, listed = { ...docs()[page.id], latest: name };
+  const site = { ...swapped, url: "http://example.com/v?utm_source=y&b=2&a=+" }, listed = { ...docs()[page.id], latest: name };
   listed.card = { ...listed.card, order: [name], made: { ...listed.card.made, state: "pending" } };
-  for (const url of ["http://example.org/v", "http://example.com/w"]) refuses({ [`${page.id}/${name}`]: fresh({ ...site, url }), [page.id]: listed }, "internal", "an analysis of another page");
+  for (const url of ["http://example.org/v?b=2&a=+", "http://example.com/w?b=2&a=+", "http://example.com/v?b=2"]) refuses({ [`${page.id}/${name}`]: fresh({ ...site, url }), [page.id]: listed }, "internal", "an analysis of another page");
   assert.deepEqual(send({ [`${page.id}/${name}`]: fresh(site), [page.id]: listed }), { ok: true });
   const loose = analysis(null, "주소 없음"), { id: held } = await ask("import", "POST", loose), its = docs()[held], added = { ...swapped, url: null };
   refuses({ [`${held}/${name}`]: fresh(added), [held]: { ...its, latest: name, card: { ...its.card, order: [...its.card.order, name] } } }, "internal", "two analyses held as one video");
@@ -295,6 +295,53 @@ test("past the screen: what was analysed, and of which video, never changes", as
   const row = w.tabs[1].rows.find(r => r[0] === `${ID}/${name}`);
   row[2] = row[2].replace("바꿈", "고침");
   await refused(ask(`videos/${ID}/decision`, "POST", { decision: "approved" }), "sheet");
+});
+
+test("past the screen: an analysis goes only to the video its own address names", async () => {
+  const w = ready(), { send } = reach(w), T = "SYNTH-other", long = "https://www.youtube.com/watch";
+  const filed = async (id, url, address) => {
+    const body = analysis(address, "가"), name = await fingerprint(body);
+    const card = { about: {}, at: 1, order: [name], made: { state: "pending", newer: null, title: null, category: null, tags: [], analysis: null, words: "" } };
+    return { [id]: { url, added: "2026-01-01", latest: name, edit: {}, card }, [`${id}/${name}`]: { body: JSON.stringify(body), observed: true, review: null } };
+  };
+  /** What the server says to a new video with an analysis of this address. What went in is taken out again. */
+  const said = async (id, url, address) => {
+    const before = w.text(), writes = await filed(id, url, address), got = send(writes);
+    if (got.ok) assert.deepEqual(send(Object.fromEntries(Object.keys(writes).map(k => [k, null]))), { ok: true });
+    else assert.equal(w.text(), before, `${address}: nothing is written`);
+    return got.error ?? "ok";
+  };
+  const wrong = [];
+  const expect = async (id, url, address, want) => {
+    // The archive's own rule first, so that these lists cannot drift away from it.
+    assert.equal((await identify(address).catch(() => ({}))).id === id ? "ok" : "internal", want, `identify: ${address}`);
+    if (await said(id, url, address) !== want) wrong.push(`${address} should be ${want}`);
+  };
+  for (const address of [LINK, `${LINK}#x`, `${LINK}&t=5s#x`, `${long}/?a=1&v=SYNTH-demo1`, `${long}?v=${T}&v=SYNTH-demo1`, `${long}?%76=%53YNTH-demo1`, "https://youtube.com/?v=SYNTH-demo1",
+    "https://youtu.be/SYNTH-demo1?si=abc", "https://www.youtube.com/shorts/SYNTH-demo1", "https://m.youtube.com/live/SYNTH-demo1?feature=share", "HTTP://WWW.YouTube.com:443/v/SYNTH-demo1",
+    "https://www.youtube-nocookie.com/embed/SYNTH-demo1", ` https://music.youtube.com/watch?v=SYNTH-demo1 `]) await expect(ID, LINK, address, "ok");
+  for (const address of [`${long}?v=${T}&x=SYNTH-demo1`, `${long}?v=${T}#v=SYNTH-demo1`, `${long}?v=SYNTH-demo1&v=${T}`, `${long}?v=SYNTH-demo1&v=`, `${long}?v=SYNTH-demo12`, `${long}?V=SYNTH-demo1`,
+    `${long}?v=synth-demo1`, `${long}#v=SYNTH-demo1`, `${long}?list=SYNTH-demo1`, `https://youtu.be/${T}?v=SYNTH-demo1`, `https://youtu.be/${T}/SYNTH-demo1`, `https://www.youtube.com/shorts/${T}?v=SYNTH-demo1`,
+    `https://www.youtube.com/embed/${T}#SYNTH-demo1`, "https://www.youtube.com/@SYNTH-demo1", "https://www.youtube.com/embed/%53YNTH-demo1", "https://studio.youtube.com/watch?v=SYNTH-demo1",
+    "https://youtube.com.example.com/watch?v=SYNTH-demo1", "https://user@www.youtube.com/watch?v=SYNTH-demo1", `${LINK}&a= b`, `${LINK}&a=\\b`, "ftp://youtu.be/SYNTH-demo1", ""]) await expect(ID, LINK, address, "internal");
+  // Any other page is told apart by its query, but not by order, tracking, scheme, a usual port or what follows "#".
+  const page = await identify("https://example.com/v?id=1&b=%C7%D1+~*'");
+  for (const address of [page.url, "http://EXAMPLE.com:443/v?b=%c7%d1%20%7E%2a'&id=1&utm_source=x&SI=y#z", "https://example.com:0080/v?&id=1&&b=%C7%D1+~*'"]) await expect(page.id, page.url, address, "ok");
+  for (const address of ["https://example.com/v?id=2&b=%C7%D1+~*'", "https://example.com/v?id=1", "https://example.com/v", "https://example.com/v#?id=1&b=%C7%D1+~*'", "https://example.com:81/v?id=1&b=%C7%D1+~*'",
+    "https://example.com/V?id=1&b=%C7%D1+~*'", "https://example.com/v?id=1&id=1&b=%C7%D1+~*'"]) await expect(page.id, page.url, address, "internal");
+  // The server spells out what the browser's URL does. Odd pieces in every pair, and broken letters most of all.
+  const odd = ["%", "%4", "%zz", "%Dz", "%E2%8z", "%00", "%80", "%C0%80", "%C3", "%A9", "%E0%80%80", "%E2%82", "%AC", "%ED%A0%80", "%EF%BB%BF", "%F0%9F%98", "%80", "%F4%90%80%80", "%F5", "가", "😀", "+", "=", "&", "a=", "!'()*~", "%26", "\ud800"];
+  for (const a of odd) for (const b of odd) {
+    const address = `https://example.com/가?q=${a}${b}&A=1&a`, { id, url } = await identify(address);
+    if (await said(id, url, address) !== "ok") wrong.push(`${JSON.stringify(address)} should be ok`);
+  }
+  assert.deepEqual(wrong, []);
+
+  // A good one beside a bad one, and a new analysis of a video that is there.
+  const bad = await filed(ID, LINK, `${long}?v=${T}&x=SYNTH-demo1`), before = w.text();
+  assert.equal(send({ ...await filed(`yt-${T}`, `${long}?v=${T}`, `https://youtu.be/${T}`), ...bad }).error, "internal");
+  assert.equal(w.text(), before);
+  assert.deepEqual(send(await filed(ID, LINK, LINK)), { ok: true });
 });
 
 test("everything the screen may do still passes the server", async () => {
