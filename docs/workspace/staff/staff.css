@@ -1,0 +1,10 @@
+/* The staff screen. Colours and parts come from base.css and style.css. */
+.signin { max-width: 480px; justify-self: center; width: 100%; }
+.signin .google { min-height: 44px; }
+.signin form, .staff-form { display: grid; gap: 12px; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 12px; }
+.qr { width: min(100%, 260px); border-radius: 12px; }
+.start { overflow-wrap: anywhere; }
+.staff-form fieldset { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.staff-form legend { margin-bottom: 4px; }
+main > button, .panel > button { justify-self: start; }

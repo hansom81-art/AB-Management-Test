@@ -1,5 +1,5 @@
 // The links of 경영지원 통합관리: the person registers each one, on this device only (#274). Nothing here says that a file exists.
-import { checkMore, loadMore, saveMore } from "./systems.js";
+import { checkMore, lent, loadMore, saveMore } from "./systems.js";
 import { badge, el, soft } from "./ui.js";
 
 const EXPECTED = ["내선번호대장", "관리 앱", "각종 대장·자료"];
@@ -40,4 +40,4 @@ function box() {
   show();
   return panel;
 }
-export const links = () => [box(), el("p", { class: "soft" }, "주소는 이 기기의 이 브라우저에만 저장됩니다. 여럿이 쓰는 PC에는 등록하지 마세요. 열 때는 원래 서비스의 로그인과 권한이 그대로 적용됩니다.")];
+export const links = () => (lent() ? [el("p", { class: "notice" }, "이 기기에서 다른 직원 계정이 로그인해서 등록된 링크를 숨겼습니다. 이 기기의 주인이 직원 화면에 로그인하면 다시 나옵니다.")] : [box(), el("p", { class: "soft" }, "주소는 이 기기의 이 브라우저에만 저장됩니다. 여럿이 쓰는 PC에는 등록하지 마세요. 열 때는 원래 서비스의 로그인과 권한이 그대로 적용됩니다.")]);

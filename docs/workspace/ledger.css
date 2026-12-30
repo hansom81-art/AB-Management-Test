@@ -7,3 +7,6 @@
 .waiting { z-index: 1; grid-area: 2 / 1; display: grid; gap: var(--s2); place-self: center; justify-items: center; padding: var(--s2); }
 body:has(.whole) > :is(header, nav, footer) { display: none; }
 @media (display-mode: standalone) and (pointer: fine) { .whole > .up { display: inline-flex; } }
+
+/* The way to the staff screen, on the home screen (issue 364). Here for the same reason as the rest of this file. */
+.staff-door { justify-self: start; }

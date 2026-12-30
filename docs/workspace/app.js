@@ -84,7 +84,8 @@ function home() {
       id === "status" ? ledgerCard(h) : el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
     el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다.",
       under: d => (d > example.today ? null : el("a", { class: "more", href: `#records/${d}` }, "이 날의 개인 업무자료")) }),
-      real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")))];
+      real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")),
+    el("a", { class: "button staff-door", href: "staff/" }, "직원 로그인 (Google)"))];
 }
 const menu = list => el("ul", { class: "list" }, list.map(([href, name, text]) => el("li", {}, el("a", { class: "row", href }, el("span", { class: "words" }, el("strong", {}, name), soft(text))))));
 const hub = id => [el("div", { class: "head" }, el("h2", { class: "title" }, HUBS[id].name), el("p", { class: "soft" }, HUBS[id].text)),

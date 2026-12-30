@@ -1,0 +1,187 @@
+// The staff screen in several browsers (one context = one device) over the real server code. Google's button and Drive are stand-ins.
+// Run by tests/test_staff_gate.py. SHOTS=<directory> also saves screenshots.
+const assert = require("node:assert/strict"), fs = require("node:fs"), http = require("node:http"), path = require("node:path");
+const { chromium } = require("playwright");
+const { world, CLIENT, GATE, PLANS } = require("./staff_gate_world.cjs");
+const DOCS = path.join(__dirname, "..", "docs"), BASE = "/AB-Management-Test/", shots = process.env.SHOTS;
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
+const server = http.createServer((q, r) => {
+  let name = decodeURIComponent(q.url.split("?")[0]); if (name.endsWith("/")) name += "index.html";
+  const file = path.join(DOCS, name.slice(BASE.length));
+  if (!name.startsWith(BASE) || !fs.existsSync(file)) return r.writeHead(404).end();
+  r.writeHead(200, { "Content-Type": TYPES[path.extname(file)] }).end(fs.readFileSync(file));
+});
+// Google's button: a press signs in as the account chosen in this device's Google window.
+const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; }, disableAutoSelect() {}, renderButton: box => { const b = document.createElement("button"); b.className = "gsi"; b.textContent = "Google 계정으로 로그인"; b.onclick = async () => self.gsi.callback({ credential: await self.pickAccount(self.gsi.nonce, self.gsi.client_id) }); box.replaceChildren(b); } },
+  oauth2: { hasGrantedAllScopes: () => true, initTokenClient: o => ({ requestAccessToken: async () => { self.scope = o.scope; o.callback({ access_token: await self.driveToken(o.login_hint) }); } }) } } };`;
+
+(async () => {
+  await new Promise(done => server.listen(0, done));
+  const home = `http://localhost:${server.address().port}${BASE}workspace/`, start = `${home}staff/#${GATE}`, w = world().ready(), browser = await chromium.launch();
+  const drives = {}; // each person's own Drive
+  async function device(width = 390, more = {}) {
+    const context = await browser.newContext({ viewport: { width, height: 860 }, locale: "ko-KR", deviceScaleFactor: shots ? 2 : 1, ...more }), d = { context, account: null, drive: null, offline: false };
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+    await context.exposeFunction("pickAccount", (nonce, client) => { assert.equal(client, CLIENT); return w.token(d.account, { nonce }); });
+    await context.exposeFunction("driveToken", hint => { d.hint = hint; return `drive:${(d.drive ?? d.account).email}`; });
+    await context.route("https://**", route => route.abort());
+    await context.route("https://accounts.google.com/gsi/client", route => route.fulfill({ contentType: "text/javascript", body: GSI }));
+    await context.route("https://script.google.com/**", async route => {
+      if (d.offline) return route.abort();
+      const q = route.request();
+      if (q.url().includes("SYNTHETIC-LEDGER")) return route.fulfill({ contentType: "text/html", body: "" }); // the owner's ledger inside the first screen
+      assert.equal(q.method(), "POST"); assert.equal(q.url(), `https://script.google.com/macros/s/${GATE}/exec`); assert.equal(q.headers().cookie, undefined);
+      const body = w.raw(q.postData());
+      if (d.slow) { const s = d.slow; d.slow = null; await s; }
+      return route.fulfill({ contentType: "application/json", headers: cors, body }).catch(() => {});
+    });
+    await context.route("https://www.googleapis.com/**", route => {
+      const q = route.request(), u = new URL(q.url()), email = (q.headers().authorization ?? "").replace("Bearer drive:", ""), mine = drives[email] ??= {}, json = v => route.fulfill({ contentType: "application/json", headers: cors, body: JSON.stringify(v) });
+      if (q.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (u.pathname === "/drive/v3/about") return json({ user: { emailAddress: email } });
+      if (u.pathname === "/drive/v3/files" && q.method() === "GET") return json({ files: mine.id ? [{ id: mine.id }] : [] });
+      if (u.pathname === "/drive/v3/files") { mine.id = `file-${email}`; return json({ id: mine.id }); }
+      assert.ok(u.pathname.endsWith(`/file-${email}`));
+      if (q.method() === "PATCH") { mine.body = JSON.parse(q.postData()); return json({ id: mine.id }); }
+      return json(mine.body);
+    });
+    d.open = async (url = start) => {
+      const page = await context.newPage(); page.setDefaultTimeout(8000); page.problems = [];
+      page.on("pageerror", e => page.problems.push(e.message));
+      page.on("console", m => { if (/Content Security Policy/.test(m.text())) page.problems.push(m.text()); });
+      await page.goto(url); return page;
+    };
+    d.login = async (page, account, stay = false) => { d.account = account; await page.waitForSelector(".gsi"); if (stay) await page.check(".signin [type=checkbox]"); await page.click(".gsi"); };
+    d.kept = page => page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+    return d;
+  }
+  const has = (page, text) => page.waitForSelector(`text=${text}`), tab = (page, name) => page.click(`#tabs a:text-is("${name}")`), out = async page => { await page.click("#out"); await page.waitForSelector(".gsi"); };
+  const screen = page => page.evaluate(() => document.body.innerText);
+  const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `staff-${name}.png`), fullPage: true }); };
+  const fits = async (page, name) => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: too wide`);
+    assert.deepEqual(await page.$$eval("button, a, summary, select", all => all.filter(b => b.offsetParent && (b.getBoundingClientRect().height < 43.5 || b.getBoundingClientRect().width < 43.5)).map(b => b.textContent)), [], name);
+  };
+  const p = w.people, pages = [];
+
+  // The same start address on every device: a sign-in, and the work is there. Nothing to paste, nothing to install.
+  const phone = await device(390), a = await phone.open(); pages.push(a);
+  await a.waitForSelector(".gsi"); await shot(a, "signin"); await fits(a, "sign-in");
+  assert.equal(await a.locator("input:not([type=checkbox]), textarea").count(), 0);
+  await phone.login(a, p.a, true);
+  await has(a, "가상 전구 교체");
+  assert.deepEqual(await a.$$eval("#tabs a", l => l.map(x => x.textContent)), ["업무현황", "업무 요청", "공동 일정", "내 일지"]);
+  assert.ok(!/가상 의자|가명|비밀|비공개 바로가기/.test(await screen(a)));
+  await shot(a, "status");
+  assert.ok(!/가상|직원|gmail/.test(await phone.kept(a)), "nothing about work is kept on the device");
+  // Closed and opened again without the address, and in a second window.
+  await a.close();
+  const a2 = await phone.open(`${home}staff/`); pages.push(a2);
+  await has(a2, "가상 전구 교체");
+  assert.ok(a2.url().endsWith(`#${GATE}`));
+
+  // A request, once, on the staff's phone. The administrator sees it on another device.
+  await tab(a2, "업무 요청"); await a2.fill("form input >> nth=0", "가상 콘센트 점검"); await a2.click("text=요청 등록"); await has(a2, "등록했습니다."); await shot(a2, "request");
+  const laptop = await device(1280), o = await laptop.open(); pages.push(o);
+  // Links registered on this laptop by hand before: they stay, and only what is missing is filled in.
+  const byHand = { requests: { sheet: "https://docs.google.com/spreadsheets/d/SYNTHETICSYNTHETICSYNTHETIC/edit" } };
+  await o.evaluate(v => localStorage.setItem("ab-workspace.links", v), JSON.stringify(byHand));
+  await laptop.login(o, p.owner, true);
+  await has(o, "가상 콘센트 점검"); await has(o, "내 비공개 바로가기"); await has(o, "가상 전구 교체"); await shot(o, "owner");
+  const links = page => page.evaluate(() => JSON.parse(localStorage.getItem("ab-workspace.links")));
+  assert.equal((await links(o)).requests.ledger, "https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec?v=ledger");
+  assert.equal((await links(o)).requests.sheet, byHand.requests.sheet);
+  // The first screen of the app opens the owner's ledger without any address typed on this device.
+  const front = await laptop.open(`${home}#status`); await front.waitForSelector(".launch a:has-text('업무 대장 (자동 확인)')"); await front.close();
+
+  // Two people at one schedule, and permissions that change while the page is open.
+  await tab(a2, "공동 일정"); await a2.waitForSelector(".planner"); await a2.click("#new"); await a2.fill("dialog input >> nth=0", "가상 회의"); await a2.click("dialog [type=submit]");
+  await a2.waitForFunction(() => !document.querySelector("dialog").open);
+  await tab(o, "공동 일정"); await o.waitForSelector("text=가상 회의"); await shot(o, "plan");
+  const seen = page => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  w.edit("직원 가", { can: ["request", "status", "journal"] });
+  await seen(a2); await a2.waitForSelector(".planner", { state: "detached" });
+  assert.ok(!(await screen(a2)).includes("가상 회의"));
+  w.edit("직원 가", { can: ["request", "status", "plan", "journal"] });
+
+  // The journal is in the person's own Drive: it never goes to the shared server, and another account's Drive is refused.
+  await seen(a2); await tab(a2, "내 일지"); await a2.click("text=내 일지 열기"); await a2.fill("form textarea", "가상 일지 내용"); await a2.click("form [type=submit]"); await has(a2, "저장했습니다."); await shot(a2, "journal");
+  assert.equal(phone.hint, p.a.email); assert.equal(await a2.evaluate(() => self.scope), "https://www.googleapis.com/auth/drive.file");
+  assert.equal(drives[p.a.email].body.entries[0].text, "가상 일지 내용");
+  assert.ok(!w.calls.concat(JSON.stringify(w.books), JSON.stringify(w.props)).some(t => t.includes("가상 일지")));
+  await tab(o, "내 일지"); await o.click("text=내 일지 열기"); await o.waitForSelector("form textarea");
+  assert.ok(!(await screen(o)).includes("가상 일지 내용"));
+  await tab(o, "업무현황"); await tab(o, "내 일지"); laptop.drive = p.a; await o.click("text=내 일지 열기"); await has(o, "로그인한 계정과 다른 Google 계정"); laptop.drive = null;
+  assert.ok(!(await screen(o)).includes("가상 일지 내용"));
+
+  // Accounts, the start address and the connections, by the owner.
+  await tab(o, "관리"); await o.waitForSelector(".qr"); assert.ok((await o.textContent(".start")).endsWith(`/workspace/staff/#${GATE}`)); await shot(o, "admin"); await fits(o, "admin");
+  await o.click("text=직원 등록"); await o.fill(".staff-form [type=email]", "staff-c@gmail.com"); await o.fill(".staff-form input >> nth=1", "직원 다"); await shot(o, "member"); await o.click(".staff-form [type=submit] >> nth=0"); await has(o, "승인됨, 첫 로그인 전");
+  assert.deepEqual(w.member("직원 다").scope, []);
+
+  // A shared PC: not approved → nothing. Staff A, then out, then staff B: no trace of A by going back, or of the owner's links.
+  const pc = await device(1280), s = await pc.open(); pages.push(s);
+  await s.evaluate(v => localStorage.setItem("ab-workspace.links", v), JSON.stringify(byHand));
+  await pc.login(s, p.stranger); await has(s, "승인되지 않은 계정입니다"); await shot(s, "refused");
+  assert.equal(await s.locator("#tabs a").count(), 0);
+  await pc.login(s, p.a); await has(s, "가상 콘센트 점검"); await tab(s, "업무 요청"); await has(s, "내가 등록한 요청"); await tab(s, "업무현황");
+  const session = await s.evaluate(() => sessionStorage.getItem("ab-workspace.session"));
+  assert.ok(session && !(await s.evaluate(() => localStorage.getItem("ab-workspace.session"))));
+  const twin = await pc.open("about:blank"); await twin.close();
+  await out(s);
+  assert.ok(!/가상|직원 가|staff-a/.test(await screen(s)) && !(await pc.kept(s)).includes(session));
+  assert.equal(w.post("me", { session }).code, "login");
+  for (let i = 0; i < 2; i++) { await s.goBack().catch(() => {}); await s.waitForTimeout(150); assert.ok(!/가상 |staff-a/.test(await screen(s))); }
+  await s.goto(start); await s.reload();
+  await pc.login(s, p.b); await has(s, "본인이 등록한 요청"); await has(s, "staff-b@gmail.com");
+  assert.ok(!/가상 콘센트|staff-a/.test(await screen(s)));
+  await s.goto(`${home}#status`); await has(s, "이 기기의 주인이 등록한 링크를 숨겼습니다"); await shot(s, "lent");
+  assert.equal(await s.locator("a[href*='google.com']").count(), 0);
+  await s.goto(`${home}#home`); await s.goto(`${home}#ledger`); await has(s, "숨겼습니다");
+  assert.deepEqual(await links(s), byHand, "hidden, not deleted");
+  // Away to another site and back: the page is not shown from the browser's memory.
+  await s.goto(start); await has(s, "staff-b@gmail.com"); await s.goto(`${home}staff/setup.html`); w.edit("직원 나", { on: false }); await s.goBack();
+  await s.waitForSelector(".gsi"); assert.ok(!(await screen(s)).includes("staff-b"));
+
+  // The browser may keep the page itself for going back: it is emptied when it is left, and asks the server again when it is shown.
+  w.edit("직원 나", { on: true });
+  await pc.login(s, p.a); await has(s, "가상 콘센트 점검");
+  await s.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))); assert.ok(!/가상 |staff-a/.test(await screen(s)));
+  await s.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))); await has(s, "가상 콘센트 점검"); await out(s);
+
+  // An answer that comes after signing out and in again belongs to nobody.
+  await pc.login(s, p.a); await has(s, "가상 콘센트 점검");
+  let free; pc.slow = new Promise(done => { free = done; });
+  await s.click("text=새로 고침"); await out(s); await pc.login(s, p.b); await has(s, "staff-b@gmail.com"); free(); await s.waitForTimeout(200);
+  assert.ok(!(await screen(s)).includes("가상 콘센트"));
+  // Two windows of one browser: signing out in one signs out the other.
+  await out(s); await pc.login(s, p.a, true); await has(s, "가상 콘센트 점검");
+  const second = await pc.open(); await has(second, "가상 콘센트 점검"); await out(s); await second.waitForSelector(".gsi"); assert.ok(!(await screen(second)).includes("가상 콘센트"));
+
+  // Stopped while the page is open: it empties itself at the next look. Without a connection it is covered, and comes back with it.
+  await tab(a2, "업무현황"); await has(a2, "가상 콘센트 점검");
+  phone.offline = true; for (let i = 0; i < 3; i++) { await seen(a2); await a2.waitForTimeout(80); }
+  await a2.waitForSelector("#view", { state: "hidden" }); phone.offline = false; await seen(a2); await a2.waitForSelector("#view:not([hidden])"); await has(a2, "가상 콘센트 점검");
+  w.edit("직원 가", { on: false }); await seen(a2); await a2.waitForSelector(".gsi"); assert.ok(!/가상 콘센트|staff-a/.test(await screen(a2)));
+  await phone.login(a2, p.a); await has(a2, "승인되지 않은 계정입니다");
+
+  // The owner signs out: what the server had filled in is taken back, what was typed by hand stays.
+  await out(o); assert.deepEqual(await links(o), byHand);
+  // Another start address does not quietly replace the known one. No address: no field to paste one either.
+  const fake = await laptop.open(`${home}staff/#ANOTHER-GATE-ANOTHER-GATE`); await has(fake, "시작 주소가 바뀌었습니다"); assert.equal(await fake.locator(".gsi").count(), 0); await fake.click("text=쓰던 주소로 열기"); await fake.waitForSelector(".gsi");
+  const blank = await (await device(344)).open(`${home}staff/`); await has(blank, "시작 주소로 열어 주세요"); assert.equal(await blank.locator("input").count(), 0);
+  pages.push(fake, blank);
+
+  // Every screen at every width, light and dark, and with text twice as large.
+  for (const [name, width, extra] of [["344", 344], ["690", 690], ["960", 960], ["dark", 390, { colorScheme: "dark" }], ["large", 344]]) {
+    const d = await device(width, extra), page = await d.open(); pages.push(page);
+    if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await d.login(page, p.owner); await has(page, "내 비공개 바로가기");
+    for (const t of ["업무현황", "업무 요청", "공동 일정", "내 일지", "관리"]) { await tab(page, t); await page.waitForSelector(".head"); await page.waitForTimeout(60); await fits(page, `${name} ${t}`); }
+    await shot(page, `admin-${name}`);
+    await page.goto(`${home}staff/setup.html`); await fits(page, `${name} setup`); if (name === "344") await shot(page, "setup");
+  }
+  for (const page of pages) assert.deepEqual(page.problems, []);
+  await browser.close(); server.close();
+  console.log("ok");
+})().catch(error => { console.error(error); process.exit(1); });
