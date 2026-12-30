@@ -39,7 +39,7 @@ function world(source = build()) {
       LockService: { getScriptLock: () => ({ tryLock: () => !w.locked, releaseLock() {} }) },
       Session: { getActiveUser: () => ({ getEmail: () => visitor }), getEffectiveUser: () => ({ getEmail: () => runner }) },
       Utilities: { DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" }, getUuid: () => crypto.randomUUID(), base64Encode: b => Buffer.from(b).toString("base64"),
-        computeDigest: (a, text) => [...crypto.createHash(a).update(text).digest()] },
+        computeDigest: (a, text) => [...new Int8Array(crypto.createHash(a).update(text).digest())] },
       HtmlService: { createHtmlOutput: html => { const o = { html, setTitle: () => o, addMetaTag: () => o }; return o; } },
       Sheets: { Spreadsheets: {
         create: body => { if (w.refuse) throw new Error("no"); w.tabs = body.sheets.map(s => ({ title: s.properties.title, columns: s.properties.gridProperties.columnCount, rows: Array.from({ length: w.rows ?? s.properties.gridProperties.rowCount }, () => []) })); w.created = (w.created ?? 0) + 1; return { spreadsheetId: "SYNTHETIC" }; },

@@ -31,7 +31,7 @@ function only_(work) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) return JSON.stringify({ error: "busy" });
   try { return JSON.stringify(work(kept_("sheet"))); } catch (error) {
-    return JSON.stringify({ error: (error && error.code_) || "offline" });
+    return JSON.stringify({ error: (error && error.code_) || (error instanceof TypeError ? "internal" : "offline") }); // TypeError: records of another shape.
   } finally { lock.releaseLock(); }
 }
 const stop_ = code => { throw Object.assign(new Error(code), { code_: code }); };
@@ -53,12 +53,12 @@ const doc_ = r => ({ key: String(r[0]), rev: String(r[1]), text: r.slice(2).join
 const mark_ = all => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, [...all].map(([k, v]) => k + v.rev).join("\n"), Utilities.Charset.UTF_8));
 
 /** The documents with these keys. Those that are not there are left out. */
+const docs_ = (id, all, keys) => {
+  const there = keys.filter(k => all.has(k));
+  return there.length ? values_(id, there.map(k => `'${TABS[tab_(k)]}'!A${all.get(k).row}:${LAST}${all.get(k).row}`)).map(rows => doc_(rows[0])) : [];
+};
 function bchRead(text) {
-  return only_(id => {
-    const all = index_(id), there = JSON.parse(text).slice(0, 200).filter(k => all.has(k));
-    if (!there.length) return { docs: [] };
-    return { docs: values_(id, there.map(k => `'${TABS[tab_(k)]}'!A${all.get(k).row}:${LAST}${all.get(k).row}`)).map(rows => doc_(rows[0])) };
-  });
+  return only_(id => ({ docs: docs_(id, index_(id), JSON.parse(text).slice(0, 200)) }));
 }
 
 /** One stretch of a tab, from a row on. mark: what the sheet was at the first stretch; if it changed since, the page begins again. */
@@ -73,6 +73,93 @@ function bchPage(tab, from, mark) {
     }
     return { mark: now, docs, next: at <= end ? at : null };
   });
+}
+
+// What must hold after every change, whatever page asks for it: the rules of ../firebase/firestore.rules, and what those cannot work out.
+// The page keeps the same rules and says why, so only a request that did not come from it is refused here.
+// Who wrote a review, and whether a person watched the video, cannot be known here. Nor can a change made in the sheet by hand be stopped.
+const must_ = (ok, code = "internal") => ok || stop_(code);
+const has_ = (d, names) => must_(d && typeof d === "object" && !Array.isArray(d) && Object.keys(d).every(k => names.includes(k)));
+const hash_ = text => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map(b => (b & 255).toString(16).padStart(2, "0")).join("");
+/** The name of an analysis, as fingerprint() in ../firebase/web/model.js. */
+const sorted_ = v => Array.isArray(v) ? `[${v.map(sorted_).join(", ")}]` : v && typeof v === "object"
+  ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}: ${sorted_(v[k])}`).join(", ")}}` : JSON.stringify(v);
+const name_ = ({ analyzed_at, url, ...same }) => hash_(sorted_(same));
+const parsed_ = (text, code) => { try { return JSON.parse(text); } catch (error) { return stop_(code); } };
+
+/** Whether an address inside an analysis can be the one of this video. Of other pages the part after "?" is not compared. */
+function belongs_(address, id, url) {
+  if (address === null) return true; // It was held without one and got its video later.
+  const cut = text => /^https?:\/\/([^/?#]*)([^?#]*)/i.exec(String(text).trim()) || stop_("internal"), host = m => m[1].toLowerCase().replace(/:\d*$/, "");
+  if (url === null) return false;
+  const a = cut(address), b = cut(url);
+  if (!id.startsWith("yt-")) return host(a) === host(b) && (a[2] || "/") === b[2];
+  let plain = address;
+  try { plain = decodeURIComponent(address); } catch (error) { /* as it is written */ }
+  return /^(?:[\w-]+\.)?(?:youtu\.be|youtube(?:-nocookie)?\.com)$/.test(host(a)) && plain.includes(id.slice(3));
+}
+
+function video_(id, d, old) {
+  has_(d, ["url", "duration", "added", "edit", "latest", "card"]);
+  must_(typeof d.added === "string" && d.card && Array.isArray(d.card.order) && d.card.made);
+  if (id.startsWith("held-")) must_(d.url === null);
+  else must_(typeof d.url === "string" && (id.startsWith("yt-") ? d.url === `https://www.youtube.com/watch?v=${id.slice(3)}`
+    : /^https?:\/\//.test(d.url) && id === `web-${hash_(d.url.slice(d.url.indexOf(":") + 1)).slice(0, 16)}`));
+  // Analyses are only ever added at the end, so an older one cannot become the newest again.
+  if (old) must_(d.url === old.url && d.added === old.added && old.card.order.every((h, n) => h === d.card.order[n]));
+}
+
+/** latest: the newest analysis before this change, if the video was there. */
+function analysis_(key, d, old, video, latest) {
+  const [id, hash] = key.split("/"), r = d.review;
+  has_(d, ["body", "observed", "review"]);
+  if (old) {
+    must_(name_(parsed_(old.body, "sheet")) === hash, "sheet"); // Changed by hand: not what was analysed.
+    must_(d.body === old.body && d.observed === old.observed && (r || !old.review));
+  }
+  const body = parsed_(d.body, "internal");
+  must_(body && Array.isArray(body.parts) && body.parts.length && name_(body) === hash && belongs_(body.url, id, video.url));
+  if (!video.url) must_(hash.startsWith(id.slice(5)));
+  must_(d.observed === body.parts.every(p => Boolean(p.content.basis.frames || p.content.basis.audio)));
+  if (r === null || old && JSON.stringify(r) === JSON.stringify(old.review)) return;
+  has_(r, ["schema", "video", "analysis", "reviewer", "reviewed_at", "decision", "notes", "plain", "use", "claims"]);
+  must_(r.schema === "video-review/1" && typeof r.reviewer === "string" && r.reviewer.trim() && Array.isArray(r.claims) && ["approved", "rejected"].includes(r.decision));
+  // A backup brings a new analysis with its review, perhaps with newer ones, so only a review of one that was here is held to the newest.
+  must_(r.video === id && r.analysis === hash && (!old || latest === hash), "stale");
+  if (r.decision === "approved") {
+    must_(video.url, "no_url");
+    must_(d.observed && !r.reviewer.includes("원본 미열람"), "no_original"); // The words of ../exchange.py and ../desk.py.
+  }
+  for (const c of r.claims) {
+    const [part, n] = String(c.id).split("-").map(Number);
+    must_(c.id === `${part}-${n}` && body.parts[part] && n < body.parts[part].content.claims.length && ["supported", "disputed", "unverified"].includes(c.check));
+    must_(c.source === null ? c.check === "unverified" : /^https?:\/\/[^\s\\]+$/i.test(String(c.source).trim()), "no_source");
+  }
+}
+
+/** Stops before anything is written. left: the keys that there will be. */
+function guard_(id, all, left, writes) {
+  const keys = Object.keys(writes), put = keys.filter(k => writes[k] !== null), next = {}, old = {}, of = {}, recount = [];
+  put.forEach(k => { next[k] = JSON.parse(writes[k]); });
+  const load = list => docs_(id, all, list).forEach(d => { old[d.key] = parsed_(d.text, "sheet"); });
+  load(put);
+  for (const k of left) if (tab_(k)) { const [v, h] = k.split("/"); (of[v] = of[v] || []).push(h); }
+  const touched = new Set(keys.filter(tab_).map(k => k.split("/")[0]));
+  for (const v of touched) must_(v in writes); // The list's copy changes together with what it is a copy of.
+  for (const k of put.filter(x => !tab_(x))) {
+    video_(k, next[k], old[k]);
+    if (!old[k] || touched.has(k) || next[k].latest !== old[k].latest || JSON.stringify(next[k].card) !== JSON.stringify(old[k].card)) recount.push(k);
+  }
+  for (const k of put.filter(tab_)) { const v = k.split("/")[0]; analysis_(k, next[k], old[k], next[v], old[v] && old[v].latest); }
+  // The list shows the video's own copy of its state, which must say what the reviews say, as seen() in ../firebase/web/model.js.
+  load(recount.flatMap(v => (of[v] || []).map(h => `${v}/${h}`)).filter(k => !(k in next)));
+  for (const v of recount) {
+    const { latest, card: { order, made }, url } = next[v], there = of[v] || [];
+    must_(order.length === there.length && new Set(order).size === order.length && order.every(h => there.includes(h)) && latest === (order[order.length - 1] || null));
+    const said = order.map(h => { const { review } = next[`${v}/${h}`] || old[`${v}/${h}`]; return review ? review.decision : "pending"; }).reverse();
+    const at = Math.max(said.indexOf("approved"), 0);
+    must_(made.state === (!url ? "held" : said[at] || "waiting") && made.newer === (at ? said[0] : null));
+  }
 }
 
 /** reads: { key: the mark it had, or "" for none }. writes: { key: JSON, or null to delete }. All of it or nothing. */
@@ -91,6 +178,7 @@ function bchWrite(text) {
     gone.forEach(k => left.delete(k));
     // An analysis without its video would stay in the sheet without ever being seen again.
     if (!keys.every(k => KEY.test(k)) || [...left].some(k => tab_(k) && !left.has(k.split("/")[0]))) stop_("internal");
+    guard_(id, all, left, writes);
     const requests = [], fields = "userEnteredValue";
     for (const k of put.filter(x => all.has(x))) {
       const { row } = all.get(k);
