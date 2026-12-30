@@ -151,6 +151,63 @@ class SuperviseTest(unittest.TestCase):
         self.write(f"확인: C-{note['id']}", "claude")
         self.assertEqual(self.finish([PASS])[0], 0)
 
+    # First lines as GPT wrote them on #352, #349, #340, #324, #342 and #322. The rest is made up.
+    OPINIONS = ("[GPT 독립 검증 / 2026-12-30 18:50 KST]\n합성 PR 병합과 시험 통과를 확인. 추가 세션을 만들지 않음.",
+                "[GPT 독립 검증 / 2026-12-30 18시 KST]\n실행 성공을 등록 성공으로 표시하지 말 것. 처리 확대 금지.",
+                "[GPT 독립 검증 / 2026-12-29 16:47 KST]\n적용 코드: 00000000\n이번 댓글은 독립 검증이며 새 지시 아님.",
+                "GPT 독립 검증 결과 — 2026-12-30 01:53 KST (새 실행 지시 아님)\n① 병합 확인",
+                "[GPT 독립 검증 보완 / 12/30 15:06 KST — 새 실행 요청 아님]\n합성 자료만 사용",
+                "GPT 독립 검증 (2026-12-29 KST, 재실행 지시 아님): PR merged=true",
+                "[GPT 독립 감독 / 12/29 13시] 추가 지시 이후 수신 없음을 확인")
+    # Each of these may ask for work, so it stays unread: silence would lose it.
+    NOT_OPINIONS = ("GPT 확인: 실제 양방향 수신을 시험", "저장 화면의 순서를 바꿔 주세요", "", None,
+                    "GPT 독립 조사 및 사용자 추가 구축 지시: 후보 비교",
+                    "GPT 독립 검증 (2026-12-25)\n결함을 확인", "GPT 독립 검증 결과: 저장이 안 됨",
+                    "[GPT 독립 검증 및 수정 지시]\n저장 오류", "사용자 요청\n[GPT 독립 검증]",
+                    "[GPT 독립 검증 / 12/29]\n[GPT → Claude] 저장 오류 수정",
+                    "[GPT 독립 검증 / 12/29]\n> GPT 추가 지시: 저장 오류 수정",
+                    "[GPT 독립 검증 / 12/29] 안내를 분기해 주세요. 새 지시 아님",  # as on #302
+                    "[GPT 독립 검증 / 12/29]\n두 확인을 분리해 상태를 갱신할 것.",  # as on #302
+                    "[GPT 독립 검증 / 12/29]\n가능한 경우에만 확인하라.",  # as on #52
+                    "[GPT 독립 검증 / 12/29]\n연결 확인만 남겨야 함.",
+                    "GPT 독립 검증 (새 지시 아님)\n저장 오류를 고치세요. 다시 시험하세요")
+
+    def test_only_a_clear_report_of_a_check_is_an_opinion(self):  # regression: #356
+        for text in self.OPINIONS:
+            self.assertTrue(ask.opinion(text), text)
+        for text in (*self.NOT_OPINIONS, "[GPT → Claude] 독립 검증 완료. 남은 결함만 보완", "GPT 추가 지시: 독립 검증", "답변: Q-7-1\n예"):
+            self.assertFalse(ask.opinion(text), text)
+
+    def test_an_opinion_after_the_work_is_not_an_undelivered_order(self):  # regression: #356, from #352, #349, #340 and #324
+        self.begin()
+        self.assertEqual(self.finish([PASS])[0], 0)
+        ids = [f"C-{self.write(text, ask.GPT)['id']}" for text in self.OPINIONS]
+        row = supervise.audit(self.gh)[0]
+        self.assertFalse(row["attention"], row)
+        self.assertNotIn("확인 안 된 GPT 글", row["stage"])
+        self.assertIn(f"{supervise.VIEWS} {', '.join(ids)}", row["stage"])
+        self.assertIn(ids[0], supervise.publish([row], "/dev/null"))  # still shown, so a wrong judgement can be found
+        for text in filter(None, self.NOT_OPINIONS):
+            note = self.write(text, ask.GPT)
+            row = supervise.audit(self.gh)[0]
+            self.assertTrue(row["attention"], text)
+            self.assertRegex(row["stage"], rf"확인 안 된 GPT 글 [^·]*C-{note['id']}")
+            self.write(f"확인: C-{note['id']}", "claude")
+        self.assertFalse(supervise.audit(self.gh)[0]["attention"])
+        order = self.write("[GPT → Claude] 독립 검증 뒤 남은 결함 수정", ask.GPT)
+        self.assertIn(f"확인 안 된 GPT 글 C-{order['id']}", supervise.audit(self.gh)[0]["stage"])
+
+    def test_an_opinion_hides_neither_open_criteria_nor_itself_from_the_session(self):  # #356
+        self.begin()
+        note = self.write(self.OPINIONS[0], ask.GPT)
+        open_ = [PASS, {"criterion": "실제 설치", "result": "left", "next": "설치 확인"}]
+        self.assertIn(f"C-{note['id']}", self.finish(open_)[1])  # it may report a defect: read it before ending
+        self.write(f"확인: C-{note['id']}", "claude")
+        self.assertEqual(self.finish(open_)[0], 0)
+        self.write(self.OPINIONS[1], ask.GPT)
+        row = supervise.audit(self.gh)[0]
+        self.assertEqual((row["attention"], "남은 기준 1개" in row["stage"]), (True, True))
+
     def test_an_order_during_the_work_and_a_dead_codex_call(self):  # regression: #199
         self.begin()
         ask.ask(self.gh, 7, "Codex가 실행할 수 있습니까?", "없음")
