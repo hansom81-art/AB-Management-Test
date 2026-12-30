@@ -148,6 +148,7 @@ def met(request, merged, ended):
     return ", ".join(done) if merge or not any(d.startswith("PR") for d in done) else None
 
 
+VIEWS = "GPT 검증 의견(지시 아님)"
 SPARED = "사용자 조치 아님 · 검증 대기"
 
 
@@ -177,7 +178,7 @@ def left(rec):
 
 def stage(issue, comments, owner, heirs=(), merged=(), ended=()):
     """(stage, needs attention) of one issue, from GitHub's own data. Registering is never "received"."""
-    from ask import OPEN, began, notes, orders, parse as question, update
+    from ask import OPEN, began, notes, opinion, orders, parse as question, update
     found = sorted(filter(None, (record(c, owner) for c in comments)),
                    key=lambda r: (bool(r.get("attempt") or r.get("retry")), r["comment_id"]))
     asked = [q for q in (question(c, owner) for c in comments) if q]
@@ -220,10 +221,15 @@ def stage(issue, comments, owner, heirs=(), merged=(), ended=()):
     # Work that ended before this gate existed was not checked for free text. Its history stays as it is.
     old = not rec or rec["state"] == "succeeded" and not rec.get("criteria")
     unread = sorted({**orders(comments, owner), **({} if old else notes(comments, owner, began(found)))})
+    # A session still has to read an opinion before it ends (`ask.unread`). Afterwards nobody owes it anything (#356).
+    views = {f"C-{c['id']}" for c in comments if opinion(c["body"])}
+    said, unread = [i for i in unread if i in views], [i for i in unread if i not in views]
     if open_:
         text += f" · 답 없는 질문 {', '.join(open_)}"
     if unread:
         text += f" · 확인 안 된 GPT 글 {', '.join(unread)}"
+    if said:
+        text += f" · {VIEWS} {', '.join(said)}"
     return text, bad or bool(open_ or unread), rec.get("run_id") if rec else came
 
 
@@ -279,7 +285,7 @@ def publish(rows, path=None):
              "| 업무 | 실제 단계 | 수신 세션 |", "|---|---|---|"]
     lines += [f"| #{r['issue']} | {r['stage'].replace('|', '/')} | {r['session'] or '없음'} |" for r in shown]
     # Records that read as unfinished by themselves. Shown so that the judgement can be checked (#315).
-    again = [r for r in rows if r not in shown and r["stage"].startswith((CONCLUDED, MET, PASSED))]
+    again = [r for r in rows if r not in shown and (r["stage"].startswith((CONCLUDED, MET, PASSED)) or VIEWS in r["stage"])]
     if again:
         lines += ["", f"#### 이전 기록을 다시 판정해 뺀 업무 {len(again)}건 (사용자 조치 없음)", "",
                   "| 업무 | 판정 | 수신 세션 |", "|---|---|---|"]

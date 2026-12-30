@@ -239,6 +239,14 @@ test("registering or running alone never counts as having received an order", ()
   assert.equal(order(say(46, ORDER, GPT), say(5, "## 결과\n답변: C-1, C-99990", "claude", 99991)).state, "answered");
 });
 
+test("a report of a check is a comment, not a request to Claude (#356)", () => {
+  for (const text of ["[GPT 독립 검증 / 2026-12-30 18:50 KST]\n확인함", "GPT 독립 검증 결과 — 01:53 KST (새 실행 지시 아님)"]) {
+    const c = card(907, say(46, text, GPT));
+    assert.ok(!c.requests.some(r => r.id === "C-99990"), text);
+    assert.equal(c.timeline.find(e => e.id === "C-99990").kind, "댓글");
+  }
+});
+
 test("an unanswered question is over once a session went on without the answer", () => {
   const c = change => card(921, d => { const q = d.comments.find(x => x.body.includes('"id":"Q-921-1"'));
     q.body = q.body.replace('"state":"expired"', '"state":"expired","fallback":"대안","taken":"새 세션 대기"'); change?.(d); });

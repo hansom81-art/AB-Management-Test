@@ -21,6 +21,10 @@ MARK = "<!-- gpt-ask:v1 "
 GPT = "chatgpt-codex-connector"
 REPLY = re.compile(r"[\s*#>]*(확인|답변|불가|종료)[\s*]*[:：][\s*]*(Q-\d+-\d+)(?!\d)")  # "Q-1-1입니다" counts
 ORDER = re.compile(r"\s*(?:\[GPT\s*(?:→|->)\s*Claude\]|\[?GPT\s+(?:추가\s+)?지시)")  # GPT writes this without a question number. The second form was lost on #302
+OPINION = re.compile(r"[\s*#>]*(?:\[GPT\s+독립\s+(?:검증|감독)([^\]\n]*)\]|GPT\s+독립\s+(?:검증|감독)([^\n]{0,80}))")
+DENIED = re.compile(r"(?:지시|요청)\s*(?:가|이|은|는)?\s*아님")
+# "~하지 말 것" and "금지" only limit the work, so they are not here. A quoted command counts too: that errs towards unread.
+COMMAND = re.compile(rf"^[\s*#>]*{ORDER.pattern}|(?:하라|해라|하세요|주세요|하십시오|바랍니다|바람|할\s*것|야\s*(?:함|한다|합니다)|필요가\s*있(?:음|다|습니다))(?![가-힣])", re.M)
 RECEIPT = re.compile(r"^[\s*#>]*(?:확인|답변|불가|종료)[\s*]*[:：][\s*]*((?:[CQ]-\d+(?:-\d+)?[\s,*]*)+)", re.M)
 PENDING = "새 세션 대기"
 UNDELIVERED = "전달하지 못한 지시"
@@ -263,6 +267,18 @@ def receipts(comments, owner):
     return {i for c in comments if c["user"]["login"] == owner
             and (c.get("performed_via_github_app") or {}).get("slug") == "claude"
             for ids in RECEIPT.findall(c["body"] or "") for i in re.findall(r"C-\d+", ids)}
+
+
+def opinion(body):
+    """Whether GPT only reports what it checked (#356). Any doubt means no: then it stays something to read.
+    `[GPT 독립 검증 …]` says so itself. Without the brackets the first line must say that it is no order."""
+    found = OPINION.match(body or "")
+    if not found or COMMAND.search(body):
+        return False
+    label, line = found.groups()
+    if DENIED.search(line if label is None else label):
+        return True
+    return label is not None and not re.search("지시|요청", label)
 
 
 def notes(comments, owner, since):
