@@ -42,14 +42,32 @@ export function find(system, text) {
   return out;
 }
 
+/**
+ * The addresses of this device belong to its owner (#364). After somebody else signed in on staff/, they are kept but neither shown nor opened,
+ * until the owner signs in there again.
+ */
+const OTHER = "ab-workspace.other";
+export const lent = () => { try { return localStorage.getItem(OTHER) === "1"; } catch { return false; } };
+export async function lend(on) {
+  try {
+    if (!on) return localStorage.removeItem(OTHER);
+    if (localStorage.getItem(KEEP)) return localStorage.setItem(OTHER, "1"); // at once, before anybody can go to the other screen
+    if (await self.requestDoor?.get()) localStorage.setItem(OTHER, "1");
+  } catch { /* nothing is kept here either */ }
+}
+const lentCard = name => el("section", { class: "panel system", "aria-label": name }, el("h3", {}, name),
+  el("p", { class: "notice" }, "이 기기에서 다른 직원 계정이 로그인해서 이 기기의 주인이 등록한 링크를 숨겼습니다. 지우지 않았으며, 주인이 직원 화면에 로그인하면 다시 나옵니다."),
+  el("a", { class: "button", href: "staff/" }, "직원 화면 열기"));
+
 // What was kept is checked again each time, because another app on this address could have changed it.
 function load(system) {
   let all = {};
-  try { all = JSON.parse(localStorage.getItem(KEEP))?.[system.id] ?? {}; } catch { /* unreadable: shown as not set */ }
+  try { all = lent() ? {} : JSON.parse(localStorage.getItem(KEEP))?.[system.id] ?? {}; } catch { /* unreadable: shown as not set */ }
   return Object.fromEntries(system.links.map(l => [l.id, check(l, all[l.id] ?? "")]));
 }
 /** The owner's request app, as registered here or as this phone's alerts remember it. Null when this device knows neither. */
 export async function requestApp() {
+  if (lent()) return null;
   const [system] = SYSTEMS, link = system.links.find(l => l.door);
   const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null));
   return found && found.slice(0, -link.page.length);
@@ -69,11 +87,12 @@ export function checkMore(name, text) {
 }
 export function loadMore() {
   try {
-    const list = JSON.parse(localStorage.getItem(KEEP))?.more;
+    const list = lent() ? [] : JSON.parse(localStorage.getItem(KEEP))?.more;
     return Array.isArray(list) ? list.map(l => checkMore(l?.name ?? "", l?.url ?? "")).filter(Boolean) : [];
   } catch { return []; }
 }
 export function saveMore(list) {
+  if (lent()) return false;
   try {
     let all = {};
     try { all = JSON.parse(localStorage.getItem(KEEP)) ?? {}; } catch { /* unreadable: replaced */ }
@@ -84,6 +103,7 @@ export function saveMore(list) {
   } catch { return false; }
 }
 function save(system, links) {
+  if (lent()) return false;
   try {
     let all = {};
     try { all = JSON.parse(localStorage.getItem(KEEP)) ?? {}; } catch { /* unreadable: replaced */ }
@@ -93,6 +113,28 @@ function save(system, links) {
     else localStorage.removeItem(KEEP);
     return true;
   } catch { return false; }
+}
+
+/**
+ * What the owner set once for every device (#364): fills in what this device does not know. An address registered here by hand stays as it is.
+ * Null takes back what came this way, when the owner signs out.
+ */
+const SHARED = { ledger: SYSTEMS[0], dashboard: SYSTEMS[0], sheet: SYSTEMS[0], plan: PLAN, days: RECORDS };
+export function adopt(given) {
+  try {
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem(KEEP)) ?? {}; } catch { /* unreadable: replaced */ }
+    const before = all.gate ?? {}, gate = {};
+    for (const [id, system] of Object.entries(SHARED)) {
+      const now = all[system.id]?.[id], next = given && check(system.links.find(l => l.id === id), given[id] ?? "");
+      if (now && now !== before[id]) continue;
+      const { [id]: _, ...others } = all[system.id] ?? {}, links = next ? { ...others, [id]: next } : others;
+      if (next) gate[id] = next;
+      if (Object.keys(links).length) all[system.id] = links; else delete all[system.id];
+    }
+    if (Object.keys(gate).length) all.gate = gate; else delete all.gate;
+    if (Object.keys(all).length) localStorage.setItem(KEEP, JSON.stringify(all)); else localStorage.removeItem(KEEP);
+  } catch { /* storage refused: the links are still on the staff screen */ }
 }
 
 /**
@@ -173,6 +215,7 @@ export function connect(up = { href: "#home", name: "홈" }) {
   ledgerApp().then(url => {
     if (!box.isConnected) return; // the person went to another screen
     if (url) return fill(box, url, up);
+    if (lent()) return box.replaceWith(lentCard("업무 대장"));
     const { dashboard } = load(system), said = el("p", { class: "soft", role: "status" });
     const paste = el("textarea", { rows: "3", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "주소가 들어 있는 글을 그대로 붙여 넣으세요" });
     const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "업무 요청 웹 앱 주소", paste), el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장하고 대장 열기")));
@@ -206,6 +249,7 @@ export function handed(hash) {
 }
 
 export function card(system, tell = () => {}, given = null) {
+  if (lent()) return lentCard(system.name);
   const box = el("section", { class: "panel system", "aria-label": system.name });
   const said = el("p", { class: "soft", role: "status" });
   let known = {}; // what this phone's alerts remember
