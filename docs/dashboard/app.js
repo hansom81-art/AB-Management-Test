@@ -2,7 +2,7 @@ import { ago, brief, build, kindOf } from "./model.js";
 import { Feed, SHARED, SPENT, UNREACHED } from "./feed.js";
 import { ofDevice, readOnce, Share } from "./share.js";
 import { demo } from "./demo.js";
-import { deliveries, entries, message } from "./help.js";
+import { deliveries, entries, message, routeOf } from "./help.js";
 import { clock, el, heading, link, tile } from "./dom.js";
 import { chart } from "./map.js";
 import { MAP } from "./map-data.js";
@@ -10,7 +10,8 @@ import { MapView } from "./map-view.js";
 import { HomeMap } from "./home-map.js";
 import { Vault } from "./vault.js";
 import { Installs } from "./installs.js";
-import { device, Guide } from "./guide.js";
+import { address, device, Guide, onPhone } from "./guide.js";
+import { guideText } from "./guide-data.js";
 
 // The four cards of the approved first screen (#134). "trouble" and "past" are quiet lines below them.
 const TABS = [["active", "진행 중", "run"], ["done", "완료", "done"], ["decide", "조치 필요", "act"], ["verify", "검증 중", "check"]];
@@ -76,7 +77,7 @@ function actions(c) {
     evidence: c.evidence && [c.evidence.url, c.evidence.tested ? "검증 결과" : "결과 댓글"],
     child: c.child && [c.child.url, `후속 #${c.child.number}`],
   };
-  const first = c.status.tab === "decide" ? null : links[c.next.to] ? c.next.to : "issue"; // their one filled button is above
+  const first = c.task ? null : links[c.next.to] ? c.next.to : "issue"; // their one filled button is above
   const strong = { question: "질문과 답변 보기", evidence: `${links.evidence?.[1]} 보기`,
     pull: c.pull?.state === "open" ? `PR #${c.pull.number} 검토하기` : `PR #${c.pull?.number} 보기`,
     child: `후속 #${c.child?.number} 열기`,
@@ -147,42 +148,154 @@ function guarded(a, c, after = () => {}) {
   return a;
 }
 
-const AT = { Claude: "GitHub", GPT: "ChatGPT" };
+const AT = { Claude: "GitHub", GPT: "ChatGPT" }, SEND = { Claude: "등록", GPT: "전송" };
+const HANDY = 90e3; // the shared state file is read every minute: a press then opens at once, without a wait that the browser would punish
+const DOUBLE = 1500; // a second press this soon is the same press
+const pressed = new Map(); // request ID → what happened to the last press: "copied", "shut" (no page opened) or "refused" (nothing copied)
+let pressedAt = 0, sending = false;
 
-/** The two buttons (#199) and what is proven about each request. Used by the map panel and by the card. */
-function senders(c, now) {
-  const ways = deliveries(c, marked.has(c.ask?.key)), notes = [], settled = ways.filter(w => w.settled).map(w => w.ai);
-  const buttons = ways.filter(w => !w.settled).map(({ ai, id, url, live }) => {
-    if (live) {
-      const a = link(live.url, `${ai} · ${live.label}`);
-      a.className = "sent";
-      return a;
+/** Copies within the press itself. The newer way ends after the press, and by then the page that opens has taken the focus from it. */
+function copyNow(words) {
+  const back = document.activeElement, box = el("textarea", { value: words, readOnly: true, className: "aside", tabIndex: -1 });
+  let taken = false, ok = false;
+  const put = event => { event.clipboardData.setData("text/plain", words); event.preventDefault(); taken = true; };
+  (document.querySelector("dialog[open]") ?? document.body).append(box);
+  box.focus({ preventScroll: true });
+  box.setSelectionRange(0, words.length);
+  document.addEventListener("copy", put, true);
+  try { ok = document.execCommand("copy"); } catch { /* not offered here */ }
+  document.removeEventListener("copy", put, true);
+  box.remove();
+  back?.focus?.({ preventScroll: true });
+  return ok && taken;
+}
+
+/** The same request as the newest state on this screen has it, or null when it is no longer to be sent. */
+function due(number, ai, id) {
+  const c = cards().cards.find(x => x.number === number), way = c && !["done", "past"].includes(c.status.tab)
+    && deliveries(c, marked.has(c.ask?.key), feed.readAt).find(w => w.ai === ai);
+  return way && way.id === id && !way.live && !way.settled ? { ...way, pull: c.pull?.number } : null;
+}
+
+/** One press: the request is copied and the place opens where the user sends it. Nothing is sent from here (#366). */
+function sender(c, { ai, id, url }, main, spot) {
+  const a = link(url, `${sent.has(id) || pressed.get(id) === "shut" ? "다시 " : ""}복사하고 ${ai} 열기`);
+  Object.assign(a, { id: `${spot}send-${ai}-${c.number}`, className: main ? "main send" : "send" });
+  a.addEventListener("click", event => {
+    const now = Date.now();
+    if (sending || now - pressedAt < DOUBLE) return event.preventDefault();
+    pressedAt = now;
+    const way = !feed.error && now - feed.readAt <= (feed.works() ? HANDY : FRESH) ? due(c.number, ai, id) : null;
+    if (way && copyNow(way.text)) { // the link itself opens the page, so no pop-up blocker is asked
+      a.href = way.url;
+      return went(id, "copied");
     }
-    const a = link(url, sent.has(id) ? `${ai} 요청 화면 다시 열기` : `${ai}에게 조치 요청`);
-    a.className = "send";
-    return guarded(a, c, () => { sent.set(id, Date.now()); keep(); setTimeout(render); });
+    event.preventDefault();
+    sending = true;
+    slower(c, ai, id, way, spot).finally(() => { sending = false; });
   });
-  for (const { ai, id, live } of ways) {
-    const failed = c.sent.filter(s => s.ai === ai && s.failed).at(-1);
-    if (live) {
-      notes.push(el("p", { className: `k-${live.kind} delivery` }, el("span", { className: "dot-mark" }), el("span", {},
-        el("strong", { className: "badge" }, `${ai} · ${live.label}`), live.beat ? ` · 신호 ${ago(live.beat, now)}` : "", " · ",
-        link(live.url, live.number === c.number ? "근거 댓글" : `이슈 #${live.number}`), live.session ? " · " : null, live.session ? link(live.session, "실행 세션") : null)));
-    } else if (sent.has(id)) {
-      notes.push(el("p", { className: "k-wait delivery" }, el("span", { className: "dot-mark" }), el("span", {},
-        el("strong", { className: "badge" }, `${ai} · 전달 미확인`), ` · ${AT[ai]}에서 ${ai === "Claude" ? "이슈 등록" : "전송"}을 눌러야 전달됩니다.`)));
-    } else if (failed) {
-      notes.push(el("p", { className: "k-check delivery" }, el("span", { className: "dot-mark" }), el("span", {},
-        el("strong", { className: "badge" }, `${ai} · ${failed.label}`), " · ", link(failed.url, "근거"))));
+  return a;
+}
+
+function went(id, how) {
+  pressed.set(id, how);
+  if (how === "copied") { acted = true; sent.set(id, Date.now()); keep(); }
+  setTimeout(render);
+}
+
+/** The state was too old, or the first way to copy was refused. */
+async function slower(c, ai, id, way, spot) {
+  if (!way) {
+    if (busy) await busy;
+    if (!(feed.error?.until > Date.now())) await load({ check: c.pull?.number, gap: FRESH });
+    way = problemText(Date.now()) ? null : due(c.number, ai, id);
+    if (!way) {
+      render();
+      return say(problemText(Date.now()) ? "최신 상태를 확인하지 못해 복사하지 않았습니다. 연결되면 다시 누르세요."
+        : `#${c.number}의 상태가 바뀌었습니다. 이전 요청은 복사하지 않았습니다.`);
     }
   }
-  if (settled.length) {
-    const can = canMark(c);
-    notes.push(el("p", { className: "small" }, `${settled.join("와 ")}: 이미 다시 확인했고 본인만 할 수 있는 일입니다. `
-      + (can ? "조치한 뒤 아래를 누르면 요청 버튼이 다시 열립니다." : "PR을 병합하거나 닫으면 자동으로 반영됩니다.")));
-    if (can) notes.push(el("p", { className: "actions" }, markButton(c)));
+  const ok = copyNow(way.text) || await Promise.resolve().then(() => navigator.clipboard.writeText(way.text)).then(() => true, () => false);
+  if (!ok) {
+    pressed.set(id, "refused");
+    render();
+    const box = $(`${spot}raw-${ai}-${c.number}`);
+    box?.focus();
+    box?.select();
+    return;
   }
-  return el("div", { className: "senders" }, buttons.length ? el("p", { className: "actions" }, ...buttons) : null, ...notes);
+  const page = window.open(way.url, "_blank");
+  if (page) page.opener = null;
+  went(id, page ? "copied" : "shut");
+}
+
+/** What is proven about each request, and what to do when a press did not work. */
+function proofs(c, ways, now, spot) {
+  const notes = [], note = (kind, badge, ...rest) => notes.push(el("p", { className: `k-${kind} delivery` }, el("span", { className: "dot-mark" }),
+    el("span", {}, el("strong", { className: "badge" }, badge), ...rest)));
+  for (const { ai, id, live, url, text, filled, settled } of ways) {
+    const failed = c.sent.filter(s => s.ai === ai && s.failed).at(-1), how = pressed.get(id);
+    if (live) {
+      note(live.kind, `${ai} · ${live.label}`, live.beat ? ` · 신호 ${ago(live.beat, now)}` : "", " · ",
+        link(live.url, live.number === c.number ? "근거 댓글" : `이슈 #${live.number}`), live.session ? " · " : null, live.session ? link(live.session, "실행 세션") : null);
+    } else if (settled) continue;
+    else if (how === "refused") {
+      note("check", `${ai} · 복사되지 않음`, " · 아래 글을 길게 눌러 모두 복사한 뒤 여세요. PC에서는 Ctrl+C를 누르세요.");
+      const open = link(url, `${AT[ai]} 열기`);
+      open.addEventListener("click", () => { acted = true; sent.set(id, Date.now()); keep(); });
+      notes.push(el("textarea", { id: `${spot}raw-${ai}-${c.number}`, rows: 5, readOnly: true, value: text, "aria-label": `${ai}에게 보낼 글` }), el("p", { className: "actions" }, open));
+    } else if (how === "shut") note("check", `${ai} · 복사됨 · 화면이 열리지 않음`, " · 위의 버튼을 한 번 더 누르세요.");
+    else if (sent.has(id)) {
+      note("wait", `${ai} · 전달 미확인`, ` · ${how ? "지시를 복사했습니다. " : ""}${AT[ai]}에서 ${filled ? "" : "붙여넣고 "}${SEND[ai]}을 눌러야 전달됩니다.${
+        filled ? ` 비어 있으면 붙여넣으세요.${ai === "Claude" ? " 제목은 ‘조치 요청’이면 됩니다." : ""}` : ""}`);
+    } else if (failed) note("check", `${ai} · ${failed.label}`, " · ", link(failed.url, "근거"));
+  }
+  return notes;
+}
+
+/**
+ * The one big button of a card (#366). The user's own step comes first; otherwise the request goes to whoever the state calls for.
+ * `spot`: the same work can be on the map panel and in the list at once, so IDs differ.
+ */
+function act(c, now, spot = "") {
+  if (["done", "past"].includes(c.status.tab)) return null;
+  const on = marked.has(c.ask?.key), route = routeOf(c, on), ways = deliveries(c, on, feed.readAt), small = [];
+  const quiet = (name, press) => { const b = el("button", { type: "button", className: "quiet" }, name); b.addEventListener("click", press); return b; };
+  let main = null, about = null;
+  if (route.ai === "사용자") {
+    const { guide: g, action } = c.ask, away = g.device === "laptop" && onPhone();
+    main = el("button", { type: "button", id: `${spot}do-${c.number}`, className: "main" }, away ? "노트북용 지시 복사" : "바로 조치하기");
+    main.addEventListener("click", away ? () => carry(c, guideText(g, action, address(c.number))) : () => explain(c));
+    if (away) small.push(quiet("순서 보기", () => explain(c)));
+  } else if (route.ai) {
+    const way = ways.find(w => w.ai === route.ai);
+    if (!ways.some(w => w.live && (!w.live.over || w === way))) { // somebody has it already: a second request would be the same work twice
+      main = sender(c, way, true, spot);
+      about = el("p", { className: "small" }, route.partner ? el("strong", { className: "with" }, `${route.partner} 협업`) : null, `${route.why} · ${AT[way.ai]}에서 ${SEND[way.ai]} 한 번`);
+    }
+  }
+  if (canMark(c)) small.push(markButton(c, `${spot}done-${c.number}`));
+  return el("div", { className: "act" }, main ? el("p", { className: "actions" }, main) : null, about, ...proofs(c, ways, now, spot),
+    small.length ? el("p", { className: "actions" }, ...small) : null);
+}
+
+/** The steps for the other device. Reading them needs no check; the guide itself checks when it opens there. */
+async function carry(c, words) {
+  if (copyNow(words) || await Promise.resolve().then(() => navigator.clipboard.writeText(words)).then(() => true, () => false)) {
+    return say("지시와 안내 주소를 복사했습니다. 노트북으로 보내 그대로 따라 하세요.");
+  }
+  explain(c);
+  guide.say("자동으로 복사하지 못했습니다. 아래의 안내 주소를 노트북에서 여세요.");
+}
+
+/** For the rare case that the user wants the other AI. Folded: the choice is normally made for them. */
+function pick(c) {
+  const on = marked.has(c.ask?.key), route = routeOf(c, on), ways = deliveries(c, on, feed.readAt), settled = ways.filter(w => w.settled).map(w => w.ai);
+  const rest = ways.filter(w => w.ai !== route.ai && !w.live && !w.settled);
+  return [rest.length ? el("p", { className: "actions" }, ...rest.map(w => sender(c, w, false, "pick-"))) : null,
+    settled.length ? el("p", { className: "small" }, `${settled.join("와 ")}: 이미 다시 확인했고 본인만 할 수 있는 일입니다. ${
+      canMark(c) ? "조치한 뒤 ‘조치했다고 표시’를 누르면 다시 요청할 수 있습니다." : "PR을 병합하거나 닫으면 자동으로 반영됩니다."}`) : null,
+    !rest.length && !settled.length ? el("p", { className: "small" }, "이미 전달된 요청이 있습니다.") : null].filter(Boolean);
 }
 
 const canMark = c => Boolean(c.ask?.kind) && c.pull?.state !== "open"; // a merge shows up here by itself
@@ -198,28 +311,17 @@ function markButton(c, id) {
   return mark;
 }
 
-/** Title, state and the three facts. Everything else stays folded. */
-function summary(c, now) {
-  const facts = brief(c);
-  return [facts.length ? el("dl", { className: "brief" }, ...facts.map(([name, value]) => row(name, value))) : null,
-    ...(["done", "past"].includes(c.status.tab) ? [] : [doNow(c), senders(c, now)])].filter(Boolean);
+/** Why it stopped and what to do now, then the one button. `short`: on the folded card. */
+function summary(c, now, { short = false, spot = "" } = {}) {
+  let facts = brief(c);
+  if (c.status.tab === "decide" && marked.has(c.ask?.key)) facts = facts.map(([name, value]) => name === "내가 할 일" ? [name, "조치 결과의 확인 요청 보내기"] : [name, value]);
+  if (short) facts = facts.filter(([name]) => name !== "조치 목적");
+  return [facts.length ? el("dl", { className: "brief" }, ...facts.map(([name, value]) => row(name, value))) : null, act(c, now, spot)].filter(Boolean);
 }
 
-/** The one place where the user can act, if it is their turn. */
-function doNow(c) {
-  if (c.status.tab !== "decide" || !c.ask) return null;
-  const button = el("button", { type: "button", className: "main" }, "바로 조치하기");
-  button.addEventListener("click", () => explain(c));
-  return el("p", { className: "actions" }, button);
-}
-
-/** Where it can be done, seen before anything is opened. A press shows the steps. */
+/** Where it can be done, seen before anything is opened. */
 function deviceOf(c, id) {
-  if (c.status.tab !== "decide" || !c.ask) return null;
-  const button = el("button", { type: "button", id, className: `device d-${c.ask.guide.device}` }, ...device(c.ask.guide),
-    el("span", { className: "device-more" }, "순서 보기"));
-  button.addEventListener("click", () => explain(c));
-  return button;
+  return c.status.tab === "decide" && c.ask ? el("p", { id, className: `device d-${c.ask.guide.device}` }, ...device(c.ask.guide)) : null;
 }
 
 function explain(c) {
@@ -320,6 +422,7 @@ function details(c, now) {
         c.pull ? row("PR", `#${c.pull.number} ${PULL[c.pull.state]}`) : null,
         c.question?.answer ? row("GPT 답변", link(c.question.answer, c.question.name)) : null,
         c.parent ? row("이전 이슈", `#${c.parent}`) : null)),
+    ["done", "past"].includes(c.status.tab) ? null : fold(`${id}-pick`, "담당 직접 고르기", ...pick(c)),
     fold(`${id}-words`, "메시지 직접 수정", ...helpers(c)),
   ].filter(Boolean);
 }
@@ -344,7 +447,9 @@ function card(c, now) {
     render();
     if (box.open && c.ask) verified(c, true);
   });
-  return el("article", { className: `card k-${kindOf(c.status)}` }, deviceOf(c, `device-${c.number}`), box);
+  // On a folded card too: nothing has to be opened to act (#366). Work that needs no one stays a single line.
+  const quick = !open && c.task && c.status.tab !== "verify" ? el("div", { className: "quick" }, ...summary(c, now, { short: true })) : null;
+  return el("article", { className: `card k-${kindOf(c.status)}` }, deviceOf(c, `device-${c.number}`), box, quick);
 }
 
 const code = () => feed.error?.kind === "saving" ? "초기화 대기" : feed.status ? `HTTP ${feed.status}` : "HTTP 응답 없음";
@@ -503,7 +608,7 @@ const map = new MapView({ saved: saved.map, keep: state => keep({ map: state }),
 const guide = new Guide({ guarded, closed: render, mark: c => canMark(c)
   ? { on: marked.has(c.ask.key), button: markButton(c, "guide-mark") } : null });
 window.addEventListener("hashchange", linked);
-const home = new HomeMap({ saved: saved.spot, summary: (c, now) => [deviceOf(c, `where-device-${c.number}`), ...summary(c, now)].filter(Boolean), keep: spot => keep({ spot }), open: reach,
+const home = new HomeMap({ saved: saved.spot, summary: (c, now) => [deviceOf(c, `where-device-${c.number}`), ...summary(c, now, { spot: "where-" })].filter(Boolean), keep: spot => keep({ spot }), open: reach,
   flow: number => map.show("flow", String(number)), all: name => { go(name); $("list-title").scrollIntoView(); } });
 new Vault();
 const installs = new Installs({ own: () => { const offer = prompt; prompt = null; $("install").hidden = true; return offer; } });

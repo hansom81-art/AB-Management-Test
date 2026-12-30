@@ -22,4 +22,4 @@ export const link = (href, label) =>
 export const clock = at => new Date(at).toLocaleString("ko-KR", {
   month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit",
   second: "2-digit", timeZone: "Asia/Seoul" });
-export const heading = c => c.title.replace(/^\[(?:GPT|NEXUS)[^\]]*\]\s*/, "");
+export const heading = c => c.title.replace(/^\[(?:GPT|NEXUS)[^\]]*\]\s*/, "").replace(/(?:\s*— 조치 요청)+$/, "");
