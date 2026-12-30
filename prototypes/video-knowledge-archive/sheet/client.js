@@ -32,6 +32,17 @@ export async function ask(path, method = "GET", body) {
   }
 }
 
+// Always at hand, and on this page alone: the other stores of the archive keep records elsewhere. tests/test_video_sheet.py holds it to what the code does.
+const part = (name, props, ...inside) => { const node = Object.assign(document.createElement(name), props); node.append(...inside); return node; };
+document.querySelector("header").append(part("details", { id: "privacy" }, part("summary", {}, "개인정보와 저장 위치"), part("div", {}, part("ul", {}, ...[
+  "저장하는 것: 내가 넣은 영상 주소, 제목, 분석, 검수, 메모. 본인 확인을 위해 내 계정의 메일 주소를 이 스크립트의 설정에 둡니다.",
+  "저장하는 곳: 내 Google 드라이브의 ‘BCH 영상 보관함 (비공개)’ 시트 하나. 다른 드라이브 파일은 열 수 없습니다.",
+  "보내지 않는 것: 다른 서비스, 개발자, AI로 자동으로 보내지 않습니다. 광고와 통계 수집도 없습니다. 링크를 열거나 복사한 글을 붙여 넣으면 그 서비스로 갑니다.",
+  "백업: ‘전체 내보내기’를 누를 때만 이 기기에 파일로 저장합니다. 드라이브에 자동 백업하지 않습니다.",
+  "삭제: 시트에서 바로 지우지만 시트의 버전 기록과 내려받은 백업에는 남을 수 있습니다.",
+  "넣지 않을 것: 병원·환자 자료, 다른 사람의 개인정보, 비밀번호. 시트를 공유하면 공유받은 사람도 봅니다.",
+].map(words => part("li", {}, words))))));
+
 // The page lives in Google's frame, where following "#library" as an address could leave the page.
 document.addEventListener("click", event => {
   const to = event.target.closest?.('a[href^="#"]');
