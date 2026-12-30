@@ -9,7 +9,7 @@ import collected from "./recorddemo.js";
 import { planSync } from "./recordplan.js";
 import { replayDays } from "./records.js";
 import { recorder } from "./recordview.js";
-import { dashboardApp, handed, planApp, recordApp, systems } from "./systems.js";
+import { connect, handed, ledgerApp, planApp, recordApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -72,16 +72,20 @@ function records({ day }) {
       beside: d => (recordApp(d) ? outside(recordApp(d), "이 날의 실제 자료 열기") : null) })];
 }
 
+/** One press shows the ledger alone, in this window, so that going back leads here (#358). #ledger takes its address once where this device does not know it. */
+function ledgerCard(h) {
+  const card = el("a", { class: "item", href: "#ledger" }, icon("status"), el("span", { class: "words" }, el("strong", {}, h.name), soft("부서별 업무 요청 대장. 업무일지 등은 ‘업무현황’ 탭")));
+  ledgerApp().then(url => { if (url) card.href = url; });
+  return card;
+}
 function home() {
-  const shown = open(data), all = days(shown.cases), real = planApp(), board = dashboardApp();
+  const shown = open(data), all = days(shown.cases), real = planApp();
   const others = month => [...all].filter(([d]) => d.startsWith(month)).flatMap(([d, list]) => list.filter(e => e.plan && e.case.stage !== "done")
     .map(e => ({ day: d, id: e.case.id, title: e.plan.text === e.case.title ? e.case.title : `${e.case.title}: ${e.plan.text}`, href: `#work/cases/${e.case.id}` })));
   return [el("div", { class: "home" },
     el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
     el("div", { class: "cards" }, ...Object.entries(HUBS).map(([id, h]) =>
-      // One press shows the departments' requests (#334): the ledger itself where this device knows it, else the page that shows or registers it.
-      el("a", { class: "item", ...(id === "status" && board ? { href: board, target: "_blank", rel: "noopener noreferrer" } : { href: `#${id}` }) }, icon(id),
-        el("span", { class: "words" }, el("strong", {}, h.name), soft(id === "status" && board ? "부서별 업무 요청 대장이 새 창에서 바로 열립니다. 업무일지와 다른 메뉴는 ‘업무현황’ 탭에 있습니다" : h.text))))),
+      id === "status" ? ledgerCard(h) : el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
     el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다.",
       under: d => (d > example.today ? null : el("a", { class: "more", href: `#records/${d}` }, "이 날의 개인 업무자료")) }),
       real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")))];
@@ -123,11 +127,11 @@ function draw() {
   const where = place(location.hash), now = where.area;
   $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(HUBS).map(([id, h]) => [id, h.tab])]
     .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : HUBS[id]?.under.includes(now) ? { "aria-current": "true" } : {}) }, name)));
-  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : HUBS[now] ? hub(now) : area(where)));
+  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "ledger" ? [connect()] : HUBS[now] ? hub(now) : area(where)));
   $("sample").hidden = !AREAS[now];
   $("sample").textContent = sample ? "예시 숨기기" : "예시 보기";
   $("receive").hidden = now !== "work" || !sample;
-  document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now])?.name ?? "날짜별 개인 업무자료"} · AB WORKSPACE`;
+  document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now])?.name ?? (now === "ledger" ? "업무 대장" : "날짜별 개인 업무자료")} · AB WORKSPACE`;
 }
 
 addEventListener("hashchange", () => {

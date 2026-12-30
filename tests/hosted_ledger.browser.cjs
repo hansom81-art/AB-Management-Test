@@ -35,7 +35,7 @@ async function inside(browser, w) {
     if (site !== HOME) { await page.goto(`${site}/`); return page; }
     await page.goto(`${HOME}/AB-Management-Test/workspace/`);
     await page.evaluate(a => self.requestDoor.set(a), APP); // as the alerts leave it on the phone: nothing to register
-    await page.click('.cards a[href="#status"]');
+    await page.click('.tabs a[href="#status"]');
     return page;
   };
   const ledger = page => page.frames().find(f => f.url().startsWith(APPS));
@@ -65,6 +65,27 @@ async function inside(browser, w) {
     await page.waitForSelector(".live.shown");
     // The address is not written into the public app's storage, and a removed one takes the ledger away.
     assert.equal(await page.evaluate(() => localStorage.length), 0);
+    assert.deepEqual(page.wrong, [], name);
+    await page.context().close();
+  }
+  // From the home screen the ledger is the whole window, also with the code that may not be framed yet, and going back leads home (#358).
+  for (const [name, size, how] of [["phone", { width: 390, height: 844 }], ["fold", { width: 884, height: 1104 }, { old: true }], ["pc", { width: 1280, height: 800 }]]) {
+    const page = await start(size, how);
+    await page.click(".tabs a[href='#home']");
+    for (let i = 0; i < 2; i++) { // the first time, and again
+      await page.click(".cards a:has-text('경영지원 업무현황')");
+      await page.waitForURL(`${APP}?v=ledger`);
+      await page.waitForSelector("iframe");
+      const f = ledger(page);
+      await f.getByText("닫은 동안 적은 요청").first().waitFor();
+      assert.deepEqual(await page.locator("iframe").boundingBox(), { x: 0, y: 0, ...size }, name);
+      assert.ok(await f.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
+      assert.ok(await f.locator("#kpi").isVisible() && await f.locator("[data-v=find]").isVisible(), `${name}: the counts, the departments and the search`);
+      assert.equal(page.context().pages().length, 1);
+      if (SHOTS && !i) await page.screenshot({ path: path.join(SHOTS, `alone-${name}.png`) });
+      await page.goBack();
+      await page.waitForSelector(".planner .month");
+    }
     assert.deepEqual(page.wrong, [], name);
     await page.context().close();
   }
