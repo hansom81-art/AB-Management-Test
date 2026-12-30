@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fingerprint, identify, packet, sha } from "../prototypes/video-knowledge-archive/firebase/web/model.js";
 import { records } from "../prototypes/video-knowledge-archive/firebase/web/records.js";
 import { sheetStore } from "../prototypes/video-knowledge-archive/sheet/store.js";
 import made from "./video_sheet_world.cjs";
@@ -98,9 +99,8 @@ test("a lost answer, a full stop half way and a busy sheet never leave half a ch
   await refused(ask("videos"), "busy");
   w.locked = false;
   const raw = sent => JSON.parse(w.run(OWNER, "bchWrite", [JSON.stringify(sent)]));
-  const child = `${ID}/${"a".repeat(64)}`;
+  await ask("import", "POST", analysis(LINK, "가"));
   assert.equal(raw({ reads: {}, writes: { [`yt-SYNTH-none1/${"a".repeat(64)}`]: "{}" } }).error, "internal"); // no such video
-  assert.equal(raw({ reads: {}, writes: { [child]: "{}" } }).ok, true);
   assert.equal(raw({ reads: {}, writes: { [ID]: null } }).error, "internal"); // its analysis would be left behind
   assert.equal(raw({ reads: { [ID]: "old" }, writes: { [ID]: "{}" } }).changed, true);
   for (const writes of [{ "../x": "{}" }, { [ID]: "[]" }]) assert.equal(raw({ reads: {}, writes }).error, "internal");
@@ -139,11 +139,11 @@ test("the largest document comes back whole, letters outside the first plane too
   assert.equal((await ask("import", "POST", body)).created, true);
   assert.deepEqual((await ask("export")).videos[0].analyses[0].analysis, body);
   // The store by itself, at its limit.
-  const big = { body: `${"😀\"".repeat(150_000)}끝` }, store = sheetStore(w.call(OWNER)), key = ["videos", ID, "analyses", "b".repeat(64)];
-  await store.change(async tx => { await tx.get(key); tx.set(key, big); });
-  assert.deepEqual(await store.get(key), big);
-  await store.change(async tx => { await tx.get(key); tx.set(key, { body: "짧게" }); }); // Nothing of the longer one stays behind.
-  assert.deepEqual(await store.get(key), { body: "짧게" });
+  const store = sheetStore(w.call(OWNER)), key = ["videos", ID], small = await store.get(key), big = { ...small, edit: { note: `${"😀\"".repeat(150_000)}끝` } };
+  for (const d of [big, small]) { // Nothing of the longer one stays behind.
+    await store.change(async tx => { await tx.get(key); tx.set(key, d); });
+    assert.deepEqual(await store.get(key), d);
+  }
 });
 
 test("a backup goes in and out, to this sheet and to the program on this computer, in few requests", async () => {
@@ -186,4 +186,140 @@ test("a backup that stops half way can be put in again", async () => {
   assert.equal(w.keys(0).length, 50);
   assert.equal(w.keys(1).length, 50, "a video and its analysis go together");
   assert.equal((await ask("import", "POST", many(120, true))).created, 70);
+});
+
+// Not through the screen: bchWrite called with whatever somebody likes, with the right marks. The rules are those of firestore.rules and archive.py.
+const reach = w => {
+  const docs = () => Object.fromEntries(w.tabs.flatMap(t => t.rows.slice(1)).filter(r => r.length).map(r => [r[0], JSON.parse(r.slice(2).join(""))]));
+  const marks = () => Object.fromEntries(w.tabs.flatMap(t => t.rows.slice(1)).filter(r => r.length).map(r => [r[0], r[1]]));
+  const send = writes => JSON.parse(w.run(OWNER, "bchWrite", [JSON.stringify({ reads: marks(), writes: Object.fromEntries(Object.entries(writes).map(([k, d]) => [k, d && JSON.stringify(d)])) })]));
+  const refuses = (writes, code, why) => {
+    const before = w.text();
+    assert.deepEqual(send(writes), { error: code }, why);
+    assert.equal(w.text(), before, `${why}: something was written`);
+  };
+  return { docs, send, refuses };
+};
+const approval = (id, hash, body) => ({ ...packet(id, hash, body).answer, decision: "approved" });
+const stated = (video, state, more = {}) => ({ ...video, ...more, card: { ...video.card, ...more.card, made: { ...video.card.made, state, newer: null } } });
+
+test("past the screen: an approval needs the newest analysis, its video and picture or sound", async () => {
+  const w = ready(), ask = screen(w), { docs, refuses, send } = reach(w);
+  const body = analysis(LINK, "가"), hash = await fingerprint(body), key = `${ID}/${hash}`;
+  await ask("import", "POST", body);
+  const video = docs()[ID], filed = docs()[key], good = approval(ID, hash, body), yes = stated(video, "approved");
+  const signed = review => ({ [key]: { ...filed, review }, [ID]: yes });
+  refuses(signed({ ...good, video: "yt-SYNTH-other" }), "stale", "another video");
+  refuses(signed({ ...good, analysis: "0".repeat(64) }), "stale", "another analysis");
+  refuses({ [key]: { ...filed, review: { ...good, decision: "yes" } }, [ID]: stated(video, "yes") }, "internal", "an unknown decision");
+  refuses(signed({ ...good, extra: 1 }), "internal", "an unknown field");
+  refuses(signed({ ...good, reviewer: " " }), "internal", "nobody");
+  refuses(signed({ ...good, reviewer: "GPT (파일로 받음, 작성자 미확인, 원본 미열람)" }), "no_original", "a reviewer who did not open the video");
+  refuses(signed({ ...good, claims: [{ id: "0-9", check: "unverified", source: null }] }), "internal", "a claim that is not there");
+  refuses(signed({ ...good, claims: [{ id: "0-0", check: "supported", source: null }] }), "no_source", "a claim confirmed by nothing");
+  refuses(signed({ ...good, claims: [{ id: "0-0", check: "supported", source: "javascript:x" }] }), "no_source", "a source that is no address");
+  refuses({ [key]: { ...filed, review: good } }, "internal", "the list's copy left as it was");
+  refuses({ [ID]: yes }, "internal", "only the list says approved");
+
+  // Nothing seen or heard: refused, also when the analysis' own field claims otherwise.
+  const other = "https://www.youtube.com/watch?v=SYNTH-blind", blind = analysis(other, "안 봄", { basis: { frames: false, audio: false } }), at = await fingerprint(blind), dark = `yt-SYNTH-blind/${at}`;
+  await ask("import", "POST", blind);
+  const unseen = docs()["yt-SYNTH-blind"];
+  refuses({ [dark]: { ...docs()[dark], review: approval("yt-SYNTH-blind", at, blind) }, "yt-SYNTH-blind": stated(unseen, "approved") }, "no_original", "not observed");
+  refuses({ [dark]: { ...docs()[dark], observed: true, review: approval("yt-SYNTH-blind", at, blind) }, "yt-SYNTH-blind": stated(unseen, "approved") }, "internal", "observed was changed");
+  // No address: nothing it could have been compared with.
+  const loose = analysis(null, "주소 없음"), name = await fingerprint(loose), { id: held } = await ask("import", "POST", loose);
+  refuses({ [`${held}/${name}`]: { ...docs()[`${held}/${name}`], review: approval(held, name, loose) }, [held]: stated(docs()[held], "held") }, "no_url", "held");
+
+  // What is right goes through, a rejection of what nobody saw as well.
+  assert.deepEqual(send(signed({ ...good, claims: [{ id: "0-0", check: "supported", source: "https://example.com/a" }] })), { ok: true });
+  assert.equal((await ask(`videos/${ID}`)).state, "approved");
+  assert.equal((await ask("videos/yt-SYNTH-blind/decision", "POST", { decision: "rejected" })).state, "rejected");
+  refuses({ [key]: { ...docs()[key], review: null }, [ID]: stated(video, "pending") }, "internal", "a review taken back");
+
+  // After a newer analysis the older one can be neither reviewed nor made the newest again.
+  await ask("import", "POST", analysis(LINK, "나"));
+  const now = docs()[ID], [old, next] = now.card.order;
+  const late = { ...docs()[key], review: { ...good, decision: "rejected" } };
+  refuses({ [key]: late, [ID]: stated(now, "pending") }, "stale", "the older one");
+  refuses({ [key]: late, [ID]: { ...now, latest: old } }, "stale", "the older one, called the newest in the same request");
+  refuses({ [ID]: { ...stated(now, "approved"), latest: old, card: { ...stated(now, "approved").card, order: [next, old] } } }, "internal", "the order turned round");
+  refuses({ [ID]: { ...now, latest: old } }, "internal", "latest alone");
+  refuses({ [ID]: stated(now, "approved") }, "internal", "the list hides that a newer one waits");
+  assert.equal((await ask(`videos/${ID}`)).newer, "pending", "the approved one stays on screen");
+});
+
+test("past the screen: what was analysed, and of which video, never changes", async () => {
+  const w = ready(), ask = screen(w), { docs, refuses, send } = reach(w);
+  const body = analysis(LINK, "가"), hash = await fingerprint(body), key = `${ID}/${hash}`;
+  await ask("import", "POST", body);
+  const video = docs()[ID], filed = docs()[key], swapped = analysis(LINK, "바꿈"), name = await fingerprint(swapped);
+  refuses({ [key]: { ...filed, body: JSON.stringify(swapped) }, [ID]: video }, "internal", "another body");
+  refuses({ [key]: { ...filed, body: JSON.stringify({ ...body, analyzed_at: "2020-01-01T00:00:00Z" }) }, [ID]: video }, "internal", "a date that the hash leaves out");
+  refuses({ [key]: null, [ID]: { ...video, latest: null, card: { ...video.card, order: [] } } }, "internal", "an analysis taken out alone");
+  refuses({ [key]: null }, "internal", "an analysis taken out without its video");
+  refuses({ [ID]: { ...video, url: "https://www.youtube.com/watch?v=SYNTH-other" } }, "internal", "another address");
+  refuses({ [ID]: { ...video, added: "2020-01-01" } }, "internal", "another date");
+  refuses({ [ID]: { ...video, extra: 1 } }, "internal", "an unknown field");
+  const more = (hashes, latest) => ({ ...video, latest, card: { ...video.card, order: [hash, ...hashes] } });
+  const fresh = b => ({ body: JSON.stringify(b), observed: true, review: null });
+  refuses({ [`${ID}/${"a".repeat(64)}`]: fresh(swapped), [ID]: more(["a".repeat(64)], "a".repeat(64)) }, "internal", "a made up name");
+  refuses({ [`${ID}/${name}`]: fresh(swapped), [ID]: video }, "internal", "an analysis the video does not list");
+  refuses({ [`${ID}/${name}`]: { body: "no JSON", observed: true, review: null }, [ID]: more([name], name) }, "internal", "a broken body");
+  const blind = analysis(LINK, "안 봄", { basis: { frames: false, audio: false } }), dark = await fingerprint(blind);
+  refuses({ [`${ID}/${dark}`]: fresh(blind), [ID]: more([dark], dark) }, "internal", "a new one that says it was observed");
+  const hollow = { parts: [{}] }, hollowed = await fingerprint(hollow);
+  refuses({ [`${ID}/${hollowed}`]: fresh(hollow), [ID]: more([hollowed], hollowed) }, "internal", "an analysis of another shape");
+  const strange = { ...swapped, url: "https://www.youtube.com/watch?v=SYNTH-other" };
+  refuses({ [`${ID}/${name}`]: fresh(strange), [ID]: more([name], name) }, "internal", "an analysis of another video");
+  assert.deepEqual(send({ [`${ID}/${name}`]: fresh(swapped), [ID]: more([name], name) }), { ok: true });
+
+  const empty = url => ({ url, added: "2026-01-01", latest: null, edit: {}, card: { about: {}, at: 1, order: [], made: { state: url ? "waiting" : "held", newer: null, title: null, category: null, tags: [], analysis: null, words: "" } } });
+  refuses({ "yt-SYNTH-wrong": empty(LINK) }, "internal", "a video under another name");
+  refuses({ [`web-${"0".repeat(16)}`]: empty("https://example.com/v") }, "internal", "a page under another name");
+  refuses({ [`held-${"0".repeat(16)}`]: empty(LINK) }, "internal", "held with an address");
+  const page = await identify("http://example.com/v?b=2&a=%20&utm_source=x");
+  assert.deepEqual(send({ [page.id]: empty(page.url) }), { ok: true });
+  refuses({ [page.id]: { ...empty(page.url), url: page.url.replace("http:", "https:") } }, "internal", "the same name, another address");
+  const site = { ...swapped, url: "http://example.com/v?b=2" }, listed = { ...docs()[page.id], latest: name };
+  listed.card = { ...listed.card, order: [name], made: { ...listed.card.made, state: "pending" } };
+  for (const url of ["http://example.org/v", "http://example.com/w"]) refuses({ [`${page.id}/${name}`]: fresh({ ...site, url }), [page.id]: listed }, "internal", "an analysis of another page");
+  assert.deepEqual(send({ [`${page.id}/${name}`]: fresh(site), [page.id]: listed }), { ok: true });
+  const loose = analysis(null, "주소 없음"), { id: held } = await ask("import", "POST", loose), its = docs()[held], added = { ...swapped, url: null };
+  refuses({ [`${held}/${name}`]: fresh(added), [held]: { ...its, latest: name, card: { ...its.card, order: [...its.card.order, name] } } }, "internal", "two analyses held as one video");
+  assert.equal(page.id, `web-${(await sha("//example.com/v?a=+&b=2")).slice(0, 16)}`);
+
+  // One wrong part stops everything that came with it.
+  refuses({ "yt-SYNTH-fine1": empty("https://www.youtube.com/watch?v=SYNTH-fine1"), "yt-SYNTH-wrong": empty(LINK) }, "internal", "a good one beside a bad one");
+  // Changed by hand in the sheet: neither approved nor replaced.
+  const row = w.tabs[1].rows.find(r => r[0] === `${ID}/${name}`);
+  row[2] = row[2].replace("바꿈", "고침");
+  await refused(ask(`videos/${ID}/decision`, "POST", { decision: "approved" }), "sheet");
+});
+
+test("everything the screen may do still passes the server", async () => {
+  const w = ready(), ask = screen(w);
+  const odd = "https://m.youtube.com/watch?v=%53YNTH-demo1&feature=x", body = analysis(odd, "가 \u2028 \"😀\" 1");
+  await ask("import", "POST", body);
+  await ask(`videos/${ID}/decision`, "POST", { decision: "approved" });
+  await ask("import", "POST", analysis(LINK, "나"));
+  await ask(`videos/${ID}/decision`, "POST", { decision: "rejected" });
+  await ask(`videos/${ID}/decision`, "POST", { decision: "approved" });
+  await ask("import", "POST", analysis("http://example.com:8080/영상?b=1&a=~*&utm_source=x", "웹"));
+  // A held analysis moves to a video that already has others.
+  const held = await ask("import", "POST", analysis(null, "주소 없음"));
+  await ask(`videos/${held.id}/decision`, "POST", { decision: "rejected" });
+  const moved = await ask(`videos/${held.id}/url`, "POST", { url: LINK }), seen = await ask(`videos/${moved.id}`);
+  assert.deepEqual([seen.versions, seen.state, seen.newer], [3, "approved", "pending"]);
+  await ask("import", "POST", analysis(null, "아직 없음"));
+  // A backup with several reviewed analyses of one video arrives in a single request.
+  const out = await ask("export"), again = ready(), there = screen(again);
+  assert.deepEqual(await there("import", "POST", out), { kind: "video-archive/1", created: 3, total: 3, unapproved: 0 });
+  assert.equal(again.calls.filter(c => c === "bchWrite").length, 1);
+  // Coming back, every analysis carries its video's address, and videos of the same moment have no order.
+  const plain = videos => [...videos].sort((x, y) => String(x.url) < String(y.url) ? -1 : 1).map(v => ({ ...v, analyses: v.analyses.map(x => ({ ...x, analysis: { ...x.analysis, url: v.url } })) }));
+  assert.deepEqual(plain((await there("export")).videos), plain(out.videos));
+  assert.equal((await there(`videos/${ID}`)).newer, "pending");
+  for (const v of (await there("videos")).videos) await there(`videos/${v.id}`, "DELETE");
+  assert.deepEqual([again.keys(0), again.keys(1)], [[], []]);
 });
