@@ -243,7 +243,7 @@ test("past the screen: an approval needs the newest analysis, its video and pict
   const late = { ...docs()[key], review: { ...good, decision: "rejected" } };
   refuses({ [key]: late, [ID]: stated(now, "pending") }, "stale", "the older one");
   refuses({ [key]: late, [ID]: { ...now, latest: old } }, "stale", "the older one, called the newest in the same request");
-  refuses({ [ID]: { ...now, latest: old, card: { ...now.card, order: [next, old] } } }, "internal", "the order turned round");
+  refuses({ [ID]: { ...stated(now, "approved"), latest: old, card: { ...stated(now, "approved").card, order: [next, old] } } }, "internal", "the order turned round");
   refuses({ [ID]: { ...now, latest: old } }, "internal", "latest alone");
   refuses({ [ID]: stated(now, "approved") }, "internal", "the list hides that a newer one waits");
   assert.equal((await ask(`videos/${ID}`)).newer, "pending", "the approved one stays on screen");
@@ -281,6 +281,10 @@ test("past the screen: what was analysed, and of which video, never changes", as
   const page = await identify("http://example.com/v?b=2&a=%20&utm_source=x");
   assert.deepEqual(send({ [page.id]: empty(page.url) }), { ok: true });
   refuses({ [page.id]: { ...empty(page.url), url: page.url.replace("http:", "https:") } }, "internal", "the same name, another address");
+  const site = { ...swapped, url: "http://example.com/v?b=2" }, listed = { ...docs()[page.id], latest: name };
+  listed.card = { ...listed.card, order: [name], made: { ...listed.card.made, state: "pending" } };
+  for (const url of ["http://example.org/v", "http://example.com/w"]) refuses({ [`${page.id}/${name}`]: fresh({ ...site, url }), [page.id]: listed }, "internal", "an analysis of another page");
+  assert.deepEqual(send({ [`${page.id}/${name}`]: fresh(site), [page.id]: listed }), { ok: true });
   const loose = analysis(null, "주소 없음"), { id: held } = await ask("import", "POST", loose), its = docs()[held], added = { ...swapped, url: null };
   refuses({ [`${held}/${name}`]: fresh(added), [held]: { ...its, latest: name, card: { ...its.card, order: [...its.card.order, name] } } }, "internal", "two analyses held as one video");
   assert.equal(page.id, `web-${(await sha("//example.com/v?a=+&b=2")).slice(0, 16)}`);

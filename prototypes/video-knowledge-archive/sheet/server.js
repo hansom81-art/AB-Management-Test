@@ -91,7 +91,6 @@ const parsed_ = (text, code) => { try { return JSON.parse(text); } catch (error)
 function belongs_(address, id, url) {
   if (address === null) return true; // It was held without one and got its video later.
   const cut = text => /^https?:\/\/([^/?#]*)([^?#]*)/i.exec(String(text).trim()) || stop_("internal"), host = m => m[1].toLowerCase().replace(/:\d*$/, "");
-  if (url === null) return false;
   const a = cut(address), b = cut(url);
   if (!id.startsWith("yt-")) return host(a) === host(b) && (a[2] || "/") === b[2];
   let plain = address;
