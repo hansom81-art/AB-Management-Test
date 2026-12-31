@@ -1,3 +1,4 @@
+import json
 import pathlib
 import re
 import subprocess
@@ -63,20 +64,18 @@ class StaffGate(unittest.TestCase):
 
     def test_no_address_is_approved_yet_and_a_wrong_one_is_refused(self):
         """The published screen and server stay closed. Approval by the owner changes HOME, and then this test."""
-        sys.path.insert(0, str(ROOT / "prototypes" / "staff-gate"))
-        self.addCleanup(sys.path.pop, 0)
-        import site_files
-        self.assertEqual(site_files.value("HOME"), "")
-        for bad in ("", "https://hansom81-art.github.io", "http://staff.example", "https://staff.example/", "https://staff.example/app", "https://staff.example:8443", "https://STAFF.example", "https://localhost"):
-            self.assertIsNotNone(site_files.wrong(bad), bad)
-        self.assertIsNone(site_files.wrong("https://staff.example"))
+        bad = ["", "https://hansom81-art.github.io", "http://staff.example", "https://staff.example/", "https://staff.example/app", "https://staff.example:8443", "https://STAFF.example", "https://localhost"]
+        # A process of its own: several prototypes have a module named build.
+        done = subprocess.run([sys.executable, "-c", "import json, sys; sys.path.insert(0, 'prototypes/staff-gate'); import site_files as s; print(json.dumps([s.value('HOME'), [bool(s.wrong(a)) for a in sys.argv[1:]]]))",
+                               *bad, "https://staff.example"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), ["", [True] * len(bad) + [False]])
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run([sys.executable, "prototypes/staff-gate/site_files.py", folder + "/site"], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(done.returncode, 1)
             self.assertFalse(pathlib.Path(folder, "site").exists())
 
     def test_the_manifest_opens_nothing_by_itself(self):
-        import json
         manifest = json.loads((ROOT / "prototypes" / "staff-gate" / "appsscript.json").read_text())
         self.assertEqual(manifest["webapp"], {"access": "MYSELF", "executeAs": "USER_DEPLOYING"})
         self.assertEqual(manifest["urlFetchWhitelist"], ["https://www.googleapis.com/oauth2/v3/"])
