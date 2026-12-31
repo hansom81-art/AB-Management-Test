@@ -1,6 +1,6 @@
 // Opens the installed app without a connection. VERSION is written by scripts/dashboard_version.py.
 // NEXUS and other apps share this origin, so only this app's folder and cache names are touched.
-const VERSION = "20261231-2017f0df";
+const VERSION = "20261231-55d62270";
 const PREFIX = "ab-workspace-";
 const CACHE = PREFIX + VERSION;
 const SHELL = ["./", "base.css", "style.css", "ledger.css", "app.js", "model.js", "demo.js", "journal.js", "systems.js", "schedule.js", "planner.js", "links.js", "records.js", "recordview.js", "recordplan.js", "recorddemo.js", "ui.js", "work.js", "update.js", "alert/door.js",
@@ -10,8 +10,11 @@ const SHELL = ["./", "base.css", "style.css", "ledger.css", "app.js", "model.js"
 // Versions before #377 cannot say so. Theirs is replaced at once if at most one window is open: that window has all its files and stays as it is,
 // and the next time the app is opened or loaded it is the new one. With more windows it waits until all are closed, as it always did.
 self.addEventListener("install", event => event.waitUntil((async () => {
-  const cache = await caches.open(CACHE);
-  await cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" })));
+  const kept = await caches.has(CACHE), cache = await caches.open(CACHE);
+  await cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" }))).catch(async error => {
+    if (!kept) await caches.delete(CACHE); // an interrupted download leaves nothing behind (#379)
+    throw error;
+  });
   // A half-finished deployment must not be kept. The next update check tries again.
   if (!(await (await cache.match(SHELL[0])).text()).includes(VERSION)) {
     await caches.delete(CACHE);
