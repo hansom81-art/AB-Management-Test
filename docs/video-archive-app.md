@@ -165,6 +165,7 @@ GPT가 이슈에 쓴 답을 읽어 [검수 교환](video-exchange.md)의 규칙�
 | Cloudflare Workers + Access + D1 | 무료 한도. 가입 때 결제 정보 입력 단계가 있음 | 화면 앞에서 로그인 | 서버에 보관 | 무료로 5개 예약 가능 | 자동 수집까지 한곳에서 되지만 결제 정보가 필요 |
 | [Antigravity Starter Tier](#antigravity-starter-tier-검토-2026-12-30)(Cloud Run + 같은 Firestore·Auth) | 무료, 카드 불필요. Google AI Pro·Ultra 구독과 자격 조건 필요 | Spark와 같은 로그인과 규칙. 주소 자체는 공개로 본다 | 두지 않음 | 요청이 없으면 꺼지므로 불가 | **보류.** 지금 앱에는 Spark보다 나은 점이 없음 |
 | [Apps Script + 비공개 시트](video-archive-sheet.md)(#347) | 무료 | 배포한 본인만(`MYSELF`)과 서버의 재확인 | 두지 않음 | 별도 수집기와 연결 설계만 | **개인 용도의 후보.** 합성 시험만 통과, 미설치. 독립 PWA는 불가 |
+| [Vercel Hobby + Supabase Free](#vercel-hobby--supabase-free-검토-2027-01-01)(#381) | 무료. 카드가 필요 없다는 공식 문구는 찾지 못함 | Vercel 로그인 + 소유자만 허용하는 규칙 | 두지 않음 | Vercel Schedules로 가능(공개 베타) | **보류.** Supabase 약관이 업무 목적 사용만 허용. Vercel 무료는 반대로 개인·비상업용만 허용 |
 | 기존 구조 + 켜 둔 PC(Tailscale) | 무료 | 내 기기만 | 내 PC | 가능 | PC를 켜 두지 않는다는 조건(#81)에 맞지 않음 |
 | GitHub Pages | 무료 | **없음** | 둘 수 없음 | - | 시연 전용 |
 
@@ -207,6 +208,44 @@ GPT가 이슈에 쓴 답을 읽어 [검수 교환](video-exchange.md)의 규칙�
 | `https://….run.app` 출처의 Chromium | "아무 데도 연결하지 않았습니다"만 표시. 다른 곳으로 간 요청 0건 |
 
 로그인, 다른 계정, 로그아웃의 차단은 [이전 시험](#firestore-로컬-연결-320)과 같은 규칙이라 되풀이하지 않았다. 실제 Cloud Run, 실제 로그인, 시작 시간은 시험하지 않았다.
+
+### Vercel Hobby + Supabase Free 검토 (2027-01-01)
+
+**결론: 도입 보류, 전용 연결 코드는 만들지 않음.** 두 약관이 서로 반대이다. Vercel의 무료 요금제는 개인·비상업용만, Supabase는 업무·직업 목적만 허용한다. 개인용 보관함은 Supabase 조건에 맞지 않고, 업무용으로 바꾸면 Vercel 무료 조건에 맞지 않는다. Firebase를 보류한 것과 같은 이유이다.
+
+이 환경에서는 `vercel.com`과 `supabase.com`이 모두 막혀 있다(403). 아래는 두 사이트로 한정한 **검색 결과**로 확인했고 원문을 직접 열지 못했다.
+
+| 확인할 것 | Vercel Hobby | Supabase Free |
+|---|---|---|
+| 개인 용도 | [약관](https://vercel.com/legal/terms): 개인 또는 비상업 목적만 | [약관](https://supabase.com/terms) 3(e): 사업·직업 목적이며 **소비자로 쓰지 않는다고 보증**. 무료 요금제의 예외는 찾지 못함 |
+| 비용 0 | 한도를 넘으면 과금 대신 멈춤. 멈춘 뒤 자동으로 풀리지 않을 수 있음 | 무료. [한도를 넘었을 때는 미확인](https://supabase.com/pricing) |
+| 카드 | 가입에 필요한지 공식 문구를 찾지 못함 | 같음 |
+| 접근 제한 | [모든 배포를 로그인으로 잠그기](https://vercel.com/docs/deployment-protection)가 무료에 포함 | 소유자만 허용하는 RLS 규칙을 직접 만들어야 함 |
+| 자료 이용 | [무료는 AI 학습 이용이 기본으로 켜짐](https://vercel.com/changelog/updates-to-terms-of-service-march-2026). 설정에서 끌 수 있음 | - |
+| 휴면 | - | [1주 동안 활동이 적으면 멈춤](https://supabase.com/kb/faqs/platform/free-project-pausing). 되살릴 수 있는 기간은 공식 자료끼리 90일과 1년으로 다름 |
+| 백업 | - | 자동 백업 없음. `전체 내보내기`를 직접 해야 함 |
+
+**정기 수집은 Vercel Schedules만 평가했다.** [공개 베타](https://vercel.com/changelog/vercel-schedules-is-now-in-public-beta)이며 무료 요금제는 한 달 실행 5,000회, 동적 예약 생성 500개, [가장 짧은 간격 15분](https://vercel.com/docs/schedules/limits)이다. 하루 한 번이면 충분히 남고, 한도를 넘으면 다음 달까지 건너뛴다. 기존 Cron Jobs(무료는 하루 1회)는 2027-06-30 이후 자동으로 옮겨진다. Schedules 자체가 중복이나 누락을 막아 준다는 문구는 찾지 못했다. Supabase Cron은 위의 약관 때문에 보지 않았다.
+
+| 비교 | [Apps Script 후보](video-archive-sheet.md) | Vercel + Supabase |
+|---|---|---|
+| 새 계정 | 0개(쓰던 Google 계정) | 2개. 새 사업자 두 곳에 자료를 맡기는 승인도 따로 필요. Google 저장 승인은 여기에 해당하지 않음 |
+| 개인 용도 약관 | 막는 문구를 찾지 못함 | Supabase가 막음 |
+| 독립 PWA | 불가 | 가능 |
+| 휴면 | 해당 문구를 찾지 않음 | 1주 |
+
+**시험한 것과 하지 않은 것**
+
+| 항목 | 상태 |
+|---|---|
+| 로그인으로 잠근 사이트에서 PWA 설치 | **시험함.** `tests/video_archive_gate.browser.cjs`. 기존 화면을 바꾸지 않고, 모든 파일에 로그인을 요구하는 가짜 사이트 뒤에 두었다. 로그인 전에는 파일, 기록 읽기, 직접 쓰기가 모두 거부되고, 로그인하면 독립 앱으로 인식된다. 로그인이 끊겨도 로그인 화면이 앱 파일로 저장되거나 기록이 나오지 않는다. **실제 Vercel의 응답이 이와 같은지는 모른다** |
+| 예약의 중복, 누락, 재시작 | 새로 만들지 않음. 기존 [`tick`](video-desk.md#한-번에-실행하기-tick-327)의 시험이 같은 상황을 이미 다룬다. Vercel에서 `tick`을 돌리는 것은 시험하지 않음 |
+| 잘못된 검수, 다른 계정, 직접 쓰기 거부 | Apps Script 후보와 Firestore 규칙의 시험만 있음. **Supabase RLS는 만들거나 시험하지 않음** |
+
+- `manifest`를 부르는 줄의 `crossorigin="use-credentials"`를 빼면 로그인한 사람에게도 앱 이름과 아이콘이 적용되지 않는다. 이때도 Chromium의 설치 오류 목록은 비어 있으므로 앱 ID까지 확인해야 한다.
+- 로그인이 끊긴 채 화면을 누르면 "처리하지 못했습니다" 또는 "연결하지 못했습니다"로만 나온다. 앱을 다시 열면 로그인으로 간다. 이런 호스팅을 실제로 쓰게 되면 안내 문구를 더한다.
+
+**다음 후보(미검증):** 독립 PWA가 꼭 필요하면 Vercel 하나로 화면, 서버 검수, [비공개 Blob](https://vercel.com/docs/vercel-blob/usage-and-pricing)(무료 1GB, 고급 작업 월 2,000회), Schedules를 모두 두는 방법이 있다. 새 계정이 하나로 줄고 Supabase 조건을 피한다. 동시에 저장할 때의 충돌과 AI 학습 이용 설정을 먼저 확인해야 하며, 가입과 새 사업자로의 자료 저장은 사용자가 정한다.
 
 ### 사용자가 처음 한 번 할 일
 
