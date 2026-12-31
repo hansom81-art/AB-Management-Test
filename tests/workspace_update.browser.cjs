@@ -23,9 +23,10 @@ async function site() {
     if (name.endsWith("/")) name += "index.html";
     const file = path.join(root, name.slice(BASE.length));
     if (!name.startsWith(BASE) || !file.startsWith(root) || !fs.existsSync(file)) return reply.writeHead(404).end();
-    const body = fs.readFileSync(file);
+    const body = /\.(html|js)$/.test(name) ? deployed(name, fs.readFileSync(file, "utf8")) : fs.readFileSync(file);
+    if (body === null) return reply.writeHead(404).end(); // not deployed yet
     reply.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "text/plain", "Cache-Control": "max-age=600" }); // as GitHub Pages
-    reply.end(/\.(html|js)$/.test(name) ? deployed(name, String(body)) : body);
+    reply.end(body);
   });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const put = change => { root = DOCS; deployed = change; };
@@ -133,7 +134,8 @@ async function main() {
     await context.setOffline(true);
     await come(page);
     await quiet();
-    assert.deepEqual([await version(page), page.loads, await caches_(page)], [LAST, 3, [`ab-workspace-${LAST}`]]);
+    await until(async () => (await caches_(page)).join() === `ab-workspace-${LAST}`, "nothing left of the half-finished one");
+    assert.deepEqual([await version(page), page.loads], [LAST, 3]);
     fine(page);
     await context.close();
   };
@@ -175,8 +177,56 @@ async function main() {
     fine(one); fine(two);
     await context.close();
   };
+  // #379: Chromium sometimes never makes the switch that a window asked for, and only loading again helps. This worker is deaf in the same way, to the first window or to all.
+  const deaf = all => (name, body) => name.endsWith("workspace/sw.js") ? `let first;\nself.addEventListener("message", e => { if (e.data !== "apply") return; first ??= e.source.id; if (${all} || e.source.id === first) e.stopImmediatePropagation(); });\n${stamp(NEXT)(name, body)}` : stamp(NEXT)(name, body);
+  const lost = async () => {
+    const { url, put } = await site(), context = await device();
+    let page = await installed(context, url);
+    await page.close();
+    put(deaf(false));
+    page = await start(context, url);
+    await until(async () => await version(page) === NEXT, "after a lost switch");
+    await quiet();
+    assert.equal(page.loads, 3, "once to try again, once for the new version");
+    fine(page);
+    await context.close();
+  };
+  // If it never works, the window loads again once and then leaves the person alone. Words typed in the meantime stay.
+  const never = async typed => {
+    const { url, put } = await site(), context = await device(), page = await installed(context, url);
+    put(deaf(true));
+    await come(page);
+    await until(async () => (await state(page)).waiting, "waiting");
+    if (typed) {
+      await new Promise(r => setTimeout(r, 1000)); // asked, not yet given up
+      await page.evaluate(() => { location.hash = "connect"; });
+      await page.fill(".connect textarea", "쓰던 글");
+    }
+    await new Promise(r => setTimeout(r, 5000));
+    if (!typed) await page.evaluate(() => { location.hash = "work"; }); // another screen asks again
+    await new Promise(r => setTimeout(r, 4000));
+    assert.deepEqual([await version(page), page.loads], [NOW, typed ? 1 : 2]);
+    if (typed) assert.equal(await page.inputValue(".connect textarea"), "쓰던 글");
+    fine(page);
+    await context.close();
+  };
+  // A download that breaks off leaves no cache behind, and the next check brings the version.
+  const broken = async () => {
+    const { url, put } = await site(), context = await device(), page = await installed(context, url);
+    let asked = false;
+    put((name, body) => { if (name.endsWith("workspace/work.js")) { asked = true; return null; } return stamp(NEXT)(name, body); });
+    await come(page);
+    await until(async () => asked, "the file that is missing");
+    await until(async () => (await caches_(page)).join() === `ab-workspace-${NOW}` && !(await state(page)).installing, "nothing left behind");
+    assert.equal(await version(page), NOW);
+    put(stamp(NEXT));
+    await come(page);
+    await until(async () => await version(page) === NEXT, "the next check");
+    fine(page);
+    await context.close();
+  };
   // Three at a time: a browser window with a worker takes most of a core.
-  const checks = [() => replaced(390, 844), itself, pair, () => replaced(344, 882), both, () => replaced(884, 1104), ...held];
+  const checks = [() => replaced(390, 844), itself, pair, () => replaced(344, 882), both, () => replaced(884, 1104), ...held, lost, () => never(false), () => never(true), broken];
   await Promise.all([0, 1, 2].map(async () => { while (checks.length) await checks.shift()(); }));
   await browser.close();
 }
