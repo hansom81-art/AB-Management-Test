@@ -166,6 +166,7 @@ GPT가 이슈에 쓴 답을 읽어 [검수 교환](video-exchange.md)의 규칙�
 | [Antigravity Starter Tier](#antigravity-starter-tier-검토-2026-12-30)(Cloud Run + 같은 Firestore·Auth) | 무료, 카드 불필요. Google AI Pro·Ultra 구독과 자격 조건 필요 | Spark와 같은 로그인과 규칙. 주소 자체는 공개로 본다 | 두지 않음 | 요청이 없으면 꺼지므로 불가 | **보류.** 지금 앱에는 Spark보다 나은 점이 없음 |
 | [Apps Script + 비공개 시트](video-archive-sheet.md)(#347) | 무료 | 배포한 본인만(`MYSELF`)과 서버의 재확인 | 두지 않음 | 별도 수집기와 연결 설계만 | **개인 용도의 후보.** 합성 시험만 통과, 미설치. 독립 PWA는 불가 |
 | [Vercel Hobby + Supabase Free](#vercel-hobby--supabase-free-검토-2027-01-01)(#381) | 무료. 카드가 필요 없다는 공식 문구는 찾지 못함 | Vercel 로그인 + 소유자만 허용하는 규칙 | 두지 않음 | Vercel Schedules로 가능(공개 베타) | **보류.** Supabase 약관이 업무 목적 사용만 허용. Vercel 무료는 반대로 개인·비상업용만 허용 |
+| [Vercel 단독](#vercel-단독-비공개-blob--schedules-합성-검증-2027-01-01)(#383) | 무료. 카드 여부 미확인 | Vercel 로그인 + 서버의 소유자 재확인 | 두지 않음 | 주소 없는 예약으로 가능해 보임(미확인) | **개인 용도의 후보, 보류.** 합성 시험만 통과. 독립 PWA 가능 |
 | 기존 구조 + 켜 둔 PC(Tailscale) | 무료 | 내 기기만 | 내 PC | 가능 | PC를 켜 두지 않는다는 조건(#81)에 맞지 않음 |
 | GitHub Pages | 무료 | **없음** | 둘 수 없음 | - | 시연 전용 |
 
@@ -245,7 +246,52 @@ GPT가 이슈에 쓴 답을 읽어 [검수 교환](video-exchange.md)의 규칙�
 - `manifest`를 부르는 줄의 `crossorigin="use-credentials"`를 빼면 로그인한 사람에게도 앱 이름과 아이콘이 적용되지 않는다. 이때도 Chromium의 설치 오류 목록은 비어 있으므로 앱 ID까지 확인해야 한다.
 - 로그인이 끊긴 채 화면을 누르면 "처리하지 못했습니다" 또는 "연결하지 못했습니다"로만 나온다. 앱을 다시 열면 로그인으로 간다. 이런 호스팅을 실제로 쓰게 되면 안내 문구를 더한다.
 
-**다음 후보(미검증):** 독립 PWA가 꼭 필요하면 Vercel 하나로 화면, 서버 검수, [비공개 Blob](https://vercel.com/docs/vercel-blob/usage-and-pricing)(무료 1GB, 고급 작업 월 2,000회), Schedules를 모두 두는 방법이 있다. 새 계정이 하나로 줄고 Supabase 조건을 피한다. 동시에 저장할 때의 충돌과 AI 학습 이용 설정을 먼저 확인해야 하며, 가입과 새 사업자로의 자료 저장은 사용자가 정한다.
+다음 후보였던 Vercel 단독은 [아래](#vercel-단독-비공개-blob--schedules-합성-검증-2027-01-01)에서 시험했다.
+
+### Vercel 단독 (비공개 Blob + Schedules) 합성 검증 (2027-01-01)
+
+**결론: 합성 시험은 통과, 도입은 보류(#383).** 개인·비상업용 보관함으로 쓸 수 있는 구조이다. 실제 Vercel에는 아무것도 연결하지 않았다. 아래 "실제로 연결하기 전에"를 확인하고 사용자가 가입과 자료 저장을 정해야 다음 단계로 간다. 병원 업무자료에는 쓰지 않는다.
+
+`vercel.com`은 이 환경에서 막혀 있다. 아래 표는 그 사이트로 한정한 **검색 결과**로 확인했고 원문을 직접 열지 못했다. 약관 4조는 GPT가 원문과 대조했다(#381).
+
+| 확인할 것 | 결과 |
+|---|---|
+| 용도 | [약관](https://vercel.com/legal/terms) 4조: 무료는 개인 또는 비상업용만. Vercel은 이유와 예고 없이 무료 프로젝트를 끝낼 수 있음 |
+| Blob 무료 한도 | [한 달](https://vercel.com/docs/vercel-blob/usage-and-pricing) 1GB, 읽기 10,000회, 쓰기·목록 2,000회, 전송 10GB. 하나라도 넘으면 과금 없이 **30일 동안 읽기까지 막힘** |
+| 비공개 Blob | [토큰을 가진 서버만 읽음](https://vercel.com/docs/vercel-blob/private-storage). 화면에는 토큰을 주지 않음 |
+| 조건부 쓰기 | [읽은 뒤 바뀌었으면 거부](https://vercel.com/docs/vercel-blob)(`ifMatch`). JavaScript 도구 `@vercel/blob` 3.0.1의 코드에서도 확인. **Python 도구의 `put_blob`에는 없다고 안내**하므로([안내](https://vercel.com/docs/vercel-blob/python-sdk-reference)) 실제 연결에는 JavaScript 함수가 필요할 수 있음 |
+| 로그인 보호 | Vercel Authentication과 모든 배포 잠그기가 [무료에 포함](https://vercel.com/docs/deployment-protection/usage-and-pricing). 공식 예시 글 하나는 유료라고 적어 서로 다름 |
+| 예약 한도 | [한 달 실행 5,000회, 생성 500회](https://vercel.com/changelog/vercel-cron-jobs-will-migrate-to-schedules), 넘으면 그 기간의 나머지를 건너뜀. 가장 짧은 간격은 15분 |
+| 예약의 중복과 재시도 | [드물게 두 번 올 수 있고](https://vercel.com/docs/schedules/concepts), 실패해도 다시 부르지 않음. 다음 회차가 이어받아야 함 |
+| **예약과 로그인 보호** | 주소를 부르는 예약은 공개 주소와 `CRON_SECRET`을 쓴다. 모든 배포를 잠그면 이 요청도 막히고 [우회 비밀값](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)이 필요한 것으로 보인다(직접 적은 문구는 찾지 못함). [주소가 없는 함수를 부르는 예약](https://vercel.com/docs/schedules/handle-runs)은 예약 기능만 실행할 수 있어 비밀값도 우회도 필요 없다. **보호를 풀지 않으려면 이 방식을 쓴다.** 잠근 배포에서 실제로 실행되는지는 미확인 |
+| 요청과 답의 크기 | [기본 4.5MB](https://vercel.com/docs/functions/limitations) |
+| 카드 | 가입에 필요한지 공식 문구를 찾지 못함 |
+
+**만든 것:** `prototypes/video-knowledge-archive/vercel/cloud.py` 하나. 앱 화면, 검수 규칙(`serve.py`, `archive.py`), `tick`(`desk.py`)은 바꾸지 않고 그대로 부른다. Blob 하나에 `desk.py`의 보관 파일을 넣고, 요청마다 임시 폴더에 풀어 처리한 뒤 ETag가 그대로일 때만 다시 넣는다. 그래서 중간에 실패한 요청은 아무것도 바꾸지 않는다. 배포 설정과 실제 Blob 연결 코드는 없다.
+
+| 시험(`tests/test_video_cloud.py`, 가짜 Blob) | 결과 |
+|---|---|
+| 로그인 전, 다른 계정, 예약용 비밀값으로 읽기와 쓰기 | 모두 401. Blob을 부르지도 않음 |
+| 소유자의 로그인으로 예약 실행 | 401. 예약용 주소는 따로 켜야 생기고 기본은 없음 |
+| 동시에 저장 | 늦은 쪽이 새 상태에서 다시 하여 둘 다 남음. 3번 밀리면 바꾸지 않고 `busy` |
+| 저장됐지만 답을 받지 못함 | 다시 보내도 한 번만 등록 |
+| 예약이 두 번 옴, 동시에 옴, 9일 빠짐, 피드 실패 | 중복 없음. 다음 회차가 이어받음 |
+| 소유자가 지운 영상 | 다음 수집에서 되살아나지 않음 |
+| 연결 끊김, 한도로 막힘, Blob이 없거나 깨짐 | 오류로 답하고 이전 상태 유지. 빈 보관함으로 착각하지 않음 |
+| 내보내기와 복구 | 새 보관함으로 옮긴 기록이 같음. 예약 직전 상태를 요일별 7개 보관하고, 되돌리기도 취소 가능 |
+| 무료 한도 | 한 달 쓰기 1,500회나 1MB(압축)에서 스스로 멈춤. 읽기와 삭제는 계속됨 |
+| 화면(실제 Chromium, #382의 시험) | 로그인으로 잠근 상태에서 독립 앱으로 인식 |
+
+보호 장치를 하나씩 뺀 복사본 11개에서 시험이 모두 실패하는 것도 확인했다. 브라우저 시험은 Actions에서 건너뛴다.
+
+**알아 둘 것**
+
+- **읽기 횟수는 스스로 막지 못한다.** 정확히 세려면 읽을 때마다 써야 한다. 화면을 볼 때마다 1회 이상 쓰이므로 한 달 10,000회(하루 약 330회) 안에서 써야 한다. 넘으면 30일 동안 열리지 않는다.
+- **요일별 사본은 같은 Blob에 있다.** 한도나 계정 때문에 막히면 함께 막힌다. `전체 내보내기` 파일을 다른 곳에 두어야 안전하다.
+- 기록이 많으면 느려진다. 이 환경에서 요청 하나에 100개는 0.1~0.3초, 1,000개는 2~4초였다. 분석이 있는 합성 기록 2,000개는 목록이 크기 한도를 넘어 열리지 않았다. 그 전에 나눠 읽는 기능이 필요하다.
+- 소유자 확인용 쿠키를 만들어 주는 로그인 화면은 없다. Vercel 로그인에 더하는 두 번째 확인이다.
+
+**실제로 연결하기 전에:** ① 사용자가 새 사업자에 개인 기록을 두는 것과 가입을 승인 ② 카드 요구 여부 ③ [AI 학습 이용](https://vercel.com/changelog/updates-to-terms-of-service-march-2026) 끄기 ④ 잠근 배포에서 주소 없는 예약이 실행되는지 ⑤ 실제 Blob의 조건부 쓰기와 캐시 없이 읽기 ⑥ 실제 휴대폰 설치. 합성 자료만으로 ③~⑥을 먼저 본다.
 
 ### 사용자가 처음 한 번 할 일
 
