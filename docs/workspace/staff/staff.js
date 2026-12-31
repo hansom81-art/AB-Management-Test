@@ -2,9 +2,9 @@
 // What was received stays in memory only: nothing about work is written to this device.
 import { planner } from "../planner.js";
 import { replay, seoul } from "../schedule.js";
-import { adopt, lend } from "../systems.js";
 import { badge, el, soft } from "../ui.js";
 import { SCOPE, journal } from "./drive.js";
+import { HOME, here } from "./origin.js";
 import { picture } from "./qr.js";
 
 const $ = id => document.getElementById(id), view = $("view");
@@ -24,18 +24,20 @@ async function ask(what, more = {}) {
   let answer;
   try {
     // text/plain: Apps Script answers no preflight. omit: which Google account this browser is signed in with plays no part.
-    const got = await fetch(`https://script.google.com/macros/s/${gate}/exec`, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ do: what, session, ...more }),
+    const got = await fetch(`https://script.google.com/macros/s/${gate}/exec`, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ do: what, from: location.origin, session, ...more }),
       credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(45000) });
     answer = await got.json();
   } catch { throw new Error(navigator.onLine ? "서버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요." : "인터넷에 연결되어 있지 않습니다."); }
   if (!answer.ok && !answer.all) throw new Refused(answer);
   return answer;
 }
+/** Answers after which nothing may stay on the screen. */
+const ENDS = new Set(["login", "no", "closed"]);
 /** For what a screen asks. Null when the person has meanwhile left it or lost the permission: then there is nothing left to show. */
 async function fetchFor(mine, what, more) {
   try { const answer = await ask(what, more); return still(mine) ? answer : null; } catch (error) {
     if (!still(mine)) return null;
-    if (error.code === "login" || error.code === "no") { leave(error.message); return null; }
+    if (ENDS.has(error.code)) { leave(error.message); return null; }
     if (error.code === "denied") { await renew(); return null; }
     throw error;
   }
@@ -78,7 +80,7 @@ async function signIn(why = "") {
         if (!still(now)) return;
         forget();
         store(stay.checked ? localStorage : sessionStorage, SESSION, answer.session);
-        enter(answer, stay.checked);
+        enter(answer);
       } catch (error) { if (still(now)) signIn(error.message); }
     } });
     accounts.id.renderButton(place, { theme: "outline", size: "large", text: "signin_with", locale: "ko" });
@@ -89,12 +91,9 @@ async function signIn(why = "") {
     if (still(mine)) { said.className = "notice"; said.textContent = error.message; place.replaceChildren(press("다시 시도", () => signIn())); }
   }
 }
-function enter(answer, stay) {
+function enter(answer) {
   if (answer.session) session = answer.session;
   me = answer.me; links = answer.links ?? {};
-  // The addresses kept on this device are the owner's. They come with the owner's account and stay out of everyone else's.
-  lend(!me.owner);
-  if (me.owner && stay) adopt(links);
   $("who").textContent = `${me.name} · ${me.email}${me.role === "admin" ? " · 관리자" : ""}`;
   $("out").hidden = false;
   history.replaceState({ screen: screens()[0]?.[0] }, "");
@@ -113,19 +112,17 @@ async function renew() {
     misses = 0; view.hidden = false;
     if (!changed) return;
     me = answer.me; links = answer.links ?? {};
-    if (me.owner && store(localStorage, SESSION)) adopt(links);
     show(screens().some(([id]) => id === screen) ? screen : screens()[0]?.[0]);
   } catch (error) {
     if (session !== mine) return;
-    if (error.code === "login" || error.code === "no") return leave(error.message);
+    if (ENDS.has(error.code)) return leave(error.message);
     // Without an answer nobody knows whether this account may still see it.
     if (++misses >= 3) { view.hidden = true; $("who").textContent = "연결을 확인하는 중이라 내용을 가렸습니다. 연결되면 다시 나옵니다."; } else return;
   }
   if (!view.hidden && me) $("who").textContent = `${me.name} · ${me.email}${me.role === "admin" ? " · 관리자" : ""}`;
 }
 $("out").addEventListener("click", async () => {
-  const last = session, owner = me?.owner;
-  if (owner && store(localStorage, SESSION)) adopt(null);
+  const last = session;
   self.google?.accounts?.id.disableAutoSelect();
   forget(); wipe();
   other?.postMessage("out");
@@ -364,7 +361,6 @@ function connections(mine, set) {
         const done = await fetchFor(mine, "connect", { requests: f.requests.value, plan: f.plan.value, forward: f.forward.checked, links: Object.fromEntries(more.map(m => [m.id, m.i.value.trim()])) });
         if (!done) return;
         set = done; links = done.links;
-        if (store(localStorage, SESSION)) adopt(links);
         draw("저장했습니다. 모든 기기에 다음 요청부터 적용됩니다.");
       });
     });
@@ -375,10 +371,19 @@ function connections(mine, set) {
 }
 
 // ---- Start ----
+/** On an address shared with other apps, or before one is approved: no sign-in, no question to the server, and nothing left in the storage. */
+function shut() {
+  const kept = location.hash.slice(1);
+  forget(); store(localStorage, GATE, null);
+  view.replaceChildren(el("section", { class: "panel signin" }, el("h2", {}, HOME ? "직원 화면의 주소가 바뀌었습니다" : "직원 로그인은 아직 열리지 않았습니다"),
+    el("p", {}, HOME ? "이 주소에서는 로그인할 수 없습니다. 아래의 직원 전용 주소에서 로그인해 주세요." : "로그인 정보를 다른 앱과 나누어 보관할 전용 주소가 승인된 뒤에 열립니다. 지금은 로그인하거나 설정할 것이 없습니다."),
+    HOME ? el("a", { class: "button", href: `${HOME}/staff/${SHAPE.test(kept) ? `#${kept}` : ""}` }, "직원 전용 주소 열기") : null));
+}
 async function start() {
+  if (!here(location.origin)) return shut();
   const given = location.hash.slice(1), kept = store(localStorage, GATE);
   gate = SHAPE.test(given) ? given : SHAPE.test(kept ?? "") ? kept : null;
-  if (!gate) return view.replaceChildren(el("section", { class: "panel signin" }, el("h2", {}, "시작 주소로 열어 주세요"), el("p", {}, "관리자가 보낸 시작 주소나 QR로 한 번 열면 이 기기에서 계속 쓸 수 있습니다. 주소를 붙여 넣거나 설치할 것은 없습니다."), el("a", { class: "button", href: "setup.html" }, "관리자 처음 설정")));
+  if (!gate) return view.replaceChildren(el("section", { class: "panel signin" }, el("h2", {}, "시작 주소로 열어 주세요"), el("p", {}, "관리자가 보낸 시작 주소나 QR로 한 번 열면 이 기기에서 계속 쓸 수 있습니다. 주소를 붙여 넣거나 설치할 것은 없습니다.")));
   // A link to somebody else's server must not quietly take the place of the known one.
   if (kept && SHAPE.test(kept) && kept !== gate) return view.replaceChildren(el("section", { class: "panel signin" }, el("h2", {}, "시작 주소가 바뀌었습니다"), el("p", { class: "notice" }, "이 기기에서 쓰던 주소와 다릅니다. 관리자가 주소를 바꿨다고 직접 알린 경우에만 새 주소를 쓰세요."),
     el("div", { class: "bar" }, press("쓰던 주소로 열기", () => { history.replaceState(null, "", `#${kept}`); start(); }, { class: "main" }), press("새 주소 쓰기", () => { forget(); store(localStorage, GATE, gate); start(); }))));
@@ -388,9 +393,9 @@ async function start() {
   if (!session) return signIn();
   const mine = ++turn;
   view.replaceChildren(el("p", { class: "soft", role: "status" }, "계정을 확인하는 중입니다."));
-  try { const answer = await ask("me"); if (still(mine)) enter(answer, Boolean(store(localStorage, SESSION))); } catch (error) {
+  try { const answer = await ask("me"); if (still(mine)) enter(answer); } catch (error) {
     if (!still(mine)) return;
-    if (error.code === "login" || error.code === "no") return leave(error.message);
+    if (ENDS.has(error.code)) return leave(error.message);
     view.replaceChildren(el("section", { class: "panel signin" }, el("p", { class: "notice", role: "alert" }, error.message), press("다시 시도", start, { class: "main" })));
   }
 }

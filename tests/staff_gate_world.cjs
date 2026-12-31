@@ -4,12 +4,15 @@ const ROOT = require("node:path").join(__dirname, "..");
 const OWNER = "owner@gmail.com", CLIENT = "synthetic-client.apps.googleusercontent.com", GATE = "SYNTHETIC-GATE-0123456789";
 const REQUESTS = "SYNTHETIC-REQUESTS-000001", PLANS = "SYNTHETIC-PLANS-0000000001";
 const signed = b => [...b].map(x => (x << 24) >> 24), url = v => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
-let source;
+/** The staff screen's own address, made up. The one in the repository stays empty until it is approved. */
+const HOME = "https://staff.example";
+const sources = {};
 
-function world() {
-  source ??= execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'prototypes/staff-gate'); import build; sys.stdout.buffer.write(build.code().encode())"], { cwd: ROOT, maxBuffer: 1e8 }).toString();
+/** home null: the code as it is published. */
+function world(home = HOME) {
+  const source = sources[home] ??= execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'prototypes/staff-gate'); import build; sys.stdout.buffer.write(build.code(sys.argv[1] if len(sys.argv) > 1 else None).encode())", ...(home === null ? [] : [home])], { cwd: ROOT, maxBuffer: 1e8 }).toString();
   const pair = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }), bad = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const w = { props: {}, cache: new Map(), books: {}, ahead: 0, fetched: 0, reads: [], busy: false, active: "", identity: null, breakAppend: null, calls: [] };
+  const w = { props: {}, cache: new Map(), books: {}, ahead: 0, fetched: 0, reads: [], writes: [], busy: false, active: "", identity: null, breakAppend: null, calls: [] };
   const now = () => Date.now() + w.ahead;
   class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(now()); } static now() { return now(); } }
   const book = id => { if (!w.books[id]) throw new Error(`The caller does not have permission: ${id}`); return w.books[id]; };
@@ -22,7 +25,7 @@ function world() {
     Session: { getActiveUser: () => ({ getEmail: () => w.active }), getEffectiveUser: () => ({ getEmail: () => OWNER }) },
     ScriptApp: { getService: () => ({ getUrl: () => `https://script.google.com/macros/s/${GATE}/exec` }), getIdentityToken: () => w.identity },
     ContentService: { MimeType: { JSON: 1, TEXT: 2 }, createTextOutput: output },
-    UrlFetchApp: { fetch: () => { w.fetched++; return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ keys: [{ ...pair.publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256" }] }) }; } },
+    UrlFetchApp: { fetch: url => { w.asked = [...(w.asked ?? []), url]; w.fetched++; return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ keys: [{ ...pair.publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256" }] }) }; } },
     Utilities: { DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, getUuid: () => crypto.randomUUID(), computeDigest: (_, t) => signed(crypto.createHash("sha256").update(t).digest()),
       computeHmacSha256Signature: (t, k) => signed(crypto.createHmac("sha256", k).update(t).digest()), base64EncodeWebSafe: b => Buffer.from(b.map(x => x & 255)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_"),
       base64DecodeWebSafe: t => signed(Buffer.from(t, "base64url")), newBlob: b => ({ getDataAsString: () => Buffer.from(b.map(x => x & 255)).toString() }) },
@@ -31,9 +34,10 @@ function world() {
       get: id => ({ sheets: Object.keys(book(id)).map((title, i) => ({ properties: { sheetId: i, title, gridProperties: {} } })) }),
       Values: {
         batchGet: (id, { ranges }) => { w.reads.push(id); return { valueRanges: ranges.map(r => ({ values: copy(book(id)[name(r)]) })) }; },
-        batchUpdate: ({ data }, id) => { for (const d of data) { const at = /!K(\d+)$/.exec(d.range); if (at) book(id)[name(d.range)][at[1] - 1][10] = d.values[0][0]; else book(id)[name(d.range)] = copy(d.values); } },
+        batchUpdate: ({ data }, id) => { w.writes.push(id); for (const d of data) { const at = /!K(\d+)$/.exec(d.range); if (at) book(id)[name(d.range)][at[1] - 1][10] = d.values[0][0]; else book(id)[name(d.range)] = copy(d.values); } },
         append: ({ values }, id, range, how) => {
           if (how.valueInputOption !== "RAW") throw new Error("not RAW");
+          w.writes.push(id);
           book(id)[name(range)].push(...copy(values));
           if (w.breakAppend === id) { w.breakAppend = null; throw new Error("answer lost"); }
         } } } } };
@@ -41,9 +45,11 @@ function world() {
   vm.runInContext(source, context);
   w.setup = () => { w.active = OWNER; try { return context.setup(); } finally { w.active = ""; } };
   w.setupAsVisitor = () => context.setup();
+  w.halt = () => { w.active = OWNER; try { return context.halt(); } finally { w.active = ""; } };
+  w.haltAsVisitor = () => context.halt();
   w.front = () => context.doGet().text;
   w.raw = body => { w.calls.push(body); return context.doPost({ postData: { contents: body } }).text; };
-  w.post = (what, more = {}) => JSON.parse(w.raw(JSON.stringify({ do: what, ...more })));
+  w.post = (what, more = {}) => JSON.parse(w.raw(JSON.stringify({ do: what, from: home, ...more })));
   /** What Google's button hands to the page. `change` makes a wrong one. */
   w.token = (account, change = {}, how = {}) => {
     const at = Math.floor(now() / 1000), head = url({ alg: "RS256", kid: "k1", typ: "JWT", ...how.head });
@@ -54,7 +60,7 @@ function world() {
   /** Owner, two staff, and somebody who is not approved. */
   w.people = { owner: { sub: "100", email: OWNER }, a: { sub: "201", email: "staff-a@gmail.com" }, b: { sub: "202", email: "staff-b@gmail.com" }, stranger: { sub: "999", email: "stranger@gmail.com" } };
   w.ready = () => {
-    w.setup(); w.props.clientId = CLIENT;
+    w.setup(); w.props.clientId = CLIENT; w.props.access = "모든 사용자";
     const month = new Date(now() + 9 * 3600e3), tab = `${month.getUTCFullYear() % 100}년 ${month.getUTCMonth() + 1}월`;
     w.month = tab;
     w.books[REQUESTS] = { [tab]: [["요청 대장"], ["번호", "요청일", "요청부서", "요청자", "요청내용", "위치", "상세내용", "진행상태", "내선"],
@@ -71,4 +77,4 @@ function world() {
   w.edit = (nameOf, change) => { const m = w.member(nameOf); return w.post("member", { session: w.owner, id: m.id, member: { ...m, ...change } }); };
   return w;
 }
-module.exports = { world, OWNER, CLIENT, GATE, REQUESTS, PLANS };
+module.exports = { world, HOME, OWNER, CLIENT, GATE, REQUESTS, PLANS };

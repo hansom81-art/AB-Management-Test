@@ -1,7 +1,8 @@
 // The one door for staff (docs/staff-login.md). Runs in the owner's account, so staff need no access to any sheet.
 // Anyone can reach the address. Every request is therefore checked here: who, whether still approved, what for, whose.
 // Names ending in _ cannot be called from outside. What people see is never decided on the screen.
-const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/staff/";
+// Closed until its own address is approved (HOME in staff/origin.js) and the owner has written the approved access into the property `access`.
+const ANYONE = "모든 사용자", CLOSED = "직원 로그인이 아직 열리지 않았거나 잠시 멈췄습니다. 관리자에게 알려 주세요.";
 const ASK = "업무 요청", LOGBOOK = "관리 이력", TIES = "일정 계정";
 const ASK_COLUMNS = ["요청 ID", "시각", "계정 번호", "요청자", "부서", "제목", "위치", "상세", "희망일", "긴급", "원본 등록"];
 const CANS = { request: "업무 요청", status: "업무현황", plan: "공동 일정", journal: "내 일지" };
@@ -16,10 +17,11 @@ const put_ = (name, value) => props_().setProperty(name, JSON.stringify(value));
 function stop_(code, why, field) { throw Object.assign(new Error(why), { told: { ok: false, code, why, field } }); }
 const mine_ = (table, name) => Object.prototype.hasOwnProperty.call(table, name);
 const line_ = (value, max) => String(value === undefined || value === null ? "" : value).trim().slice(0, max);
+const open_ = () => { if (props_().getProperty("access") !== ANYONE) stop_("closed", CLOSED); };
 function locked_(work) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) stop_("busy", "다른 사람이 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.");
-  try { return work(); } finally { lock.releaseLock(); }
+  try { open_(); return work(); } finally { lock.releaseLock(); }
 }
 
 // ---- Members. One property each: Google allows 9 KB in one and 500 KB in all. ----
@@ -35,6 +37,7 @@ const ownerMail_ = () => Session.getEffectiveUser().getEmail().toLowerCase();
 /** Run in the editor by the owner. Running it again changes nothing, except that it confirms the owner's own first sign-in. */
 function setup() {
   if (Session.getActiveUser().getEmail().toLowerCase() !== ownerMail_()) throw new Error("소유자가 편집기에서만 실행할 수 있습니다.");
+  if (!here(HOME)) throw new Error("직원 화면의 전용 주소가 아직 승인되지 않았습니다. 아무것도 만들지 않았습니다.");
   const store = props_();
   if (!store.getProperty("key")) store.setProperty("key", secret_() + secret_());
   if (!store.getProperty("book")) {
@@ -60,13 +63,26 @@ function setup() {
   return text;
 }
 
+/** Run in the editor by the owner to stop everything at once: nobody gets an answer any more and every device is signed out. No data is touched. */
+function halt() {
+  if (Session.getActiveUser().getEmail().toLowerCase() !== ownerMail_()) throw new Error("소유자가 편집기에서만 실행할 수 있습니다.");
+  const store = props_(), lock = LockService.getScriptLock();
+  store.deleteProperty("access"); // first: this alone closes the door, also for those waiting for the lock
+  const held = lock.tryLock(15000);
+  try { Object.keys(store.getProperties()).filter(k => k.startsWith("s.")).forEach(k => store.deleteProperty(k)); } finally { if (held) lock.releaseLock(); }
+  const text = `멈췄습니다. 모든 기기에서 로그아웃했습니다. 자료와 계정은 그대로입니다. 다시 열려면 스크립트 속성 access에 ‘${ANYONE}’를 넣어 주세요.`;
+  console.log(text);
+  return text;
+}
+
 /**
  * The start address and nothing else. The part after # is never sent to the server that holds the app.
  * Plain text on purpose: a page made with HtmlService would let any visitor call this script's functions, in the owner's name, through google.script.run.
  */
 function doGet() {
+  if (!here(HOME) || props_().getProperty("access") !== ANYONE) return ContentService.createTextOutput(CLOSED).setMimeType(ContentService.MimeType.TEXT);
   const id = (/\/s\/([\w-]+)\/exec$/.exec(ScriptApp.getService().getUrl() || "") || [])[1];
-  return ContentService.createTextOutput(`AB WORKSPACE 직원 로그인\n\n모든 기기에서 쓰는 시작 주소:\n${SITE}${id ? `#${id}` : ""}\n`).setMimeType(ContentService.MimeType.TEXT);
+  return ContentService.createTextOutput(`AB WORKSPACE 직원 로그인\n\n모든 기기에서 쓰는 시작 주소:\n${HOME}/staff/${id ? `#${id}` : ""}\n`).setMimeType(ContentService.MimeType.TEXT);
 }
 
 /** What can be asked, by whom and for which permission. A name that is not here does nothing. */
@@ -81,7 +97,11 @@ const ACTS = {
 function doPost(e) {
   let out;
   try {
-    const sent = JSON.parse(e.postData.contents), act = sent && typeof sent.do === "string" && mine_(ACTS, sent.do) ? ACTS[sent.do] : null;
+    const sent = JSON.parse(e.postData.contents);
+    // `from` is what the page says, so it proves nothing: it turns away a page on a wrong address. Google itself holds the sign-in to the addresses of the client.
+    if (!sent || !here(sent.from)) stop_("closed", CLOSED);
+    open_();
+    const act = typeof sent.do === "string" && mine_(ACTS, sent.do) ? ACTS[sent.do] : null;
     if (!act) stop_("bad", "알 수 없는 요청입니다.");
     out = { ok: true, ...(act.open ? act.run(sent) : act.run(allowed_(sent, act), sent)) };
   } catch (error) { out = (error && error.told) || { ok: false, code: "error", why: "처리하지 못했습니다. 잠시 뒤 다시 해 주세요." }; }
@@ -124,6 +144,9 @@ function login_(sent) {
       keep_(m);
     }
     if (!m.on) stop_("no", NO);
+    // The same account under a new address: shown, and needed to recognise its own Drive. What was approved stays as it is.
+    const seen = who.email === m.email ? undefined : who.email;
+    if (m.seen !== seen) { m.seen = seen; keep_(m); }
     const now = Date.now(), store = props_(), open = Object.entries(store.getProperties()).filter(([k]) => k.startsWith("s.")).map(([k, v]) => ({ k, ...JSON.parse(v) }));
     const own = open.filter(s => s.m === m.id && s.until > now).sort((a, b) => b.until - a.until);
     open.filter(s => !(s.until > now)).concat(own.slice(9)).forEach(s => store.deleteProperty(s.k)); // ten devices at most
@@ -137,14 +160,15 @@ function login_(sent) {
 function out_(who) { props_().deleteProperty(who.session); return {}; }
 function view_(m) {
   const set = get_("set", {});
-  return { me: { id: m.id, name: m.name, email: m.email, role: m.role, owner: Boolean(m.owner), can: Object.keys(CANS).filter(c => can_(m, c)) }, ...(m.owner ? { links: set.links || {} } : {}) };
+  return { me: { id: m.id, name: m.name, email: m.seen || m.email, role: m.role, owner: Boolean(m.owner), can: Object.keys(CANS).filter(c => can_(m, c)) }, ...(m.owner ? { links: set.links || {} } : {}) };
 }
 
 // ---- Accounts ----
 const card_ = m => ({ id: m.id, owner: Boolean(m.owner), email: m.email, name: m.name, dept: m.dept, role: m.role, on: m.on, can: m.can, scope: m.scope, joined: Boolean(m.sub), wait: Boolean(m.wait) });
 const note_ = (who, target, text) => Sheets.Spreadsheets.Values.append({ values: [[new Date().toISOString(), who.name, target, text]] }, props_().getProperty("book"), `'${LOGBOOK}'!A1`, { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" });
-function member_(who, sent) {
+function member_(first, sent) {
   return locked_(() => {
+    const who = allowed_(sent, ACTS.member); // again: it may have been taken away while waiting for the others
     const all = members_(), old = sent.id ? all.find(m => m.id === sent.id) : null, given = sent.member || {};
     if (sent.id && !old) stop_("bad", "계정을 찾지 못했습니다. 목록을 새로 열어 주세요.");
     if (sent.confirm) {
@@ -168,7 +192,7 @@ function member_(who, sent) {
     if (old && old.email !== next.email) {
       if (old.sub) next.was = { ...(old.was || {}), [old.sub]: acct_(old) };
       next.acct = secret_().slice(0, 12);
-      delete next.sub; delete next.wait; delete next.ready;
+      delete next.sub; delete next.seen; delete next.wait; delete next.ready;
     }
     // Stopped, or another account: every device signed in so far is out, also after a later approval.
     if (old && (!next.on || old.email !== next.email)) next.turn = (old.turn || 0) + 1;
@@ -184,9 +208,9 @@ function settings_() {
   const set = get_("set", {});
   return { requests: Boolean(set.requests), plan: Boolean(set.plan), forward: Boolean(set.forward), links: set.links || {} };
 }
-function connect_(who, sent) {
+function connect_(first, sent) {
   return locked_(() => {
-    const set = get_("set", {}), next = { ...set, forward: sent.forward === true, links: {} };
+    const who = allowed_(sent, ACTS.connect), set = get_("set", {}), next = { ...set, forward: sent.forward === true, links: {} };
     for (const [field, name, test] of [["requests", "업무 협조 시트", id => source_(id)], ["plan", "공동 일정 시트", id => planRows_(id)]]) {
       const text = line_(sent[field], 400);
       if (text === "-") delete next[field];
@@ -253,9 +277,9 @@ function forward_() {
     mark(a, "완료");
   }
 }
-function ask_(who, sent) {
+function ask_(first, sent) {
   return locked_(() => {
-    const given = sent.ask || {}, a = { title: line_(given.title, 100), place: line_(given.place, 100), detail: line_(given.detail, 1000), due: line_(given.due, 10), urgent: given.urgent === true ? "긴급" : "" };
+    const who = allowed_(sent, ACTS.ask), given = sent.ask || {}, a = { title: line_(given.title, 100), place: line_(given.place, 100), detail: line_(given.detail, 1000), due: line_(given.due, 10), urgent: given.urgent === true ? "긴급" : "" };
     if (!/^[\w-]{8,64}$/.test(given.id || "")) stop_("bad", "요청을 다시 열어 적어 주세요.");
     if (!squash(a.title)) stop_("bad", "제목을 넣어 주세요.", "title");
     if (a.due && !realDay(a.due)) stop_("bad", "희망일을 확인해 주세요.", "due");
