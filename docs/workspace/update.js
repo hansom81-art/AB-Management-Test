@@ -3,6 +3,7 @@
 (() => {
   const workers = navigator.serviceWorker, VERSION = document.documentElement.dataset.version;
   if (!workers) return; // the app still works online
+  const retried = history.state?.retried === VERSION;
   let registration = null, served = VERSION, left = 0, timer = 0, sent = false;
 
   /** Reloading now would take something from the person: words typed, a screen inside a frame that this page cannot look into, or the page they are on their way to. */
@@ -26,13 +27,10 @@
     sent = true;
     setTimeout(() => {
       sent = false;
-      // Lost all the same: asking again does not help, loading again does. Once per window and version.
+      // Lost all the same: asking again does not help, loading again does. The page that comes back does not do it again, on any of its screens.
       if (worker.state !== "installed") return settle();
-      if (busy()) return;
-      try {
-        if (sessionStorage.getItem("ab-workspace.retried") === VERSION) return;
-        sessionStorage.setItem("ab-workspace.retried", VERSION);
-      } catch { return; } // without a memory it could reload forever
+      if (busy() || retried) return;
+      history.replaceState({ ...history.state, retried: VERSION }, "");
       location.reload();
     }, 3000);
   }
