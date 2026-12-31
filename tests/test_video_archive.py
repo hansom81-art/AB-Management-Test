@@ -713,6 +713,13 @@ class Files(unittest.TestCase):
         done = subprocess.run(["node", "tests/video_archive.browser.cjs"], cwd=ROOT, capture_output=True, text=True, timeout=240)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_behind_a_login_in_browser(self):
+        """A host that asks for a login before every file: still an app of its own, and nothing without the login (#381)."""
+        if subprocess.run(["node", "-e", "require('playwright')"], cwd=ROOT, capture_output=True).returncode:
+            self.skipTest("Playwright가 없습니다")
+        done = subprocess.run(["node", "tests/video_archive_gate.browser.cjs"], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
     def test_private_file_in_browser(self):
         """A made-up private file: local analysis, import, search, and nothing sent out or left in the browser (#297)."""
         if subprocess.run(["node", "-e", "require('playwright')"], cwd=ROOT, capture_output=True).returncode:
