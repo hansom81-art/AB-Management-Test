@@ -1,7 +1,9 @@
+import json
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).parents[1]
@@ -36,7 +38,7 @@ class StaffGate(unittest.TestCase):
         """With HtmlService any visitor could call the script's functions in the owner's name."""
         server = "".join((ROOT / "prototypes" / "staff-gate" / name).read_text() for name in ("server.js", "token.js"))
         self.assertNotIn("HtmlService.", server)
-        self.assertEqual(set(re.findall(r"^function (\w*[^\W_])\(", server, re.M)), {"setup", "doGet", "doPost"})
+        self.assertEqual(set(re.findall(r"^function (\w*[^\W_])\(", server, re.M)), {"setup", "halt", "doGet", "doPost"})  # setup and halt refuse everybody but the owner in the editor
 
     def test_the_screen_keeps_no_work_and_sends_only_to_google(self):
         page = (STAFF / "index.html").read_text()
@@ -55,6 +57,29 @@ class StaffGate(unittest.TestCase):
     def test_server(self):
         done = node("tests/staff_gate.cjs")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_closed_stopped_and_every_account(self):
+        done = node("tests/staff_launch.cjs")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_no_address_is_approved_yet_and_a_wrong_one_is_refused(self):
+        """The published screen and server stay closed. Approval by the owner changes HOME, and then this test."""
+        bad = ["", "https://hansom81-art.github.io", "http://staff.example", "https://staff.example/", "https://staff.example/app", "https://staff.example:8443", "https://STAFF.example", "https://localhost"]
+        # A process of its own: several prototypes have a module named build.
+        done = subprocess.run([sys.executable, "-c", "import json, sys; sys.path.insert(0, 'prototypes/staff-gate'); import site_files as s; print(json.dumps([s.value('HOME'), [bool(s.wrong(a)) for a in sys.argv[1:]]]))",
+                               *bad, "https://staff.example"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), ["", [True] * len(bad) + [False]])
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run([sys.executable, "prototypes/staff-gate/site_files.py", folder + "/site"], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 1)
+            self.assertFalse(pathlib.Path(folder, "site").exists())
+
+    def test_the_manifest_opens_nothing_by_itself(self):
+        manifest = json.loads((ROOT / "prototypes" / "staff-gate" / "appsscript.json").read_text())
+        self.assertEqual(manifest["webapp"], {"access": "MYSELF", "executeAs": "USER_DEPLOYING"})
+        self.assertEqual(manifest["urlFetchWhitelist"], ["https://www.googleapis.com/oauth2/v3/"])
+        self.assertEqual({s.rsplit("/", 1)[-1] for s in manifest["oauthScopes"]}, {"openid", "userinfo.email", "spreadsheets", "script.external_request"})
 
     def test_a_schedule_belongs_to_the_account_not_to_the_name(self):
         done = node("tests/staff_identity.cjs")

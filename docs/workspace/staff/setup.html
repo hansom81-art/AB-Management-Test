@@ -18,24 +18,25 @@
 <main>
   <h2 class="title">직원 로그인 준비</h2>
   <p class="notice"><strong>💻 관리자(시트 소유자)가 노트북에서 처음 한 번만 합니다.</strong> 직원은 아무것도 설치하지 않습니다. 비용은 없습니다. 기존 업무 요청, 공동 일정, 개인 업무자료의 스크립트에는 덮어쓰지 않습니다.</p>
-  <p class="notice"><strong>아직 배포하지 마세요.</strong> 이 서버는 누구나 부를 수 있는 주소로 열리고 관리자 권한으로 실행됩니다. 자료는 승인된 계정에만 주지만, 계정 소유자 본인과 직장이 이 방식을 승인한 뒤에 시작합니다. 승인 전에는 실제 직원이나 자료를 연결하지 않습니다.</p>
+  <p class="notice" id="closed"><strong>아직 할 일이 없습니다.</strong> 직원 화면의 전용 주소가 승인되기 전이라 복사 버튼을 꺼 두었습니다. 이 서버는 누구나 부를 수 있는 주소로 열리고 관리자 권한으로 실행됩니다. 자료는 승인된 계정에만 주지만, 계정 소유자 본인과 직장이 이 방식을 승인한 뒤에 시작합니다. 승인 전에는 실제 직원이나 자료를 연결하지 않습니다.</p>
   <section class="panel">
     <h3>1. Google 로그인 만들기</h3>
     <ol>
       <li><a class="button" href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">새 프로젝트 만들기</a>를 열고 이름에 <strong>AB WORKSPACE</strong>를 적고 ‘만들기’를 누릅니다.<br><span class="soft">정상: 화면 위에 새 프로젝트 이름이 보입니다. 결제 등록은 필요하지 않습니다. 결제 화면이 나오면 진행하지 말고 알려 주세요.</span></li>
       <li><a class="button" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Drive API</a>를 열고 ‘사용’을 누릅니다. 직원이 자기 일지를 자기 Drive에 저장할 때 씁니다.</li>
       <li><a class="button" href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google 인증 플랫폼</a>에서 ‘시작하기’를 누르고 앱 이름 <strong>AB WORKSPACE</strong>, 본인 메일, 대상 <strong>외부</strong>를 고릅니다. 만든 뒤 ‘대상’에서 <strong>앱 게시</strong>를 누릅니다.<br><span class="soft">게시해도 승인하지 않은 사람은 자료를 볼 수 없습니다. 게시하지 않으면 시험 사용자로 적은 계정만 로그인할 수 있습니다.</span></li>
-      <li>‘클라이언트’ → ‘클라이언트 만들기’ → <strong>웹 애플리케이션</strong>을 고르고, ‘승인된 JavaScript 원본’에 이 주소를 넣습니다. <button type="button" data-copy="origin">원본 주소 복사</button><br><span class="soft">정상: <strong>.apps.googleusercontent.com</strong>으로 끝나는 클라이언트 ID가 나옵니다. 이것만 복사합니다. 클라이언트 보안 비밀번호는 쓰지 않습니다.</span></li>
+      <li>‘클라이언트’ → ‘클라이언트 만들기’ → <strong>웹 애플리케이션</strong>을 고르고, ‘승인된 JavaScript 원본’에 직원 화면의 전용 주소를 넣습니다. <button type="button" data-copy="origin" disabled>전용 주소 복사</button><br><span class="soft">정상: <strong>.apps.googleusercontent.com</strong>으로 끝나는 클라이언트 ID가 나옵니다. 이것만 복사합니다. 클라이언트 보안 비밀번호는 쓰지 않습니다.</span></li>
     </ol>
   </section>
   <section class="panel">
     <h3>2. 비공개 서버 만들기</h3>
     <ol>
-      <li><a class="button" href="https://script.new" target="_blank" rel="noopener noreferrer">새 스크립트</a>를 열고 <button type="button" data-copy="code">코드 복사</button>를 누른 뒤 Code.gs 안에서 Ctrl+A, Ctrl+V를 누릅니다.<br><span class="soft">정상: 첫 줄이 다음과 같습니다. <span id="version"></span></span></li>
+      <li><a class="button" href="https://script.new" target="_blank" rel="noopener noreferrer">새 스크립트</a>를 열고 <button type="button" data-copy="code" disabled>코드 복사</button>를 누른 뒤 Code.gs 안에서 Ctrl+A, Ctrl+V를 누릅니다.<br><span class="soft">정상: 첫 줄이 다음과 같습니다. <span id="version"></span></span></li>
       <li>왼쪽 톱니바퀴 ‘프로젝트 설정’에서 ‘편집기에 appsscript.json 매니페스트 파일 표시’를 켭니다. 같은 화면 아래 ‘스크립트 속성’에 속성 <strong>clientId</strong>, 값은 1번에서 복사한 클라이언트 ID를 넣고 저장합니다.</li>
-      <li>‘편집기’로 돌아와 appsscript.json을 열고 <button type="button" data-copy="manifest">설정 복사</button> 후 Ctrl+A, Ctrl+V, Ctrl+S를 누릅니다.</li>
+      <li>‘편집기’로 돌아와 appsscript.json을 열고 <button type="button" data-copy="manifest" disabled>설정 복사</button> 후 Ctrl+A, Ctrl+V, Ctrl+S를 누릅니다.</li>
       <li>Code.gs를 열고 함수 목록에서 <strong>setup</strong>을 고른 뒤 ‘실행’을 누르고 본인 계정으로 허용합니다.<br><span class="soft">정상: 실행 로그에 ‘준비했습니다’가 나옵니다. 이 계정이 소유자 겸 관리자가 됩니다. 먼저 로그인한 사람이 관리자가 되는 일은 없습니다.</span></li>
-      <li>‘배포’ → ‘새 배포’ → 유형 <strong>웹 앱</strong> → 실행 계정 <strong>나</strong>, 액세스 권한 <strong>모든 사용자</strong> → ‘배포’.<br><span class="soft">‘모든 사용자’는 로그인 화면이 서버에 물어볼 수 있게 하는 설정입니다. 시트는 공유되지 않으며, 서버가 요청마다 승인된 계정인지 확인합니다.</span></li>
+      <li>‘배포’ → ‘새 배포’ → 유형 <strong>웹 앱</strong> → 실행 계정 <strong>나</strong>, 액세스 권한 <strong>모든 사용자</strong> → ‘배포’.<br><span class="soft">‘모든 사용자’는 로그인 화면이 서버에 물어볼 수 있게 하는 설정입니다. 시트는 공유되지 않으며, 서버가 요청마다 승인된 계정인지 확인합니다. 고르지 않으면 ‘나만’이라 아무도 들어오지 못합니다.</span></li>
+      <li>마지막으로 ‘스크립트 속성’에 속성 <strong>access</strong>, 값 <strong>모든 사용자</strong>를 넣고 저장합니다.<br><span class="soft">서버를 여는 스위치입니다. 넣기 전에는 배포했어도 모든 요청을 거부합니다. 멈출 때는 편집기에서 함수 <strong>halt</strong>를 실행합니다. 모든 기기가 바로 로그아웃되고 자료는 그대로입니다.</span></li>
       <li>나온 웹 앱 URL을 새 탭에서 엽니다. 화면에 나온 <strong>시작 주소</strong>를 열고 본인 계정으로 로그인합니다.</li>
     </ol>
   </section>

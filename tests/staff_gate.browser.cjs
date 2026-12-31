@@ -1,23 +1,29 @@
 // The staff screen in several browsers (one context = one device) over the real server code. Google's button and Drive are stand-ins.
+// The staff screen has a server of its own here, as it will have an address of its own, with nothing on it but what site_files.py puts there.
 // Run by tests/test_staff_gate.py. SHOTS=<directory> also saves screenshots.
-const assert = require("node:assert/strict"), fs = require("node:fs"), http = require("node:http"), path = require("node:path");
+const assert = require("node:assert/strict"), fs = require("node:fs"), http = require("node:http"), os = require("node:os"), path = require("node:path"), { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
 const { world, CLIENT, GATE, PLANS } = require("./staff_gate_world.cjs");
 const DOCS = path.join(__dirname, "..", "docs"), BASE = "/AB-Management-Test/", shots = process.env.SHOTS;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
-const server = http.createServer((q, r) => {
+const missing = [], serve = (base, folder) => http.createServer((q, r) => {
   let name = decodeURIComponent(q.url.split("?")[0]); if (name.endsWith("/")) name += "index.html";
-  const file = path.join(DOCS, name.slice(BASE.length));
-  if (!name.startsWith(BASE) || !fs.existsSync(file)) return r.writeHead(404).end();
+  const file = path.join(folder(), name.slice(base.length));
+  if (!name.startsWith(base) || !fs.existsSync(file)) { missing.push(q.url); return r.writeHead(404).end(); }
   r.writeHead(200, { "Content-Type": TYPES[path.extname(file)] }).end(fs.readFileSync(file));
 });
+let made; // what site_files.py made
+const server = serve(BASE, () => DOCS), own = serve("/", () => made);
 // Google's button: a press signs in as the account chosen in this device's Google window.
 const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; }, disableAutoSelect() {}, renderButton: box => { const b = document.createElement("button"); b.className = "gsi"; b.textContent = "Google 계정으로 로그인"; b.onclick = async () => self.gsi.callback({ credential: await self.pickAccount(self.gsi.nonce, self.gsi.client_id) }); box.replaceChildren(b); } },
   oauth2: { hasGrantedAllScopes: () => true, initTokenClient: o => ({ requestAccessToken: async () => { self.scope = o.scope; o.callback({ access_token: await self.driveToken(o.login_hint) }); } }) } } };`;
 
 (async () => {
-  await new Promise(done => server.listen(0, done));
-  const home = `http://localhost:${server.address().port}${BASE}workspace/`, start = `${home}staff/#${GATE}`, w = world().ready(), browser = await chromium.launch();
+  await Promise.all([server, own].map(s => new Promise(done => s.listen(0, done))));
+  const site = `http://localhost:${own.address().port}`;
+  made = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "staff-site-")), "site");
+  execFileSync("python3", ["prototypes/staff-gate/site_files.py", made, "--test-home", site], { cwd: path.join(__dirname, "..") });
+  const home = `http://localhost:${server.address().port}${BASE}workspace/`, start = `${site}/staff/#${GATE}`, w = world(site).ready(), browser = await chromium.launch();
   const drives = {}; // each person's own Drive
   async function device(width = 390, more = {}) {
     const context = await browser.newContext({ viewport: { width, height: 860 }, locale: "ko-KR", deviceScaleFactor: shots ? 2 : 1, ...more }), d = { context, account: null, drive: null, offline: false };
@@ -76,23 +82,26 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   assert.ok(!/가상|직원|gmail/.test(await phone.kept(a)), "nothing about work is kept on the device");
   // Closed and opened again without the address, and in a second window.
   await a.close();
-  const a2 = await phone.open(`${home}staff/`); pages.push(a2);
+  const a2 = await phone.open(`${site}/staff/`); pages.push(a2);
   await has(a2, "가상 전구 교체");
   assert.ok(a2.url().endsWith(`#${GATE}`));
 
   // A request, once, on the staff's phone. The administrator sees it on another device.
   await tab(a2, "업무 요청"); await a2.fill("form input >> nth=0", "가상 콘센트 점검"); await a2.click("text=요청 등록"); await has(a2, "등록했습니다."); await shot(a2, "request");
   const laptop = await device(1280), o = await laptop.open(); pages.push(o);
-  // Links registered on this laptop by hand before: they stay, and only what is missing is filled in.
-  const byHand = { requests: { sheet: "https://docs.google.com/spreadsheets/d/SYNTHETICSYNTHETICSYNTHETIC/edit" } };
-  await o.evaluate(v => localStorage.setItem("ab-workspace.links", v), JSON.stringify(byHand));
   await laptop.login(o, p.owner, true);
   await has(o, "가상 콘센트 점검"); await has(o, "내 비공개 바로가기"); await has(o, "가상 전구 교체"); await shot(o, "owner");
-  const links = page => page.evaluate(() => JSON.parse(localStorage.getItem("ab-workspace.links")));
-  assert.equal((await links(o)).requests.ledger, "https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec?v=ledger");
-  assert.equal((await links(o)).requests.sheet, byHand.requests.sheet);
-  // The first screen of the app opens the owner's ledger without any address typed on this device.
-  const front = await laptop.open(`${home}#status`); await front.waitForSelector(".launch a:has-text('업무 대장 (자동 확인)')"); await front.close();
+  assert.equal(await o.getAttribute(".launch a:has-text('업무 대장')", "href"), "https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec?v=ledger");
+  assert.ok(!(await laptop.kept(o)).includes("SYNTHETIC-LEDGER"), "the owner's addresses are shown, not kept on the device");
+  // The other apps, at the shared address, cannot see the sign-in. The same page there refuses: no button, no question to the server, and what an earlier version kept is gone.
+  const front = await laptop.open(`${home}#status`); await front.waitForSelector("main");
+  assert.ok(!/session|gate/.test(await laptop.kept(front)));
+  await front.evaluate(() => { for (const box of [localStorage, sessionStorage]) { box.setItem("ab-workspace.session", "SYNTHETIC-OLD"); } localStorage.setItem("ab-workspace.gate", "SYNTHETIC-GATE-0123456789"); localStorage.setItem("ab-workspace.links", "{}"); });
+  const asked = w.calls.length;
+  await front.goto(`${home}staff/#${GATE}`); await has(front, "직원 로그인은 아직 열리지 않았습니다"); await shot(front, "closed"); await fits(front, "closed"); await front.waitForTimeout(200);
+  assert.deepEqual([await front.locator(".gsi, input, #view a").count(), w.calls.length, await laptop.kept(front)], [0, asked, '[{"ab-workspace.links":"{}"},{}]']);
+  await front.goto(`${home}staff/setup.html`); await has(front, "아직 할 일이 없습니다"); assert.equal(await front.locator("[data-copy]:enabled").count(), 0); assert.equal(await front.locator("[data-copy]").count(), 3);
+  assert.deepEqual(front.problems, []); await front.close();
 
   // Two people at one schedule, and permissions that change while the page is open.
   await tab(a2, "공동 일정"); await a2.waitForSelector(".planner"); await a2.click("#new"); await a2.fill("dialog input >> nth=0", "가상 회의"); await a2.click("dialog [type=submit]");
@@ -124,13 +133,12 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   assert.ok(!(await screen(o)).includes("가상 일지 내용"));
 
   // Accounts, the start address and the connections, by the owner.
-  await tab(o, "관리"); await o.waitForSelector(".qr"); assert.ok((await o.textContent(".start")).endsWith(`/workspace/staff/#${GATE}`)); await shot(o, "admin"); await fits(o, "admin");
+  await tab(o, "관리"); await o.waitForSelector(".qr"); assert.equal(await o.textContent(".start"), start); await shot(o, "admin"); await fits(o, "admin");
   await o.click("text=직원 등록"); await o.fill(".staff-form [type=email]", "staff-c@gmail.com"); await o.fill(".staff-form input >> nth=1", "직원 다"); await shot(o, "member"); await o.click(".staff-form [type=submit] >> nth=0"); await has(o, "승인됨, 첫 로그인 전");
   assert.deepEqual(w.member("직원 다").scope, []);
 
   // A shared PC: not approved → nothing. Staff A, then out, then staff B: no trace of A by going back, or of the owner's links.
   const pc = await device(1280), s = await pc.open(); pages.push(s);
-  await s.evaluate(v => localStorage.setItem("ab-workspace.links", v), JSON.stringify(byHand));
   await pc.login(s, p.stranger); await has(s, "승인되지 않은 계정입니다"); await shot(s, "refused");
   assert.equal(await s.locator("#tabs a").count(), 0);
   await pc.login(s, p.a); await has(s, "가상 콘센트 점검"); await tab(s, "업무 요청"); await has(s, "내가 등록한 요청"); await tab(s, "업무현황");
@@ -144,12 +152,13 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   await s.goto(start); await s.reload();
   await pc.login(s, p.b); await has(s, "본인이 등록한 요청"); await has(s, "staff-b@gmail.com");
   assert.ok(!/가상 콘센트|staff-a/.test(await screen(s)));
-  await s.goto(`${home}#status`); await has(s, "이 기기의 주인이 등록한 링크를 숨겼습니다"); await shot(s, "lent");
-  assert.equal(await s.locator("a[href*='google.com']").count(), 0);
-  await s.goto(`${home}#home`); await s.goto(`${home}#ledger`); await has(s, "숨겼습니다");
-  assert.deepEqual(await links(s), byHand, "hidden, not deleted");
+  // Staff B's journal on the PC that staff A used: their own, still empty, and A's file stays as it was.
+  const kept = JSON.stringify(drives[p.a.email]);
+  await tab(s, "내 일지"); await s.click("text=내 일지 열기"); await s.fill("form textarea", "가상 나의 일지"); await s.click("form [type=submit]"); await has(s, "저장했습니다.");
+  assert.ok(!(await screen(s)).includes("가상 일지 내용")); assert.deepEqual([pc.hint, JSON.stringify(drives[p.a.email]), drives[p.b.email].body.entries.length], [p.b.email, kept, 1]);
+  await tab(s, "업무현황");
   // Away to another site and back: the page is not shown from the browser's memory.
-  await s.goto(start); await has(s, "staff-b@gmail.com"); await s.goto(`${home}staff/setup.html`); w.edit("직원 나", { on: false }); await s.goBack();
+  await s.goto(start); await has(s, "staff-b@gmail.com"); await s.goto(home); w.edit("직원 나", { on: false }); await s.goBack();
   await s.waitForSelector(".gsi"); assert.ok(!(await screen(s)).includes("staff-b"));
 
   // The browser may keep the page itself for going back: it is emptied when it is left, and asks the server again when it is shown.
@@ -174,11 +183,15 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   w.edit("직원 가", { on: false }); await seen(a2); await a2.waitForSelector(".gsi"); assert.ok(!/가상 콘센트|staff-a/.test(await screen(a2)));
   await phone.login(a2, p.a); await has(a2, "승인되지 않은 계정입니다");
 
-  // The owner signs out: what the server had filled in is taken back, what was typed by hand stays.
-  await out(o); assert.deepEqual(await links(o), byHand);
+  // The whole service stopped by the owner: an open screen empties at the next look and says so. Open again: a new sign-in is needed.
+  await tab(o, "업무현황"); await has(o, "가상 콘센트 점검"); w.halt(); await seen(o); await has(o, "잠시 멈췄습니다"); await shot(o, "halted");
+  assert.ok(!/가상 |gmail/.test(await screen(o))); assert.ok(!(await laptop.kept(o)).includes("session"));
+  w.props.access = "모든 사용자"; await o.click("text=다시 시도"); await laptop.login(o, p.owner, true); await has(o, "가상 콘센트 점검"); w.owner = await o.evaluate(() => localStorage.getItem("ab-workspace.session"));
+
+  await out(o);
   // Another start address does not quietly replace the known one. No address: no field to paste one either.
-  const fake = await laptop.open(`${home}staff/#ANOTHER-GATE-ANOTHER-GATE`); await has(fake, "시작 주소가 바뀌었습니다"); assert.equal(await fake.locator(".gsi").count(), 0); await fake.click("text=쓰던 주소로 열기"); await fake.waitForSelector(".gsi");
-  const blank = await (await device(344)).open(`${home}staff/`); await has(blank, "시작 주소로 열어 주세요"); assert.equal(await blank.locator("input").count(), 0);
+  const fake = await laptop.open(`${site}/staff/#ANOTHER-GATE-ANOTHER-GATE`); await has(fake, "시작 주소가 바뀌었습니다"); assert.equal(await fake.locator(".gsi").count(), 0); await fake.click("text=쓰던 주소로 열기"); await fake.waitForSelector(".gsi");
+  const blank = await (await device(344)).open(`${site}/staff/`); await has(blank, "시작 주소로 열어 주세요"); assert.equal(await blank.locator("input").count(), 0);
   pages.push(fake, blank);
 
   // Every screen at every width, light and dark, and with text twice as large.
@@ -191,6 +204,7 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
     await page.goto(`${home}staff/setup.html`); await fits(page, `${name} setup`); if (name === "344") await shot(page, "setup");
   }
   for (const page of pages) assert.deepEqual(page.problems, []);
-  await browser.close(); server.close();
+  assert.deepEqual(missing.filter(u => u !== "/favicon.ico"), [], "everything the screen needs is on its own address");
+  await browser.close(); server.close(); own.close(); fs.rmSync(path.dirname(made), { recursive: true });
   console.log("ok");
 })().catch(error => { console.error(error); process.exit(1); });

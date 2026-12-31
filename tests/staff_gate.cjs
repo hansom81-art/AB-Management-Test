@@ -1,15 +1,15 @@
 // The server of the staff gate: who gets in, what each may see and change, and what stops at once. Run by tests/test_staff_gate.py.
 const assert = require("node:assert/strict");
-const { world, CLIENT, GATE, REQUESTS, PLANS } = require("./staff_gate_world.cjs");
+const { world, HOME, CLIENT, GATE, REQUESTS, PLANS } = require("./staff_gate_world.cjs");
 const DAY = 864e5, code = a => a.code ?? "ok", mail = "@company.example";
 
 // Nobody becomes an administrator by coming first, and a visitor cannot run the owner's functions.
 {
   const w = world();
-  assert.equal(code(w.post("hello")), "setup");
+  assert.equal(code(w.post("hello")), "closed");
   assert.throws(() => w.setupAsVisitor(), /소유자가/);
   assert.deepEqual(w.props, {});
-  w.setup();
+  w.setup(); w.props.access = "모든 사용자";
   assert.equal(code(w.post("hello")), "setup"); // no client id yet
   w.props.clientId = CLIENT;
   assert.equal(code(w.login(w.people.stranger)), "no");
@@ -17,13 +17,13 @@ const DAY = 864e5, code = a => a.code ?? "ok", mail = "@company.example";
   const book = JSON.stringify(w.props);
   w.setup();
   assert.equal(JSON.stringify(w.props), book); // again: no change
-  assert.ok(w.front().includes(`/workspace/staff/#${GATE}`) && !/<|google\.script/.test(w.front()));
+  assert.ok(w.front().includes(`${HOME}/staff/#${GATE}`) && !/<|google\.script/.test(w.front()));
 }
 // The owner whose mailbox is not Google's: only the editor confirms them.
 {
   const w = world(), me = { sub: "100", email: "owner@gmail.com" };
   w.identity = `x.${Buffer.from(JSON.stringify({ sub: "100" })).toString("base64url")}.x`;
-  w.setup(); w.props.clientId = CLIENT;
+  w.setup(); w.props.clientId = CLIENT; w.props.access = "모든 사용자";
   assert.equal(code(w.login({ ...me, sub: "666" })), "no"); // the same address, another account
   assert.equal(code(w.login(me)), "ok");
 }
