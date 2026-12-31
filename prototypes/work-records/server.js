@@ -1,6 +1,6 @@
 // The owner's private work records by day (docs/work-records.md). Only the owner can open the web app (appsscript.json: MYSELF),
 // and the server checks it again, in case it was deployed for more people by mistake. Names ending in _ cannot be called from the page.
-const LOG = "기록", SETTINGS = "설정", GUIDE = "GPT 안내";
+const LOG = "기록", SETTINGS = "설정", GUIDE = "GPT 안내", RUNS = "실행 확인";
 const NO = "본인만 볼 수 있습니다. 이 화면을 연 Google 계정을 확인해 주세요.";
 const kept_ = name => PropertiesService.getScriptProperties().getProperty(name);
 const SET = { name: "화면 이름", real: "실제 자료 허용", since: "매일 수집 시작일", plan: "공동 일정 시트 주소" };
@@ -47,49 +47,82 @@ function read_(timer) {
   const set = name => { const row = settings.find(r => String(r[0] || "").trim() === name); return row ? String(row[1] || "").trim() : ""; };
   return { ops: recOps(rows), name: set(SET.name).slice(0, 40) || "개인 업무자료", real: set(SET.real) === "예", since: set(SET.since), planSheet: (/[\w-]{20,}/.exec(set(SET.plan)) || [""])[0], email };
 }
+const runs_ = () => Object.fromEntries(Object.keys(RUN_BY).map(by => [by, JSON.parse(kept_(`run_${by}`) || "null")]).filter(([, r]) => r));
+/** Keeps how this run ended, and shows it in its own tab. It never stops the work it tells about. */
+function note_(by, run) {
+  try {
+    const before = runs_()[by], now = runKept(before, run, new Date().toISOString());
+    // An open page asks every minute: the same answer is written every ten minutes.
+    if (by !== "timer" && before && !run.sent && ["end", "same", "ask", "skip"].every(k => before[k] === now[k]) && Date.parse(now.at) - Date.parse(before.at) < 600000) return;
+    PropertiesService.getScriptProperties().setProperty(`run_${by}`, JSON.stringify(now));
+    const id = kept_("sheet"), show = () => Sheets.Spreadsheets.Values.update({ values: runTable(runs_()) }, id, `'${RUNS}'!A1`, { valueInputOption: "RAW" });
+    try { show(); } catch (error) { // the tab is not there yet
+      Sheets.Spreadsheets.batchUpdate({ requests: [{ addSheet: { properties: { title: RUNS, gridProperties: { rowCount: 20, columnCount: 11, frozenRowCount: 1 } } } }] }, id);
+      show();
+    }
+  } catch (error) { /* the next run tries again */ }
+}
 /**
  * Writes the settled schedules to the shared schedule (docs/shared-schedule.md): rows are only added, by its own rules, and read back.
  * What goes there is a title, a day, a time, a place and a name. Without that sheet's address nothing is sent anywhere.
  */
+const CUT = "공동 일정에 연결하지 못했습니다. 일정은 아직 등록되지 않았습니다. 10분마다 다시 시도합니다.";
 function follow_(all) {
-  const wait = why => {
+  const wait = (why, end) => {
     const { marks } = planSync(replayDays(all.ops, all.real).days, [], "본인", new Date().toISOString());
     for (const k of Object.keys(marks)) if (marks[k][0] === "등록") marks[k] = ["대기", "아직 공동 달력에 넣지 않음"];
-    return { marks, why };
+    return { marks, why, run: { end } };
   };
-  if (!all.planSheet) return wait("");
+  if (!all.planSheet) return wait("", "off");
   try {
     const look = () => Sheets.Spreadsheets.Values.batchGet(all.planSheet, { ranges: ["'기록'!A:P", "'팀원'!A:C"] }).valueRanges.map(v => v.values || []);
     const [rows, team] = look(), me = team.slice(1).filter(r => String(r[0] || "").trim().toLowerCase() === all.email).map(r => String(r[1] || "").trim())[0];
-    if (!me) return wait("공동 일정의 ‘팀원’ 탭에 본인이 없어 일정을 등록하지 못했습니다.");
+    if (!me) return wait("공동 일정의 ‘팀원’ 탭에 본인이 없어 일정을 등록하지 못했습니다.", "team");
     const days = replayDays(all.ops, all.real).days, at = new Date().toISOString(), todo = planSync(days, opsOf(rows), me, at);
-    if (!todo.ops.length) return { marks: todo.marks, why: "" };
-    Sheets.Spreadsheets.Values.append({ values: todo.ops.map(rowOf) }, all.planSheet, "'기록'!A1", { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" });
-    const after = planSync(days, opsOf(look()[0]), me, at);
-    return after.ops.length ? wait("공동 일정에 저장된 것을 확인하지 못했습니다. 10분 안에 다시 시도합니다.") : { marks: after.marks, why: "" };
-  } catch (error) { return wait("공동 일정에 연결하지 못했습니다. 일정은 아직 등록되지 않았습니다. 10분마다 다시 시도합니다."); }
+    const plans = plansFrom(days).plans, ended = marks => {
+      const ask = Object.keys(marks).filter(k => marks[k][0] === "확인 필요").length, sent = todo.ops.length;
+      const same = plans.filter(p => !todo.ops.some(o => o.event === p.id) && marks[p.from[0]][0] !== "확인 필요").length;
+      return { marks, why: "", run: { end: sent ? "sent" : same ? "same" : "none", sent, same, ask, skip: all.real ? all.ops.filter(madeUp).length : 0 } };
+    };
+    if (!todo.ops.length) return ended(todo.marks);
+    let lost = false;
+    try { Sheets.Spreadsheets.Values.append({ values: todo.ops.map(rowOf) }, all.planSheet, "'기록'!A1", { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" }); } catch (error) { lost = true; }
+    const after = planSync(days, opsOf(look()[0]), me, at); // also when the answer was lost: it may have been written
+    if (!after.ops.length) return ended(after.marks);
+    return lost ? wait(CUT, "cut") : wait("공동 일정에 저장된 것을 확인하지 못했습니다. 10분 안에 다시 시도합니다.", "unsure");
+  } catch (error) { return wait(CUT, "cut"); }
 }
-/** Every ten minutes, also when the page is closed. */
-function sync() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(15000)) return;
-  try { follow_(read_(true)); } finally { lock.releaseLock(); }
+/**
+ * Every ten minutes, also when the page is closed. Google gives its timer's runs a triggerUid; without one a person pressed run.
+ * A run that did not reach the shared schedule ends as an error, so that Google's list of executions does not call it completed (#373).
+ */
+function sync(e) {
+  const by = e && e.triggerUid ? "timer" : "hand", lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return note_(by, { end: "busy" });
+  try {
+    let all;
+    try { all = read_(true); } catch (error) { note_(by, { end: "read" }); throw error; }
+    const { run } = follow_(all);
+    note_(by, run);
+    if (runFailed(run.end)) throw new Error(RUN_ENDS[run.end]);
+  } finally { lock.releaseLock(); }
 }
 /** What the page gets: neither the account nor the address of the shared sheet. */
-function shown_(all) {
-  const { planSheet, email, ...rest } = all;
-  return answer_({ ...rest, plan: follow_(all) });
+function shown_(all, by) {
+  const { planSheet, email, ...rest } = all, { run, ...plan } = follow_(all);
+  note_(by, run);
+  return answer_({ ...rest, plan });
 }
 const stamp_ = got => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(got), Utilities.Charset.UTF_8));
-const answer_ = got => ({ ...got, stamp: stamp_(got), now: Date.now() });
+const answer_ = got => ({ ...got, stamp: stamp_(got), now: Date.now(), runs: runs_() });
 
 /** For the page. With the stamp it already has, unchanged records are not sent again. */
 function recordRead(stamp) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) throw new Error("다른 저장이 진행 중입니다. 잠시 뒤 다시 확인합니다.");
   try {
-    const all = shown_(read_());
-    return JSON.stringify(stamp === all.stamp ? { same: true, now: all.now } : all);
+    const all = shown_(read_(), "open");
+    return JSON.stringify(stamp === all.stamp ? { same: true, now: all.now, runs: all.runs } : all);
   } finally { lock.releaseLock(); }
 }
 /** Adds one correction. ok only after it was read back from the sheet and was applied. */
@@ -98,19 +131,19 @@ function recordSave(text) {
   if (!lock.tryLock(15000)) return JSON.stringify({ ok: false, why: "다른 저장이 진행 중입니다. 잠시 뒤 다시 눌러 주세요." });
   try {
     const sent = JSON.parse(text), before = read_();
-    const applied = all => { const bad = replayDays(all.ops, all.real).odd.find(o => o.id === sent.id); return JSON.stringify(bad ? { ok: false, why: bad.why, all: shown_(all) } : { ok: true, all: shown_(all) }); };
+    const applied = all => { const bad = replayDays(all.ops, all.real).odd.find(o => o.id === sent.id); return JSON.stringify(bad ? { ok: false, why: bad.why, all: shown_(all, "save") } : { ok: true, all: shown_(all, "save") }); };
     if (before.ops.some(o => o.id === sent.id)) return applied(before);
     const body = { synthetic: !before.real, item: { key: String((sent.item || {}).key || "") } };
     if (sent.drop === true) body.drop = true; else body.set = sent.set || {};
     const op = { id: String(sent.id || ""), day: String(sent.day || ""), how: "fix", at: new Date().toISOString(), body: JSON.stringify(body) };
     // Tried first, so that what cannot be applied, private numbers included, is never written.
     const bad = replayDays([...before.ops, op], before.real).odd.find(o => o.id === op.id);
-    if (bad) return JSON.stringify({ ok: false, why: bad.why, all: shown_(before) });
+    if (bad) return JSON.stringify({ ok: false, why: bad.why, all: shown_(before, "save") });
     // RAW: "=1+1" stays words and is never a formula.
     try { Sheets.Spreadsheets.Values.append({ values: [recRow(op)] }, kept_("sheet"), `'${LOG}'!A1`, { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" }); } catch (error) {
       return JSON.stringify({ ok: false, why: "저장되었는지 확인하지 못했습니다. 입력은 그대로 있습니다. 다시 눌러도 두 번 저장되지 않습니다." });
     }
     const after = read_();
-    return after.ops.some(o => o.id === op.id) ? applied(after) : JSON.stringify({ ok: false, why: "저장한 내용을 시트에서 찾지 못했습니다. 다시 눌러 주세요.", all: shown_(after) });
+    return after.ops.some(o => o.id === op.id) ? applied(after) : JSON.stringify({ ok: false, why: "저장한 내용을 시트에서 찾지 못했습니다. 다시 눌러 주세요.", all: shown_(after, "save") });
   } finally { lock.releaseLock(); }
 }

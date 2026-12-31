@@ -1,6 +1,6 @@
 // Opens the installed app without a connection. VERSION is written by scripts/dashboard_version.py.
 // NEXUS and other apps share this origin, so only this app's folder and cache names are touched.
-const VERSION = "20261230-fe26b823";
+const VERSION = "20261231-202e1b7c";
 const PREFIX = "ab-workspace-";
 const CACHE = PREFIX + VERSION;
 const SHELL = ["./", "base.css", "style.css", "ledger.css", "app.js", "model.js", "demo.js", "journal.js", "systems.js", "schedule.js", "planner.js", "links.js", "records.js", "recordview.js", "recordplan.js", "recorddemo.js", "ui.js", "work.js", "alert/door.js",

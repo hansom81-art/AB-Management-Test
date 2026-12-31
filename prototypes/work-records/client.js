@@ -15,6 +15,8 @@ const store = { days: new Map(), odd: [], since: "", today: () => seoul(Date.now
   } };
 function use(all) {
   ahead = all.now - Date.now();
+  const ran = document.getElementById("runs"), line = runLine(all.runs, all.now);
+  Object.assign(ran, { textContent: line.text, className: line.bad ? "notice" : "soft", hidden: false });
   if (all.same) return false;
   stamp = all.stamp;
   Object.assign(store, replayDays(all.ops, all.real), { since: all.since, marks: all.plan.marks });
@@ -40,7 +42,7 @@ async function look() {
     }
   } catch (error) {
     // Refused: what was shown before must not stay on the screen.
-    if (/본인만|접근할 수 없습니다/.test(error.message)) { screen = null; stamp = ""; view.replaceChildren(); document.getElementById("mode").textContent = ""; document.getElementById("plan").hidden = true; }
+    if (/본인만|접근할 수 없습니다/.test(error.message)) { screen = null; stamp = ""; view.replaceChildren(); document.getElementById("mode").textContent = ""; for (const id of ["plan", "runs"]) document.getElementById(id).hidden = true; }
     said(`${navigator.onLine ? error.message : "인터넷에 연결되어 있지 않습니다."} ${screen ? "아래는 마지막으로 받은 내용입니다." : ""}`, true);
   } finally { busy = false; }
 }

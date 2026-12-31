@@ -220,6 +220,8 @@ export function replayDays(ops, real = false) {
   return { days, odd };
 }
 
+/** A row of the trial. Rows that cannot be read are counted by replayDays, not here. */
+export const madeUp = op => { try { return JSON.parse(op.body).synthetic === true; } catch (error) { return false; } };
 const recWord = (table, word) => Object.keys(table).find(k => k === word || table[k] === word) || word;
 export const recRow = op => Object.keys(REC_COLUMNS).map(k => String(k === "how" && recHas(REC_HOWS, op.how) ? REC_HOWS[op.how] : op[k] == null ? "" : op[k]));
 /** Rows of the sheet, first row = names. A missing column is an error, not a guess. */
@@ -243,12 +245,33 @@ export const itemsOf = day => (day ? [...day.items.values()].filter(x => !x.drop
 /** "Done" that nobody confirmed is not shown as done. */
 export const wordOf = item => (item.state === "done" && item.sure === "no" ? ["완료 여부 미확인", "ask"] : REC_STATES[item.state]);
 export const topicsOf = days => [...new Set([...days.values()].flatMap(itemsOf).map(x => x.topic))].sort((a, b) => a.localeCompare(b, "ko"));
+/**
+ * One matter that was told on several days (#373): item → the item that now stands for it. Only what is surely the same is joined: the same kind,
+ * title and topic, and no other date said. Anything else stays apart, because a task shown twice is better than a task that is gone.
+ */
+export function laterOf(days) {
+  const later = new Map(), open = new Map();
+  for (const day of [...days.values()].sort((a, b) => a.day.localeCompare(b.day))) for (const x of itemsOf(day)) {
+    if ((x.type !== "todo" && x.type !== "next") || x.state === "info") continue;
+    const name = `${x.type}|${squeeze(x.title)}|${squeeze(x.topic)}`, all = open.get(name) || [], loose = all.filter(p => !p.due || !x.due);
+    const from = all.find(p => p.due === x.due) || (x.was && all.find(p => p.due === x.was)) || (loose.length === 1 ? loose[0] : null);
+    if (from && x.sure === "no" && from.sure === "yes") continue; // a guess does not stand for what was confirmed: both are shown
+    // Told again without its date while it is still to do: the one with the date stays.
+    if (from && from.due && !x.due && x.state !== "done" && x.state !== "off" && from.state !== "done" && from.state !== "off") { later.set(x, from); continue; }
+    if (from) { later.set(from, x); all.splice(all.indexOf(from), 1); }
+    all.push(x); if (all.length > 50) all.shift(); // years of one title: the oldest simply stays shown
+    open.set(name, all);
+  }
+  return later;
+}
+/** Days that are over but were not read to their end, or failed: something said later that day may be missing. */
+export const looseDays = (days, today) => [...days.values()].filter(d => d.day < today && (d.result === "part" || d.result === "fail")).map(d => d.day).sort();
 /** Every word has to be in the item. Newest day first. */
 export function searchDays(days, { words = "", topic = "", type = "", state = "", sure = "", left = "" }) {
-  const all = words.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+  const all = words.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean), later = left ? laterOf(days) : new Map();
   return [...days.values()].sort((a, b) => b.day.localeCompare(a.day)).flatMap(itemsOf).filter(x => (!topic || x.topic === topic) && (!type || x.type === type)
     && (!state || x.state === state) && (!sure || x.sure === sure)
-    && (!left || ((x.type === "todo" || x.type === "next") && (x.state !== "done" || x.sure === "no") && x.state !== "off" && x.state !== "info")) && all.every(w => `${x.title}\n${x.topic}\n${x.text}\n${x.from}`.normalize("NFKC").toLowerCase().includes(w)));
+    && (!left || (!later.has(x) && (x.type === "todo" || x.type === "next") && (x.state !== "done" || x.sure === "no") && x.state !== "off" && x.state !== "info")) && all.every(w => `${x.title}\n${x.topic}\n${x.text}\n${x.from}`.normalize("NFKC").toLowerCase().includes(w)));
 }
 /** Days from `since` to yesterday that nobody collected. This is how a schedule that stopped is noticed. */
 export function missedDays(days, since, today) {
