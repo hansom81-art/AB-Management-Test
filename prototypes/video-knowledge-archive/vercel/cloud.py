@@ -10,6 +10,7 @@ Nothing here talks to Vercel. `blob` is whatever offers these two, and raises Ch
 import contextlib
 import gzip
 import hmac
+import importlib.util
 import io
 import json
 import pathlib
@@ -23,8 +24,12 @@ import zlib
 APP = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
 import desk  # noqa: E402
-import serve  # noqa: E402
 from archive import Bad  # noqa: E402
+
+# By its path: other apps here have a serve.py as well, and one process may already have loaded theirs under that name.
+spec = importlib.util.spec_from_file_location("video_archive_serve", APP / "serve.py")
+serve = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(serve)
 
 STATE, SCHEMA, COOKIE = "state", "bch-cloud/1", "bch-owner"
 NAME = re.compile(r"(?:desk|brief)-[\w-]+\.(?:json|html)", re.A)

@@ -9,7 +9,8 @@ import sys
 APP = pathlib.Path(__file__).parents[1] / "prototypes" / "video-knowledge-archive"
 sys.path[:0] = [str(APP), str(APP / "vercel")]
 import cloud  # noqa: E402
-import serve  # noqa: E402
+
+serve = cloud.serve
 
 OWNER, CRON = "synthetic-owner-" + "o" * 24, "synthetic-cron-" + "c" * 24
 
