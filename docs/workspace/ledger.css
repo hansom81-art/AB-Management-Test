@@ -8,5 +8,8 @@
 body:has(.whole) > :is(header, nav, footer) { display: none; }
 @media (display-mode: standalone) and (pointer: fine) { .whole > .up { display: inline-flex; } }
 
+/* Shown on the home screen only where Google's ledger is known and the artifact is not (issue 377). */
+.artifact-door { justify-self: start; }
+
 /* The way to the staff screen, on the home screen (issue 364). Here for the same reason as the rest of this file. */
 .staff-door { justify-self: start; }

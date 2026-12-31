@@ -9,7 +9,7 @@ import collected from "./recorddemo.js";
 import { planSync } from "./recordplan.js";
 import { replayDays } from "./records.js";
 import { recorder } from "./recordview.js";
-import { connect, handed, planApp, recordApp, systems } from "./systems.js";
+import { boardApp, connect, handed, planApp, recordApp, requestApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -23,6 +23,7 @@ const ICONS = {
   status: "M4 4.5h16v11H4zM9 20h6M12 15.5V20M4 8.5h16M9.5 8.5v7",
   manage: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
 };
+const unsaved = () => document.documentElement.setAttribute("data-unsaved", ""); // an example kept in memory only: update.js does not reload over it
 let data = take(example, journal).data, sample = true, offer = null;
 const chosen = { who: "", origin: "" };
 
@@ -41,6 +42,7 @@ const plans = { ...replay(schedule), ops: [...schedule], me: { name: "팀원 A",
     const record = { ...op, by: plans.me.name, via: "app", at: new Date().toISOString() }, found = judge(plans.events, record);
     if (!found.event) return { ok: false, ...found };
     plans.ops.push(record);
+    unsaved();
     Object.assign(plans, replay(plans.ops));
     return { ok: true };
   } };
@@ -51,6 +53,7 @@ const notes = { ...replayDays(collected), ops: [...collected], since: "2026-12-1
     const ops = [...notes.ops, { id, day, how: "fix", at: new Date().toISOString(), body: JSON.stringify({ synthetic: true, ...fix }) }], next = replayDays(ops), bad = next.odd.find(o => o.id === id);
     if (bad) return { ok: false, why: bad.why };
     Object.assign(notes, next, { ops });
+    unsaved();
     follow();
     return { ok: true };
   } };
@@ -72,16 +75,39 @@ function records({ day }) {
       beside: d => (recordApp(d) ? outside(recordApp(d), "이 날의 실제 자료 열기") : null) })];
 }
 
-/** One press shows the ledger alone, in this window, so that going back leads here (#358, #360). #ledger takes its address once where this device does not know it. */
-const ledgerCard = h => el("a", { class: "item", href: "#ledger" }, icon("status"), el("span", { class: "words" }, el("strong", {}, h.name), soft("부서별 업무 요청 대장. 업무일지 등은 ‘업무현황’ 탭")));
+/**
+ * One press opens the owner's Claude artifact itself, in this window, so that going back leads here (#377). How claude.ai lays out its page is up to claude.ai.
+ * Where this device does not know it, #ledger shows Google's ledger, or takes an address once (#358, #360).
+ */
+function ledgerCard(h, said) {
+  const board = boardApp();
+  const card = el("a", { class: "item", href: board ?? "#ledger" }, icon("status"), el("span", { class: "words" }, el("strong", {}, h.name),
+    soft(`부서별 업무 요청 대장${board ? "(Claude 아티팩트)" : ""}. 업무일지 등은 ‘업무현황’ 탭`)));
+  card.addEventListener("click", event => {
+    const now = boardApp(); // it may have been registered or taken away in another window since
+    card.setAttribute("href", now ?? "#ledger");
+    said.hidden = !now || navigator.onLine;
+    if (said.hidden) return;
+    event.preventDefault();
+    said.textContent = "인터넷에 연결되어 있지 않아 업무 대장을 열지 못했습니다. 연결한 뒤 다시 눌러 주세요.";
+  });
+  return card;
+}
+/** Shown where the press leads to Google's ledger, because this device does not know the artifact. */
+function artifactDoor() {
+  const door = el("a", { class: "button artifact-door", href: "#connect", hidden: "" }, "Claude 아티팩트로 바로 열리게 연결하기");
+  if (!boardApp()) requestApp().then(app => { door.hidden = !app; });
+  return door;
+}
 function home() {
-  const shown = open(data), all = days(shown.cases), real = planApp();
+  const shown = open(data), all = days(shown.cases), real = planApp(), said = el("p", { class: "notice", role: "status", hidden: "" });
   const others = month => [...all].filter(([d]) => d.startsWith(month)).flatMap(([d, list]) => list.filter(e => e.plan && e.case.stage !== "done")
     .map(e => ({ day: d, id: e.case.id, title: e.plan.text === e.case.title ? e.case.title : `${e.case.title}: ${e.plan.text}`, href: `#work/cases/${e.case.id}` })));
   return [el("div", { class: "home" },
     el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
     el("div", { class: "cards" }, ...Object.entries(HUBS).map(([id, h]) =>
-      id === "status" ? ledgerCard(h) : el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
+      id === "status" ? ledgerCard(h, said) : el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
+    said, artifactDoor(),
     el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "예시 일정입니다. 여기서 등록한 것은 저장되지 않습니다.",
       under: d => (d > example.today ? null : el("a", { class: "more", href: `#records/${d}` }, "이 날의 개인 업무자료")) }),
       real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")),
@@ -121,10 +147,10 @@ let given = null, before = { href: "#home", name: "홈" }; // where the ledger w
 function draw() {
   given = handed(location.hash);
   if (given !== null) history.replaceState(null, "", "#status"); // the addresses do not stay in the address bar
-  const where = location.hash === "#ledger" ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
+  const where = ["#ledger", "#connect"].includes(location.hash) ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
   $("tabs").replaceChildren(...[["home", "홈"], ...Object.entries(HUBS).map(([id, h]) => [id, h.tab])]
     .map(([id, name]) => el("a", { href: `#${id}`, ...(id === now ? { "aria-current": "page" } : HUBS[id]?.under.includes(now) ? { "aria-current": "true" } : {}) }, name)));
-  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "ledger" ? [connect(before)] : HUBS[now] ? hub(now) : area(where)));
+  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "ledger" ? [connect(before, location.hash === "#connect")] : HUBS[now] ? hub(now) : area(where)));
   if (now !== "ledger") before = { href: location.hash || "#home", name: AREAS[now]?.name ?? HUBS[now]?.tab ?? (now === "records" ? "개인 업무자료" : "홈") };
   $("sample").hidden = !AREAS[now];
   $("sample").textContent = sample ? "예시 숨기기" : "예시 보기";
@@ -146,6 +172,7 @@ addEventListener("hashchange", () => {
 $("sample").addEventListener("click", () => { sample = !sample; $("said").hidden = true; draw(); });
 // Shows how a daily journal's records reach the cases. Kept in memory only: reloading the page starts over.
 $("receive").addEventListener("click", () => {
+  unsaved();
   const n = { created: 0, updated: 0, fixed: 0, duplicate: 0, ask: 0 };
   for (const record of incoming) {
     const done = add(data, record);
@@ -160,4 +187,3 @@ addEventListener("beforeinstallprompt", event => { event.preventDefault(); offer
 addEventListener("appinstalled", () => { $("install").hidden = true; });
 $("install").addEventListener("click", () => { offer?.prompt(); offer = null; $("install").hidden = true; });
 draw();
-navigator.serviceWorker?.register("sw.js").catch(() => {}); // without it the app still works online
