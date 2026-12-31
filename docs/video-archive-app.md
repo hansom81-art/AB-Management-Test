@@ -259,7 +259,7 @@ GPT가 이슈에 쓴 답을 읽어 [검수 교환](video-exchange.md)의 규칙�
 | 용도 | [약관](https://vercel.com/legal/terms) 4조: 무료는 개인 또는 비상업용만. Vercel은 이유와 예고 없이 무료 프로젝트를 끝낼 수 있음 |
 | Blob 무료 한도 | [한 달](https://vercel.com/docs/vercel-blob/usage-and-pricing) 1GB, 읽기 10,000회, 쓰기·목록 2,000회, 전송 10GB. 하나라도 넘으면 과금 없이 **30일 동안 읽기까지 막힘** |
 | 비공개 Blob | [토큰을 가진 서버만 읽음](https://vercel.com/docs/vercel-blob/private-storage). 화면에는 토큰을 주지 않음 |
-| 조건부 쓰기 | [읽은 뒤 바뀌었으면 거부](https://vercel.com/docs/vercel-blob)(`ifMatch`). JavaScript 도구 `@vercel/blob` 3.0.1의 코드에서도 확인. **Python 도구의 `put_blob`에는 없다고 안내**하므로([안내](https://vercel.com/docs/vercel-blob/python-sdk-reference)) 실제 연결에는 JavaScript 함수가 필요할 수 있음 |
+| 조건부 쓰기 | [읽은 뒤 바뀌었으면 거부](https://vercel.com/docs/vercel-blob)(`ifMatch`). JavaScript 도구 `@vercel/blob` 3.0.1의 코드에서도 확인. **Python 도구의 `put_blob`에는 없다고 안내**하므로([안내](https://vercel.com/docs/vercel-blob/python-sdk-reference)) JavaScript 도구를 쓰는 [어댑터](#공식-sdk-어댑터-로컬-검증-385)를 따로 시험함 |
 | 로그인 보호 | Vercel Authentication과 모든 배포 잠그기가 [무료에 포함](https://vercel.com/docs/deployment-protection/usage-and-pricing). 공식 예시 글 하나는 유료라고 적어 서로 다름 |
 | 예약 한도 | [한 달 실행 5,000회, 생성 500회](https://vercel.com/changelog/vercel-cron-jobs-will-migrate-to-schedules), 넘으면 그 기간의 나머지를 건너뜀. 가장 짧은 간격은 15분 |
 | 예약의 중복과 재시도 | [드물게 두 번 올 수 있고](https://vercel.com/docs/schedules/concepts), 실패해도 다시 부르지 않음. 다음 회차가 이어받아야 함 |
@@ -267,7 +267,7 @@ GPT가 이슈에 쓴 답을 읽어 [검수 교환](video-exchange.md)의 규칙�
 | 요청과 답의 크기 | [기본 4.5MB](https://vercel.com/docs/functions/limitations) |
 | 카드 | 가입에 필요한지 공식 문구를 찾지 못함 |
 
-**만든 것:** `prototypes/video-knowledge-archive/vercel/cloud.py` 하나. 앱 화면, 검수 규칙(`serve.py`, `archive.py`), `tick`(`desk.py`)은 바꾸지 않고 그대로 부른다. Blob 하나에 `desk.py`의 보관 파일을 넣고, 요청마다 임시 폴더에 풀어 처리한 뒤 ETag가 그대로일 때만 다시 넣는다. 그래서 중간에 실패한 요청은 아무것도 바꾸지 않는다. 배포 설정과 실제 Blob 연결 코드는 없다.
+**만든 것:** `prototypes/video-knowledge-archive/vercel/cloud.py` 하나. 앱 화면, 검수 규칙(`serve.py`, `archive.py`), `tick`(`desk.py`)은 바꾸지 않고 그대로 부른다. Blob 하나에 `desk.py`의 보관 파일을 넣고, 요청마다 임시 폴더에 풀어 처리한 뒤 ETag가 그대로일 때만 다시 넣는다. 그래서 중간에 실패한 요청은 아무것도 바꾸지 않는다. 배포 설정은 없다. Blob 쪽은 [공식 SDK 어댑터](#공식-sdk-어댑터-로컬-검증-385)로 따로 시험했고 이 컴퓨터 밖으로는 연결하지 않는다.
 
 | 시험(`tests/test_video_cloud.py`, 가짜 Blob) | 결과 |
 |---|---|
@@ -291,7 +291,36 @@ GPT가 이슈에 쓴 답을 읽어 [검수 교환](video-exchange.md)의 규칙�
 - 기록이 많으면 느려진다. 이 환경에서 요청 하나에 100개는 0.1~0.3초, 1,000개는 2~4초였다. 분석이 있는 합성 기록 2,000개는 목록이 크기 한도를 넘어 열리지 않았다. 그 전에 나눠 읽는 기능이 필요하다.
 - 소유자 확인용 쿠키를 만들어 주는 로그인 화면은 없다. Vercel 로그인에 더하는 두 번째 확인이다.
 
-**실제로 연결하기 전에:** ① 사용자가 새 사업자에 개인 기록을 두는 것과 가입을 승인 ② 카드 요구 여부 ③ [AI 학습 이용](https://vercel.com/changelog/updates-to-terms-of-service-march-2026) 끄기 ④ 잠근 배포에서 주소 없는 예약이 실행되는지 ⑤ 실제 Blob의 조건부 쓰기와 캐시 없이 읽기 ⑥ 실제 휴대폰 설치. 합성 자료만으로 ③~⑥을 먼저 본다.
+**실제로 연결하기 전에:** ① 사용자가 새 사업자에 개인 기록을 두는 것과 가입을 승인 ② 카드 요구 여부 ③ [AI 학습 이용](https://vercel.com/changelog/updates-to-terms-of-service-march-2026) 끄기 ④ 잠근 배포에서 주소 없는 예약이 실행되는지 ⑤ 실제 Blob의 비공개 인증, 조건부 쓰기, 캐시 없이 읽기(#385의 어댑터) ⑥ 실제 휴대폰 설치. 합성 자료만으로 ③~⑥을 먼저 본다.
+
+#### 공식 SDK 어댑터 로컬 검증 (#385)
+
+**결론: 로컬 계약 시험은 통과, 도입은 계속 보류.** 실제 Vercel에는 연결하지 않았고, 운영에 쓸 수 있다는 뜻이 아니다.
+
+`vercel/sdk_blob.py`가 `cloud.py`의 저장소 인터페이스(`get`, `put`)를 그대로 맡고, 요청마다 Node로 `vercel/sdk/blob.mjs`를 실행해 `@vercel/blob` 3.0.1을 부른다. `cloud.py`는 바꾸지 않았다. 버전과 해시는 `package-lock.json`에 고정했다.
+
+| 부분 | 실제인가 |
+|---|---|
+| SDK의 요청, 옵션, 오류 변환 | **실제** `@vercel/blob` 3.0.1 |
+| ETag 만들기, `ifMatch` 충돌(412), 이미 있는 Blob의 거부 | Vercel의 **공식 에뮬레이터** `@emulators/vercel` 0.15.0. 실제 서비스가 아님 |
+| 비공개 읽기의 토큰 확인, 캐시, 한도로 닫힘, 연결 실패 | **모의.** 에뮬레이터가 비공개 저장을 거부하므로(시험으로 확인) `tests/video_blob_world.mjs`에 직접 만듦 |
+| 실제 서비스로 갈 주소와 헤더 | 보내기 직전에 가로채 확인. 보내지 않음 |
+
+SDK를 그대로 쓰면 위험한 점과 막은 방법:
+
+- **이름으로 `get`을 부르면 `VERCEL_BLOB_API_URL`을 로컬로 정해도 실제 Vercel 주소로 요청한다.** 어댑터는 로컬 링크로만 읽고, 다른 주소와 다른 곳으로 넘기는 답은 거부한다.
+- **ETag가 빈 값이면 SDK가 `ifMatch`를 빼고 무조건 덮어쓴다.** 어댑터는 ETag가 올바르지 않으면 보내지 않는다.
+- SDK는 실패한 쓰기를 스스로 10번까지 다시 보내 쓰기 횟수가 실제보다 적게 세어진다. 어댑터는 이것을 끄고 재시도를 `cloud.py`에 맡긴다.
+- "이미 있음"은 전용 오류가 없고, `get`은 저장소가 닫힌 것을 구분해 주지 않는다. 앞은 다시 읽어서, 뒤는 `head`로 확인한다. 오류에는 종류 이름만 남기고 서버의 문장은 버린다.
+
+시험은 `tests/test_video_blob_sdk.py`이다. #383의 가짜 Blob 시험을 이 어댑터로 모두 다시 돌리고 어댑터만의 시험을 더했다. 보호 장치를 하나씩 뺀 복사본 17개에서 모두 실패한다. Node 22와 npm 저장소가 필요하고 없으면 건너뛴다. 받는 것은 공개 패키지뿐이다.
+
+**남은 한계**
+
+- 실제 서비스의 비공개 인증, `cache=0`의 최신 읽기, ETag의 모양, 닫힌 저장소의 답이 모의와 같은지는 확인하지 않았다. 다르면 저장이 거부되거나 "연결하지 못했습니다"로 나온다. 합성 자료로 쓰는 첫 연결에서 먼저 본다.
+- Vercel의 Python 함수에서 Node를 실행할 수 있는지 확인하지 않았다. 안 되면 `blob.mjs`를 별도의 내부 함수로 옮겨야 한다.
+- 실제로 연결하려면 `blob.mjs`에서 `LIVE`로 표시한 두 곳을 바꿔야 한다. 사용자 승인 전에는 바꾸지 않는다.
+- 위의 읽기 한도, 같은 저장소의 사본, 기록이 많을 때의 한계는 그대로이다.
 
 ### 사용자가 처음 한 번 할 일
 
