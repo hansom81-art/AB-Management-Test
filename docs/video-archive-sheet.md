@@ -101,7 +101,7 @@ BCH 화면(app.js 그대로) → 보관 규칙(records.js, model.js) → store.j
 | Chrome의 `홈 화면에 추가` | 주소를 바로 여는 아이콘. [manifest가 없는 사이트도 추가할 수 있지만 PWA는 아니다](https://web.dev/learn/pwa/web-app-manifest). 아이콘 모양과 주소창 표시는 실제 휴대폰에서 미확인 | 이 후보의 기본 |
 | 공개 페이지에 BCH 아이콘의 작은 PWA를 두고 비공개 주소로 넘기기 | 독립 아이콘. 누르면 기록은 브라우저 화면에서 열림. 주소는 그 휴대폰에만 저장 | 바로가기가 불편할 때 만든다. 지금은 설계만 |
 | 우리 PWA 안에 Apps Script 화면 끼워 넣기 | - | 쓰지 않음. 다른 사이트가 끼워 넣지 못하게 하는 보호를 풀어야 함 |
-| 화면을 직접 올릴 수 있는 다른 비공개 호스팅 | 완전한 PWA | Cloudflare는 [결제 정보가 필요](video-archive-app.md#비공개-배포-비교). Vercel + Supabase는 [약관 때문에 보류](video-archive-app.md#vercel-hobby--supabase-free-검토-2027-01-01). 비용과 새 가입은 사용자가 정함 |
+| 화면을 직접 올릴 수 있는 다른 비공개 호스팅 | 완전한 PWA | Cloudflare는 [결제 정보가 필요](video-archive-app.md#비공개-배포-비교). Vercel + Supabase는 [약관 때문에 보류](video-archive-app.md#vercel-hobby--supabase-free-검토-2027-01-01), Vercel 단독은 [합성 시험만 통과](video-archive-app.md#vercel-단독-비공개-blob--schedules-합성-검증-2027-01-01). 비용과 새 가입은 사용자가 정함 |
 
 ## 정기 수집과의 연결 (설계만)
 

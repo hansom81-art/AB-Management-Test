@@ -6,14 +6,15 @@ const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "video-archive-gate-"));
-const COOKIE = "gate=synthetic-owner", SECRET = "합성비밀제목";
+// GATE_APP: another server to put behind it, which then gets the cookie too (tests/video_cloud_host.py).
+const COOKIE = process.env.GATE_COOKIE ?? "gate=synthetic-owner", SECRET = "합성비밀제목";
 const gate = { how: 401, plain: false, refused: [] };
 let app, host, login;
 
 const listen = handler => new Promise(done => { const s = http.createServer(handler); s.listen(0, "127.0.0.1", () => done(s)); });
 
 async function main() {
-  app = spawn("python3", ["prototypes/video-knowledge-archive/serve.py", "--port", "0", "--store", path.join(folder, "a.db"), "--provider", "mock"]);
+  app = spawn("python3", process.env.GATE_APP ? [process.env.GATE_APP] : ["prototypes/video-knowledge-archive/serve.py", "--port", "0", "--store", path.join(folder, "a.db"), "--provider", "mock"]);
   const inner = new URL(await new Promise((done, fail) => { app.stdout.once("data", d => done(String(d).trim())); app.once("exit", () => fail(new Error("server did not start"))); }));
   login = await listen((_, reply) => reply.writeHead(200, { "Content-Type": "text/html" }).end("<title>LOGIN</title>login page"));
   const door = `http://localhost:${login.address().port}/`; // Another origin, as the host's own login is.
@@ -36,7 +37,7 @@ async function main() {
     on.on("error", () => reply.destroy());
     ask.pipe(on);
   });
-  const url = `http://127.0.0.1:${host.address().port}/`, name = "gate", value = "synthetic-owner";
+  const url = `http://127.0.0.1:${host.address().port}/`, [name, value] = COOKIE.split("=");
 
   const browser = await chromium.launch();
   try {
