@@ -375,6 +375,34 @@ class Review(unittest.TestCase):
         work.Works(self.gh).review(30, False, why)
         self.assertEqual(work.Works(self.gh).twins(31), [32])  # an issue already judged is not named again
 
+    def test_nobody_is_asked_while_a_report_on_the_same_work_is_unread(self):
+        """#371: the owner had done the setup. GPT said so on #223, and #230 was judged to need it again."""
+        def say(n, body, app, at="2099-01-01T00:00:00Z"):
+            self.gh.next_id += 1
+            self.gh.comments.setdefault(n, []).append({"id": self.gh.next_id, "user": {"login": "owner"}, "body": body, "created_at": at,
+                                                       "updated_at": at, "performed_via_github_app": {"slug": app}})
+            return f"C-{self.gh.next_id}"
+        gpt = "chatgpt-codex-connector"
+        self.gh.add(31, "후속: #30\n\n합성 31")
+        self.gh.add(40, "다른 업무")
+        for n in (30, 31):
+            led = ar.Ledger(self.gh, n)
+            led.move(led.create("accepted", run_id="s", trigger="t", attempt=1), "blocked", reason="합성", needs="권한", action="설정 변경")
+        say(30, "세션이 끝나기 전의 글", gpt, "2000-01-01T00:00:00Z")
+        say(30, "[GPT 독립 검증 / 합성] 기록 일치", gpt)  # an opinion tells nothing about what the user did
+        say(30, "[GPT → Muse] ping", gpt)
+        say(40, "다른 업무의 글", gpt)
+        ask = ("사용자 계정에서만 바꿀 수 있음", "설정 변경", "자동 실행", self.LINK, GUIDE)
+        work.Works(self.gh).review(31, True, *ask)
+        done = say(30, "사용자 최초 설정 수행 완료", gpt)
+        for call in (lambda: work.Works(self.gh).review(31, True, *ask),
+                     lambda: ar.check_block(ar.Ledger(self.gh, 31), None, "권한", "설정 변경", "자동 실행", self.LINK, "다른 방법이 없음을 확인함", 30, GUIDE)):
+            with self.assertRaisesRegex(ar.RunError, f"#30 {done}"):
+                call()
+        work.Works(self.gh).review(31, False, "사용자가 이미 끝낸 조치임")  # taking a request away is always possible
+        say(30, f"확인: {done}", "claude")
+        work.Works(self.gh).review(31, True, *ask)
+
     def test_the_second_press_of_a_button_is_a_duplicate(self):
         for n in (31, 32):
             self.gh.add(n, f"후속: #30\n요청: N-30-claude-0abc123\n구분: 시험\n\n합성 {n}")

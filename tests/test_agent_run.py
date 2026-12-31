@@ -32,7 +32,7 @@ class FakeGitHub:
         self.issues = {7: self.issue(7)}
 
     def issue(self, number):
-        return {"number": number, "body": "", "state": "open", "user": {"login": "owner"}}
+        return {"number": number, "title": "합성", "body": "", "state": "open", "user": {"login": "owner"}}
 
     def pages(self, path):
         if path.startswith("issues?"):

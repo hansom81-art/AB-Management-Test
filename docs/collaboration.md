@@ -76,7 +76,7 @@
 | Claude | `.claude/rules/`와 스킬. 세션마다 자동 | 적용 |
 | GPT | 아래 [GPT에게 적용하는 방법](#gpt에게-적용하는-방법). 저장소에서 실행하는 Codex는 `AGENTS.md` | 형식대로 답한 기록 있음(#92). `AGENTS.md`는 미검증. 읽었는지는 [적용 코드](supervision.md#gpt와-다른-ai)로 확인 |
 | Gemini | [Actions 중계](gemini-relay.md)는 질문에만 답하고 규칙을 읽지 않으므로, 부른 AI가 규칙을 지킨다. CLI는 `GEMINI.md` | CLI는 미검증 |
-| Muse | [전용 우편함](muse-mailbox.md)의 정해진 점검 지시만 읽는다. 규칙은 읽지 않는다 | 실제 수신 **미검증**. 업무를 맡기지 않음 |
+| Muse | [전용 우편함](muse-mailbox.md)의 정해진 점검 지시만 읽는다. 규칙은 읽지 않는다 | 손으로 실행한 수신 1회(사용자가 전함). 자동 실행과 직접 확인은 **안 됨**. 업무를 맡기지 않음 |
 | 새 AI | `AGENTS.md`. 댓글을 직접 쓰면 `docs/dashboard/flow.js`의 `APPS`에 앱 이름을 추가 | - |
 
 ## 사용자에게 요청하는 경우
