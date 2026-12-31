@@ -193,7 +193,7 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   w.tabs["기록"].push(["gpt-20261222-a", "2026-12-21", "매일 예약", "2026-12-22 07:00", op(1).body]);
   let all = read(OWNER);
   assert.equal(R.itemsOf(R.replayDays(all.ops, all.real).days.get("2026-12-21")).length, 1);
-  assert.deepEqual(Object.keys(read(OWNER, all.stamp)), ["same", "now"]);
+  assert.deepEqual(Object.keys(read(OWNER, all.stamp)), ["same", "now", "runs"]);
   assert.ok(!JSON.stringify(all).includes("@"));
   const key = [...R.replayDays(all.ops).days.get("2026-12-21").items.keys()][0], change = (n, more) => ({ id: `app-fix-${n}`, day: "2026-12-21", item: { key }, ...more });
   assert.equal(save(OWNER, change(1, { set: { state: "done", text: "=1+1" } })).ok, true);
@@ -231,7 +231,7 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   assert.ok(!/SHARED|@/.test(JSON.stringify(read(OWNER)).replace(/"stamp":"[^"]*"/, "")));
   w.tabs["기록"].push(["gpt-20261223-v", "2026-12-22", "매일 예약", "2026-12-23 08:00", on(22, visit({ due: "2026-12-30", was: "2026-12-29" })).body]);
   w.after = () => { throw new Error("Service unavailable"); }; // written, but the answer is lost
-  assert.match(read(OWNER).plan.why, /연결하지 못했습니다/);
+  assert.equal(read(OWNER).plan.why, ""); // read back at once, and not written again
   assert.deepEqual([mark()[0], shared.tabs["기록"].length, S.replay(S.opsOf(shared.tabs["기록"])).odd], ["등록", 3, []]);
   assert.deepEqual([...S.replay(S.opsOf(shared.tabs["기록"])).events.values()].map(e => [e.start, e.rev]), [["2026-12-30 14:00", 2]]);
   assert.match(w.as(OWNER).doGet({ parameter: { d: "todo" } }).html, /const START = "todo"/);
@@ -294,5 +294,69 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   joined.tabs["기록"].pop(); cal.tabs["기록"].splice(2); joined.tabs["설정"][2][1] = "아니오";
   joined.as(OWNER).sync(); joined.as(OWNER).sync();
   assert.deepEqual(cal.tabs["기록"].slice(2).map(r => [r[7], r[5]]), [[auto, "업무자료"]]);
+
+  // #373: one matter told on several days is one task, and only when it is surely the same.
+  const todo = more => item({ type: "todo", title: "가상 견적 확인", state: "plan", ...more }), left = (...ops) => R.searchDays(run(...ops).days, { left: "yes" }).map(i => `${i.day.slice(8)} ${i.due.slice(8)}`);
+  for (const [why, want, ...ops] of [
+    ["told twice", ["22 "], on(21, todo()), on(22, todo())],
+    ["done later", [], on(21, todo()), on(22, todo({ state: "done" }))],
+    ["done later without its date", [], on(21, todo({ due: "2026-12-29" })), on(22, todo({ state: "done" }))],
+    ["a guess closes nothing", ["22 ", "21 "], on(21, todo()), on(22, todo({ state: "done", sure: "no" }))],
+    ["the date is kept", ["21 29"], on(21, todo({ due: "2026-12-29" })), on(22, todo())],
+    ["another date, another task", ["22 30", "21 29"], on(21, todo({ due: "2026-12-29" })), on(22, todo({ due: "2026-12-30" }))],
+    ["done, but which of the two", ["22 30", "21 29"], on(21, todo({ due: "2026-12-29" })), on(22, todo({ due: "2026-12-30" })), on(23, todo({ state: "done" }))],
+    ["another topic", ["22 ", "21 "], on(21, todo()), on(22, todo({ topic: "문서" }))],
+    ["asked again after it was done", ["22 "], on(21, todo({ state: "done" })), on(22, todo())],
+    ["a schedule told twice, then moved", ["23 30"], on(21, visit()), on(22, visit()), on(23, visit({ due: "2026-12-30", was: "2026-12-29" }))],
+    ["a schedule called off", [], on(21, visit()), on(22, visit({ state: "off", due: "" }))],
+    ["a remark", ["21 "], on(21, todo()), on(22, todo({ state: "info" }))],
+  ]) assert.deepEqual(left(...ops), want, why);
+  assert.deepEqual(R.looseDays(run(op(1), here(2, [item()], { day: "2026-12-20", at: "2026-12-20T09:00:00Z" }), op(3, { day: "2026-12-19", at: "2026-12-20T01:00:00Z" }, { result: "fail", items: [] })).days, "2026-12-22"), ["2026-12-19", "2026-12-20"]);
+
+  // #373: who started a run, how it ended, and that it can be seen without a word of the work. One made-up day from the sheet to both screens.
+  const t0 = world("work-records"), plan0 = { shared: new Set([OWNER]), tabs: { "기록": [Object.values(S.PLAN_COLUMNS)], "팀원": [["계정", "이름", "역할"], [OWNER, "관리자", "관리자"]] } };
+  t0.as(OWNER).setup(); t0.other["SYNTHETIC-shared-schedule-0373"] = plan0;
+  const timer = () => t0.as(OWNER).sync({ triggerUid: "1" }), open0 = () => JSON.parse(t0.as(OWNER).recordRead("")), line = name => { const [head, ...rest] = t0.tabs["실행 확인"], r = rest.find(x => x[0] === name); return Object.fromEntries(head.map((h, i) => [h, r[i]])); };
+  const AUTO = "자동 (10분마다)", PAGE_ = "앱 화면 확인", set0 = (k, v) => { t0.tabs["설정"].find(r => r[0] === k)[1] = v; }, put = (id, d, ...items) => { const o = on(d, ...items); t0.tabs["기록"].push([id, o.day, "채팅에서 저장", `${o.day} 18:00`, JSON.stringify({ ...JSON.parse(o.body), room: undefined })]); };
+  const calendar = () => { const { events: e, odd } = S.replay(S.opsOf(plan0.tabs["기록"])); assert.deepEqual(odd, []); return [...e.values()].map(x => `${x.title} ${x.start} ${x.state}`); };
+  const tasks = () => { const a = open0(); return R.searchDays(R.replayDays(a.ops, a.real).days, { left: "yes" }).map(i => `${i.type} ${i.title}`).sort(); };
+  timer(); assert.deepEqual([line(AUTO)["결과"], line(AUTO)["마지막 정상 실행"], line(PAGE_)["마지막 실행"]], ["공동 일정 주소 없음", "", "기록 없음"]);
+  set0("공동 일정 시트 주소", "SYNTHETIC-shared-schedule-0373");
+  timer(); assert.equal(line(AUTO)["결과"], "등록할 일정 없음");
+  // The sheet cannot be reached: Google's list says failed, and so does the table, though nobody opened the page.
+  put("gpt-373-a", 21, visit({ title: "가상 승강기 점검" }), todo({ title: "가상 부품 주문" }));
+  plan0.shared.delete(OWNER);
+  for (const n of [1, 2]) { assert.throws(timer, /실패: 공동 일정 연결/); assert.equal(line(AUTO)["연속 실패"], String(n)); }
+  assert.deepEqual([calendar(), line(AUTO)["마지막 등록"]], [[], ""]);
+  assert.match(P.runLine(open0().runs, Date.now()).text, /실패: 공동 일정 연결 \(2번 연속\)/);
+  plan0.shared.add(OWNER);
+  // Written but the answer was lost; then it is tried again and again: once in the calendar and once in the tasks.
+  t0.after = () => { throw new Error("Service unavailable"); };
+  timer(); const first = line(AUTO); assert.deepEqual([first["결과"], first["새로 등록·변경"], first["연속 실패"], first["그때 등록한 수"]], ["등록함", "1", "0", "1"]);
+  for (const _ of [1, 2, 3]) timer();
+  assert.deepEqual([line(AUTO)["결과"], line(AUTO)["이미 반영"], line(AUTO)["그때 등록한 수"], plan0.tabs["기록"].length], ["바뀐 것 없음", "1", "1", 2]);
+  assert.deepEqual([calendar(), tasks()], [["가상 승강기 점검 2026-12-29 14:00 plan"], ["next 가상 승강기 점검", "todo 가상 부품 주문"]]);
+  plan0.tabs["기록"].push([...plan0.tabs["기록"][1]]); timer(); // the lost one arrived after all: the same row twice is one schedule
+  assert.deepEqual([calendar().length, line(AUTO)["결과"]], [1, "바뀐 것 없음"]);
+  // Moved, and the task done, on another day: the calendar changes in place and the task is gone from the list.
+  put("gpt-373-b", 22, visit({ title: "가상 승강기 점검", due: "2026-12-30", was: "2026-12-29" }), todo({ title: "가상 부품 주문", state: "done" }));
+  timer(); timer(); assert.deepEqual([calendar(), tasks()], [["가상 승강기 점검 2026-12-30 14:00 plan"], ["next 가상 승강기 점검"]]);
+  // What comes over because the page was opened is told apart from the timer's work.
+  put("gpt-373-c", 23, visit({ title: "가상 소방 점검", due: "2026-12-31" })); const autoAt = line(AUTO)["마지막 등록"];
+  open0(); assert.deepEqual([line(PAGE_)["결과"], line(PAGE_)["그때 등록한 수"], line(AUTO)["마지막 등록"]], ["등록함", "1", autoAt]);
+  t0.as(OWNER).sync(); assert.equal(line("편집기에서 직접 실행")["결과"], "바뀐 것 없음"); // pressed by hand in the editor: not the timer
+  t0.locked = true; timer(); t0.locked = false; assert.match(line(AUTO)["결과"], /^건너뜀/);
+  // Real records allowed: the made-up ones are passed over, and the table says so instead of looking broken (#349).
+  set0("실제 자료 허용", "예"); timer(); assert.deepEqual([line(AUTO)["결과"], line(AUTO)["건너뛴 시험 기록"], line(AUTO)["새로 등록·변경"]], ["등록할 일정 없음", "3", "0"]);
+  set0("실제 자료 허용", "아니오");
+  // Only words of the program, times and numbers. An open page that asks every minute does not write every minute.
+  assert.doesNotMatch(JSON.stringify([t0.tabs["실행 확인"], open0().runs]), /가상|점검|SYNTHETIC|@|2026-12-(29|30)/);
+  open0(); const kept0 = t0.props.run_open; open0(); assert.equal(t0.props.run_open, kept0);
+  // The table cannot be written: the work is done all the same.
+  const batch = t0.tabs["실행 확인"]; delete t0.tabs["실행 확인"]; timer(); assert.equal(t0.tabs["실행 확인"].length, batch.length, "made again");
+  t0.shared.delete(OWNER); assert.throws(timer, /접근할 수 없습니다/); t0.shared.add(OWNER);
+  assert.equal(JSON.parse(t0.props.run_timer).end, "read");
+  assert.match(P.runLine({}, Date.now()).text, /증거가 아닙니다/); assert.equal(P.runLine({ timer: { at: "2026-12-21T00:00:00Z", end: "same" } }, Date.parse("2026-12-21T01:00:00Z")).bad, true);
+  assert.equal(P.runLine({ timer: { at: "2026-12-21T00:00:00Z", end: "same" } }, Date.parse("2026-12-21T00:09:00Z")).bad, false);
   console.log("work records checks passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });

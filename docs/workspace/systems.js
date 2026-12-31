@@ -72,7 +72,9 @@ export async function requestApp() {
   const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null));
   return found && found.slice(0, -link.page.length);
 }
-/** The ledger alone (#358): Google's page of it. claude.ai may put a chat beside its artifact, and has no address without one. */
+/** The owner's Claude artifact, exactly as registered (#377). No official address without claude.ai's own frame or chat is known, so none is made up here. */
+export const boardApp = () => load(SYSTEMS[0]).dashboard;
+/** The ledger alone (#358): Google's page of it. */
 const ledgerApp = async () => { const app = await requestApp(); return app && app + SYSTEMS[0].links.find(l => l.door).page; };
 export const planApp = () => load(PLAN).plan;
 /** The owner's records, opened at one day. */
@@ -207,34 +209,36 @@ function fill(box, url, up) {
 }
 
 /**
- * Where the home screen leads while it does not know the ledger's address (#358), or the ledger itself where it does (#360).
+ * Google's ledger where this device knows it (#360), and otherwise, or when asked for (`ask`), the place that takes an address once (#358, #377).
  * It takes the address once. Going back from the ledger leads to the screen it was opened from (`up`): its own address, where needed, replaces this place in the history.
  */
-export function connect(up = { href: "#home", name: "홈" }) {
+export function connect(up = { href: "#home", name: "홈" }, ask = false) {
   const [system] = SYSTEMS, box = el("section", { class: "panel system connect", "aria-label": "업무 대장 연결" }, soft("업무 대장을 여는 중입니다."));
   ledgerApp().then(url => {
     if (!box.isConnected) return; // the person went to another screen
-    if (url) return fill(box, url, up);
+    if (url && !ask) return fill(box, url, up);
     if (lent()) return box.replaceWith(lentCard("업무 대장"));
     const { dashboard } = load(system), said = el("p", { class: "soft", role: "status" });
     const paste = el("textarea", { rows: "3", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "주소가 들어 있는 글을 그대로 붙여 넣으세요" });
-    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "업무 요청 웹 앱 주소", paste), el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장하고 대장 열기")));
+    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "Claude 아티팩트 주소 또는 업무 요청 웹 앱 주소", paste), el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장하고 대장 열기")));
     form.addEventListener("submit", event => {
       event.preventDefault();
       const found = find(system, paste.value), app = found.ledger?.split("?")[0];
       // The owner's other two web apps have addresses of the same shape.
       const other = [planApp(), load(RECORDS).days].some(o => o && o.split(/[?#]/)[0] === app);
-      if (!app || other) said.textContent = other ? "공동 일정이나 개인 업무자료의 주소입니다. 업무 요청의 주소를 넣어 주세요." : "업무 요청 웹 앱 주소를 찾지 못했습니다. script.google.com으로 시작하고 /exec가 들어 있는 주소 하나를 넣어 주세요.";
-      else if (!save(system, { ...load(system), ledger: found.ledger })) said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.";
-      else return fill(box, found.ledger, up);
+      if (other) delete found.ledger;
+      if (!found.dashboard && !found.ledger) said.textContent = other ? "공동 일정이나 개인 업무자료의 주소입니다. 업무 요청의 주소를 넣어 주세요." : "주소를 찾지 못했습니다. claude.ai의 아티팩트 주소나, script.google.com으로 시작하고 /exec가 들어 있는 주소 하나를 넣어 주세요.";
+      else if (!save(system, { ...load(system), ...found })) said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.";
+      else return found.dashboard ? location.replace(found.dashboard) : fill(box, found.ledger, up); // the artifact first, as on the home screen
       paste.focus();
     });
     box.replaceChildren(el("h3", {}, "이 기기에서 처음 한 번만 연결하면 됩니다"),
-      el("p", {}, "다음부터는 홈에서 누르면 업무 대장만 화면 전체에 바로 열립니다."),
-      el("ul", {}, el("li", {}, "업무 요청 알림을 받는 휴대폰: 다음 알림이 오면 저절로 연결됩니다."),
-        el("li", {}, "지금 연결하기: 업무 요청 화면의 주소나, 이미 연결된 기기에서 ‘다른 기기로 주소 보내기’로 받은 글을 붙여 넣으세요.")),
+      el("p", {}, "다음부터는 홈에서 한 번 누르면 바로 열립니다. 둘 다 등록하면 Claude 아티팩트가 열립니다."),
+      el("ul", {}, el("li", {}, "Claude 아티팩트: claude.ai의 내 아티팩트 목록에서 ‘업무협조 요청 대장 (자동 갱신)’을 열고, 그 주소를 복사해 붙여 넣으세요. 거기서 ‘AB WORKSPACE에 등록’을 눌러도 됩니다."),
+        el("li", {}, "Google 업무 대장: 업무 요청 화면의 주소를 붙여 넣으세요. 업무 요청 알림을 받는 휴대폰은 다음 알림이 오면 저절로 연결됩니다."),
+        el("li", {}, "이미 연결된 기기가 있으면 ‘다른 기기로 주소 보내기’로 받은 글을 그대로 붙여 넣어도 됩니다.")),
       form, said,
-      ...(dashboard ? [el("p", { class: "soft" }, "연결하기 전에는 Claude 대장을 쓸 수 있습니다. 넓은 화면에서는 Claude 대화창이 함께 나올 수 있습니다."),
+      ...(dashboard ? [el("p", { class: "soft" }, "이 기기에는 Claude 대장이 등록되어 있습니다. 넓은 화면에서는 Claude 대화창이 함께 나올 수 있습니다."),
         el("a", { class: "button", href: dashboard, target: "_blank", rel: "noopener noreferrer" }, "Claude 대장 열기")] : []));
   });
   return box;

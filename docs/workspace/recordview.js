@@ -1,8 +1,9 @@
 // The month, one day, the search and the corrections of the personal work records (#281). `store` decides where the records are:
 // made-up ones in memory in this public app, the owner's private sheet in the web app (prototypes/work-records).
 import { date, shift, weeks, when } from "./model.js";
-import { REC_HOWS, REC_REACH, REC_RESULTS, REC_SCOPES, REC_STATES, REC_SURE, REC_TYPES, dayFrom, fieldsOf, itemsOf, missedDays, searchDays, topicsOf, wordOf } from "./records.js";
+import { REC_HOWS, REC_REACH, REC_RESULTS, REC_SCOPES, REC_STATES, REC_SURE, REC_TYPES, dayFrom, fieldsOf, itemsOf, laterOf, looseDays, missedDays, searchDays, topicsOf, wordOf } from "./records.js";
 import { markKey } from "./recordplan.js";
+import { squeeze } from "./schedule.js";
 import { badge, el, soft } from "./ui.js";
 
 const press = (text, does, more = {}) => { const b = el("button", { type: "button", ...more }, text); b.addEventListener("click", does); return b; };
@@ -27,12 +28,12 @@ export function recorder({ store, start = "", moved = () => {}, beside = () => n
 
   function go(d, focus = "day") { chosen = d; month = d.slice(0, 7); note = ""; moved(d); draw(focus); }
   const word = d => { const r = store.days.get(d)?.result ?? (missed.has(d) ? "miss" : null); return r && REC_RESULTS[r]; };
-  let missed = new Set();
+  let missed = new Set(), later = new Map(), named_ = new Map(), readOf = null;
 
   function item(x, dated) {
     const id = `${x.day}|${x.key}`, notes = x.notes.length ? el("p", { class: "notice" }, `확인 필요: ${x.notes.join(" · ")}`) : null;
     const plan = store.marks?.[markKey(x)], kin = x.ref ? itemsOf(store.days.get(x.day)).filter(y => y !== x && y.ref === x.ref).map(y => y.title).join(", ") : "";
-    const facts = [["공동 달력", plan && plan[1]], ["시간", x.time && `${x.time}${x.end ? `~${x.end}` : " (끝나는 시각 미확인)"}`], ["장소", x.place], ["담당", x.who], ["원래 날짜", x.was && date(x.was)], ["같은 원본", kin], ["출처", x.from || "없음"], ["예정일", x.due ? date(x.due) : x.type === "next" ? "날짜 미정" : ""]];
+    const facts = [["공동 달력", plan && plan[1]], ["시간", x.time && `${x.time}${x.end ? `~${x.end}` : " (끝나는 시각 미확인)"}`], ["장소", x.place], ["담당", x.who], ["원래 날짜", x.was && date(x.was)], ["같은 안건", later.has(x) && `${date(later.get(x).day)}의 기록으로 이어짐 (${wordOf(later.get(x))[0]})`], ["같은 제목의 기록", (named_.get(squeeze(x.title)) ?? []).filter(y => y !== x && y.day !== x.day && later.get(x) !== y).map(y => `${date(y.day)} ${REC_TYPES[y.type]} · ${y.topic}`).slice(0, 5).join(", ")], ["같은 원본", kin], ["출처", x.from || "없음"], ["예정일", x.due ? date(x.due) : x.type === "next" ? "날짜 미정" : ""]];
     const more = el("details", open.has(id) ? { open: "" } : {}, el("summary", {}, el("span", { class: "words" }, el("span", {}, badge(wordOf(x)), " ", badge(REC_SURE[x.sure]), ...(plan ? [" ", badge([`달력 ${plan[0]}`, TOLD[plan[0]]])] : [])), el("strong", {}, x.title),
       soft([dated && dayWord(x.day), REC_TYPES[x.type], x.topic, x.due && `예정 ${date(x.due)}`, x.notes.length && "확인 필요"].filter(Boolean).join(" · ")))),
       el("div", { class: "body" }, x.text ? el("p", { class: "plan-text" }, x.text) : null, notes,
@@ -67,7 +68,7 @@ export function recorder({ store, start = "", moved = () => {}, beside = () => n
     const count = n => (n == null ? "세지 않음" : `${n}건`);
     // A day may stand on an earlier, complete collection: then that one says how far it reached.
     const basis = chats.filter(r => r.result === result).at(-1) ?? good ?? last, calls = day?.runs.filter(r => r.how === "call").at(-1);
-    const marks = list.map(x => store.marks?.[markKey(x)]?.[0]), many = [["저장", list.length], ["달력 등록", marks.filter(m => m === "등록").length], ["남은 할 일", list.filter(x => x.type === "todo" && x.state !== "done" && x.state !== "off" && x.state !== "info").length],
+    const marks = list.map(x => store.marks?.[markKey(x)]?.[0]), many = [["저장", list.length], ["달력 등록", marks.filter(m => m === "등록").length], ["남은 할 일", list.filter(x => x.type === "todo" && !later.has(x) && x.state !== "done" && x.state !== "off" && x.state !== "info").length],
       ["확인 필요", list.filter((x, i) => x.sure === "no" || x.notes.length || marks[i] === "확인 필요").length]];
     return el("section", { class: "day", "aria-labelledby": "day" }, el("h3", { id: "day", tabindex: "-1" }, `${dayWord(chosen)}${chosen === today() ? " · 오늘" : ""}`),
       el("div", { class: "panel" }, badge(REC_RESULTS[result]), list.length ? el("p", { class: "tally" }, many.map(([k, n]) => `${k} ${n}건`).join(" · ")) : null, day?.summary ? el("p", { class: "plan-text" }, day.summary) : null, soft(HOW_OK[result]),
@@ -115,10 +116,15 @@ export function recorder({ store, start = "", moved = () => {}, beside = () => n
 
   function draw(focus) {
     missed = new Set(missedDays(store.days, store.since, today()));
+    if (readOf !== store.days) { // once for each reading, not for each key that is pressed
+      readOf = store.days; later = laterOf(readOf); named_ = new Map();
+      for (const x of [...readOf.values()].flatMap(itemsOf)) if (x.type === "todo" || x.type === "next") { const k = squeeze(x.title); named_.set(k, [...(named_.get(k) ?? []), x]); }
+    }
     const pick = (k, name, all) => { const s = select([["", "전체"], ...all], find[k], { "data-find": k }); s.addEventListener("change", () => { find[k] = s.value; draw(); box.querySelector(`[data-find=${k}]`).focus(); }); return el("label", {}, name, s); };
     chooser.replaceChildren(pick("topic", "주제", topicsOf(store.days).map(t => [t, t])), pick("type", "종류", named(REC_TYPES)), pick("state", "상태", named(REC_STATES)), pick("sure", "확인 여부", named(REC_SURE)));
-    const gaps = [...missed].reverse();
-    body.replaceChildren(...[gaps.length ? el("div", { class: "notice" }, el("p", {}, `수집하지 않은 날 ${gaps.length}일. 매일 예약이 멈췄거나 저장하지 못했을 수 있습니다.`), el("div", { class: "bar" }, gaps.slice(0, 5).map(d => press(date(d), () => { reset(); go(d); })))) : null,
+    const gaps = [...missed].reverse(), loose = looseDays(store.days, today()).reverse(), days = list => el("div", { class: "bar" }, list.slice(0, 5).map(d => press(date(d), () => { reset(); go(d); })));
+    body.replaceChildren(...[gaps.length ? el("div", { class: "notice" }, el("p", {}, `수집하지 않은 날 ${gaps.length}일. 매일 예약이 멈췄거나 저장하지 못했을 수 있습니다.`), days(gaps)) : null,
+      loose.length ? el("details", { class: "history", id: "loose" }, el("summary", {}, `끝까지 확인하지 못한 날 ${loose.length}일`), el("div", { class: "body" }, soft("하루가 끝나기 전에 저장했거나, 일부만 읽었거나, 수집에 실패한 날입니다. 빠진 말이 있을 수 있습니다. 그날의 업무 채팅을 열고 “업무 저장”이라고 말하면 나머지가 더해집니다."), days(loose))) : null,
       searching() ? results() : null, searching() ? press("달력으로 돌아가기", () => { reset(); draw("month"); }) : el("div", { class: "split" }, calendar(), dayPart()),
       store.odd.length ? el("details", { class: "odd" }, el("summary", {}, el("strong", {}, `반영하지 않은 기록 ${store.odd.length}건 (확인 필요)`)), el("ul", { class: "steps body" }, store.odd.map(o => el("li", {}, el("p", {}, o.day || "날짜 없음"), soft(o.why))))) : null,
       hint ? el("p", { class: "soft" }, hint) : null].filter(Boolean));
