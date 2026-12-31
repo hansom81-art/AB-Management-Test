@@ -42,8 +42,9 @@ class ActionGuide(unittest.TestCase):
             self.assertIsNone(fault(json.loads(path.read_text(encoding="utf-8"))), path.name)
 
     def test_the_muse_text_is_the_one_in_its_document(self):
-        text = json.loads((ROOT / "docs/guides/muse-setup.json").read_text(encoding="utf-8"))["steps"][1]["copy"][0]["text"]
+        text = json.loads((ROOT / "docs/guides/muse-schedule.json").read_text(encoding="utf-8"))["steps"][1]["copy"][0]["text"]
         self.assertIn(text, (ROOT / "docs/muse-mailbox.md").read_text(encoding="utf-8"))
+        self.assertNotRegex(text, "curl|cron")  # installed by the owner on 2026-12-27, and there is no crontab (#371)
 
     def test_the_codex_check_names_the_way_of_login_and_shows_nothing_else(self):
         """#316: a fake Codex answers as the real one does (codex-rs/cli/src/login.rs, 0.180.0). No model, no raw output."""

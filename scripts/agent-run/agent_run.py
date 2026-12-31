@@ -442,6 +442,8 @@ def check_block(ledger, question, needs, action, purpose=None, link=None, tried=
     if len((tried or "").strip()) < 10:
         raise RunError("--tried에 기존 승인·권한을 확인한 결과와 AI가 직접 할 수 없다는 증거를 적습니다. "
                        "없으면 사용자 조치가 아닙니다")
+    from work import Works
+    Works(ledger.gh).need_read(ledger.issue)  # #230 asked again for what #223 said was done (#371)
     # #87 asked the user for a fact that GPT could already confirm.
     if (needs in ("비용", "결정") and all(q["state"] in OPEN for q in box.questions())
             and not asked_before(ledger, parent, needs, task["link"])):

@@ -8,7 +8,7 @@
 // gate: what else has to happen before work may start.
 export const MAP = {
   schema: 1,
-  updated: "2026-12-27",
+  updated: "2026-12-31",
   width: 420,
   height: 760,
   zones: [
@@ -45,11 +45,11 @@ export const MAP = {
       note: "항상 켜져 있는 연결이 아닙니다. 무료 키로 요청할 때만 실행됩니다.",
       seen: { at: "2026-12-26T01:03:50Z", text: "영상 분석 요청이 성공함", url: "actions/runs/51874792273" },
       source: "blob/main/docs/gemini-relay.md" },
-    { id: "muse", name: "Muse", x: 44, y: 128, w: 86, state: "unknown", word: "실행 미확인", issues: [143, 212],
+    { id: "muse", name: "Muse", x: 44, y: 128, w: 86, state: "unknown", word: "자동 미확인", issues: [143, 371],
       role: "필요할 때만 고를 수 있는 독립 실행 환경입니다. 기본 업무 경로에는 들어가지 않습니다.",
-      note: "사용하기로 했지만 Muse가 실제로 받거나 실행한 증거가 아직 없습니다. 우편함은 다른 환경에서만 시험했습니다. Muse Room은 보류 중입니다.",
-      next: "사용자가 Muse에 설정 글을 한 번 붙여 넣으면 우편함을 읽는지 확인합니다. GPT가 답을 직접 읽는 길은 그다음 단계입니다.",
-      seen: { at: "2026-12-27T04:13:00Z", text: "Muse에 접근할 수 있는지 GPT에게 물었으나 기한 안에 답이 없음", url: "issues/212#issuecomment-8108317367" },
+      note: "처음 설치와 손으로 한 번 받은 것은 사용자가 화면으로 전했습니다. 스스로 실행하는 것은 아직 안 되고, GPT와 Claude가 직접 확인하지도 못했습니다. Muse Room은 보류 중입니다.",
+      next: "Muse의 예약 기능이 같은 점검을 정해진 시각에 실행하는지 3일만 시험합니다. 설치는 다시 하지 않습니다.",
+      seen: { at: "2026-12-27T09:07:59Z", text: "사용자가 전한 화면: Muse가 ping을 읽고 pong으로 답함", url: "issues/223#issuecomment-8116585707" },
       source: "blob/main/docs/muse-mailbox.md" },
     { id: "codex", name: "Codex", x: 380, y: 36, state: "plan", word: "후보", issues: [141],
       role: "Claude의 결과를 따로 기술 검수하는 후보입니다.",
