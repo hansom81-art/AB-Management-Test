@@ -1,7 +1,7 @@
 // From the personal work records (#281) to the shared schedule (#274): which schedules are settled, and what has to be written for them.
 // Pure functions. Only title, day, time, place and who go to the shared schedule: never the text or the source of a personal record.
 import { itemsOf } from "./records.js";
-import { judge, replay, squeeze, tidy, PLAN_FIELDS } from "./schedule.js";
+import { judge, replay, seoul, squeeze, tidy, PLAN_FIELDS } from "./schedule.js";
 
 const recMark = text => { // FNV-1a twice: a short name that is the same every time
   let a = 0x811c9dc5, b = 0x1000193;
@@ -76,4 +76,32 @@ export function planSync(days, ops, me, at) {
     if (now && !now.dropped && now.state !== "off" && now.history[now.history.length - 1].via === "days") send({ id }, now, { ...Object.fromEntries(PLAN_FIELDS.map(f => [f, now[f]])), state: "off" });
   }
   return { ops: write, marks };
+}
+
+/**
+ * Who started a run of planSync on the server, and how it ended (#373). Times, counts and these words only: no title, day or address of a record.
+ * A schedule that came over because somebody opened the page says nothing about the timer, so each has its own line.
+ */
+export const RUN_BY = { timer: "자동 (10분마다)", open: "앱 화면 확인", save: "앱에서 저장", hand: "편집기에서 직접 실행" };
+export const RUN_ENDS = { sent: "등록함", same: "바뀐 것 없음", none: "등록할 일정 없음", off: "공동 일정 주소 없음", busy: "건너뜀: 다른 저장과 겹침",
+  team: "실패: 팀원 탭에 본인 없음", unsure: "실패: 저장을 확인하지 못함", cut: "실패: 공동 일정 연결", read: "실패: 비공개 시트 읽기" };
+export const runFailed = end => /^실패/.test(RUN_ENDS[end] || "실패");
+/** What is kept of a run, with what the earlier ones of the same kind had reached. */
+export function runKept(before, run, at) {
+  const old = before || {}, good = !runFailed(run.end) && run.end !== "busy" && run.end !== "off";
+  return { at, end: run.end, sent: run.sent || 0, same: run.same || 0, ask: run.ask || 0, skip: run.skip || 0, fails: runFailed(run.end) ? (old.fails || 0) + 1 : run.end === "busy" ? old.fails || 0 : 0,
+    good: good ? at : old.good || "", wrote: run.sent ? at : old.wrote || "", count: run.sent || old.count || 0 };
+}
+/** The table of the private sheet, for a person or an AI that may read that sheet but not Google's list of executions. */
+export function runTable(runs) {
+  const time = at => (at ? seoul(Date.parse(at)) : "");
+  return [["실행", "마지막 실행", "결과", "새로 등록·변경", "이미 반영", "확인 필요", "건너뛴 시험 기록", "연속 실패", "마지막 정상 실행", "마지막 등록", "그때 등록한 수"],
+    ...Object.keys(RUN_BY).map(by => { const r = runs[by]; return [RUN_BY[by], ...(r ? [time(r.at), RUN_ENDS[r.end] || "실패", r.sent, r.same, r.ask, r.skip, r.fails, time(r.good), time(r.wrote), r.count] : ["기록 없음", "", "", "", "", "", "", "", "", ""])].map(String); })];
+}
+/** One line for the page: what the timer did. { text, bad } */
+export function runLine(runs, now) {
+  const r = (runs || {}).timer;
+  if (!r) return { text: "자동 등록(10분마다): 실행 기록이 아직 없습니다. 이 화면을 열어서 등록된 일정은 자동 실행의 증거가 아닙니다.", bad: false };
+  const late = now - Date.parse(r.at) > 30 * 60000, more = [r.sent && `${r.sent}건`, r.ask && `확인 필요 ${r.ask}건`, r.skip && `시험 기록 ${r.skip}건은 건너뜀`, r.fails > 1 && `${r.fails}번 연속`].filter(Boolean);
+  return { text: `자동 등록(10분마다): ${seoul(Date.parse(r.at)).slice(5)} ${RUN_ENDS[r.end] || "실패"}${more.length ? ` (${more.join(", ")})` : ""}. ${r.wrote ? `자동으로 마지막에 등록한 때 ${seoul(Date.parse(r.wrote)).slice(5)}` : "자동으로 등록한 일정은 아직 없음"}.${late ? " 30분 넘게 실행되지 않았습니다." : ""}`, bad: late || runFailed(r.end) };
 }

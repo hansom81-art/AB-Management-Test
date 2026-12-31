@@ -55,6 +55,10 @@ const shots = process.env.SHOTS;
   await again(page);
   assert.match(await page.textContent(".day li:has(strong:text-is('수리 업체 방문'))"), /달력 등록/);
   assert.equal(w.other["SHARED-SCHEDULE-SYNTHETIC"].tabs["기록"].length, 2);
+  // Registered by opening the page: that is not shown as the timer's work (#373).
+  assert.match(await page.textContent("#runs"), /실행 기록이 아직 없습니다/);
+  w.as(OWNER).sync({ triggerUid: "1" }); await again(page);
+  assert.match(await page.textContent("#runs"), /바뀐 것 없음.*자동으로 등록한 일정은 아직 없음/);
   // Correct one: a private number is refused and never written, offline is said, a lost answer writes one row.
   await page.click(".day summary >> text=수도꼭지 패킹 교체");
   await page.click(".day details[open] >> text=고치기");

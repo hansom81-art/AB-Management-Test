@@ -605,7 +605,8 @@ async function records(browser, url) {
     assert.match(await label("2026-12-21"), /자료 6건/);
     // What is left to do, from every day. The schedule moved on the next day is one.
     await page.click(".records >> text=남은 할 일과 일정");
-    assert.match(await page.textContent(".records .day"), /남은 할 일과 일정 4건/);
+    assert.match(await page.textContent(".records .day"), /남은 할 일과 일정 3건/);
+    assert.equal(await page.locator(".records .day strong:text-is('수리 업체 방문')").count(), 1); // told on two days and moved: one matter (#373)
     await page.click(".records >> text=달력으로 돌아가기");
     // Every day at once, narrower, and back to one day.
     await page.locator("[type=search]").pressSequentially("가상");

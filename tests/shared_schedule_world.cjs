@@ -21,10 +21,16 @@ function world(app) {
       HtmlService: { createHtmlOutput: html => { const o = { html, setTitle: () => o, addMetaTag: () => o }; return o; } },
       Sheets: { Spreadsheets: {
         create: body => { w.tabs = Object.fromEntries(body.sheets.map(s => [s.properties.title, []])); return { spreadsheetId: "SYNTHETIC" }; },
-        batchUpdate: ({ requests }) => { w.requests.push(...requests); },
+        batchUpdate: ({ requests }, id) => { w.requests.push(...requests); for (const r of requests) if (r.addSheet) { const t = at(id).tabs, name = r.addSheet.properties.title; if (t[name]) throw new Error("already exists"); t[name] = []; } },
         Values: {
           batchUpdate: ({ data }) => { for (const d of data) w.tabs[tab(d.range)] = d.values.map(r => [...r]); },
           batchGet: (id, { ranges }) => { if (!at(id).shared.has(email) && !w.readers.has(email)) refuse(); return { valueRanges: ranges.map(r => ({ values: at(id).tabs[tab(r)].map(x => [...x]) })) }; },
+          update: ({ values }, id, range, how) => {
+            if (!at(id).shared.has(email)) refuse();
+            if (how.valueInputOption !== "RAW") throw new Error("not RAW");
+            if (!at(id).tabs[tab(range)]) throw new Error("Unable to parse range");
+            at(id).tabs[tab(range)] = values.map(r => [...r]);
+          },
           append: ({ values }, id, range, how) => {
             if (!at(id).shared.has(email)) refuse();
             if (how.valueInputOption !== "RAW") throw new Error("not RAW");
