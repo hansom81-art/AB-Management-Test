@@ -85,7 +85,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         key = path and path[2]
         if route == ("GET", "videos", False, None):
             asked = dict(urllib.parse.parse_qsl(url.query))
-            found = store.find(*(asked.get(k, "") for k in ("q", "category", "tag", "state")))
+            words = [asked.get(k, "") for k in ("q", "category", "tag", "state")]
+            # Without "limit" the answer is everything, as it always was.
+            found = (store.home() if asked.get("view") == "home" else
+                     store.page(*words, asked.get("limit", ""), asked.get("cursor", "")) if {"limit", "cursor"} & asked.keys() else store.find(*words))
             return {**found, "provider": server.provider.name,
                     "examples": sorted(getattr(server.provider, "videos", []))},
         if route == ("GET", "export", False, None):
