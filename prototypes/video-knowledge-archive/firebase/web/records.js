@@ -231,8 +231,9 @@ export function records(store, provider) {
     const route = `${method} ${kind}${id ? "/id" : ""}${what && `/${what}`}`;
     switch (route) {
       case "GET videos":
-        // A page reads the list again; typing in its search field only looks through what the page read.
-        if (asked === undefined || !kept) kept = await everything();
+        // A page reads the list again ("fresh"); typing in its search field only looks through what the page read.
+        // All of it is in this page's memory by then, so it is answered whole and not in parts.
+        if (asked === undefined || new URLSearchParams(asked).has("fresh") || !kept) kept = await everything();
         return { ...model.find(kept, Object.fromEntries(new URLSearchParams(asked))), provider, examples: [] };
       case "POST videos": return add(body);
       case "GET export": return within(inner => inner.dump(), true);

@@ -8,7 +8,8 @@ const CHECK = { unverified: "독립 검증 안 됨", supported: "근거 확인�
 const CERTAINTY = { stated: "이름이 나옴", likely: "불확실", unknown: "누구인지 모름" };
 const WHY = {
   schema: "파일의 형식이 맞지 않아 저장하지 않았습니다.", not_json: "JSON 형식이 아닙니다.", unknown_schema: "이 프로그램이 아는 형식이 아닙니다.",
-  too_large: "파일이 너무 큽니다.", url: "영상 주소를 확인해 주세요.", duration: "영상 길이를 확인해 주세요.", busy: "이미 분석하고 있습니다.",
+  too_large: "파일이 너무 큽니다.", answer: "기록이 많아 한 번에 받을 수 있는 크기를 넘었습니다. 일부만 담긴 파일은 만들지 않았고, 보관된 기록은 그대로입니다.",
+  page: "목록을 이어서 읽지 못했습니다. 보관함을 다시 열어 주세요.", url: "영상 주소를 확인해 주세요.", duration: "영상 길이를 확인해 주세요.", busy: "이미 분석하고 있습니다.",
   stale: "검수한 뒤에 분석이 바뀌었습니다. 새 분석으로 다시 검수해 주세요.", no_url: "원본 영상 주소가 없어 등록할 수 없습니다.",
   no_original: "화면과 음성을 모두 분석하지 않은 구간이 있어 승인할 수 없습니다. 다시 분석해 주세요.",
   reviewer: "파일로 넣는 검수에는 '사용자'라는 이름을 쓸 수 없습니다.", not_review: "검수 결과 파일이 아닙니다.",
@@ -29,6 +30,9 @@ const asked = { q: "", category: "", tag: "", state: "" };
 const INTEREST = ["정하지 않음", "조금", "보통", "높음"];
 const LAST = ["기타", "미분류"];
 const REFUSED = ["free_tier", "not_public_test"]; // Another try changes nothing for these.
+const PAGE = 50;
+let trail = [""]; // Where each opened page of the list starts; the last one is on screen.
+let turning = false;
 let timer = null, turn = 0, search = 0, shared = "", installer = null, provider = "";
 // This stage of the app keeps and plays videos. Analysing and reviewing stay in the program for the modes that use them (#148).
 const analysing = () => !["keep", "demo"].includes(provider);
@@ -60,7 +64,8 @@ function notice(text) {
 
 async function api(...request) {
   try { return await ask(...request); } catch (error) {
-    throw new Error((WHY[error.code] || "처리하지 못했습니다.") + (error.where ? ` (${error.where})` : ""));
+    const known = error.code === "too_large" && error.where === "answer";
+    throw Object.assign(new Error(known ? WHY.answer : (WHY[error.code] || "처리하지 못했습니다.") + (error.where ? ` (${error.where})` : "")), { code: error.code });
   }
 }
 
@@ -136,10 +141,13 @@ const card = v => el("a", { className: "item video", href: `#${v.id}` }, picture
       v.job === "running" ? badge("분석 중", "pending") : null, v.job === "failed" && analysing() ? badge("분석 오류", "bad") : null)));
 
 function pick(name, key, options) {
-  const box = el("select", { onchange: e => { asked[key] = e.target.value; list(); } },
+  const box = el("select", { onchange: e => { asked[key] = e.target.value; trail = [""]; list(); } },
     el("option", { value: "" }, "전체"), options.map(([value, text]) => el("option", { value }, text)));
   box.value = asked[key];
-  if (box.selectedIndex < 0) box.value = asked[key] = "";
+  if (box.selectedIndex < 0) {
+    box.value = asked[key] = "";
+    trail = [""];
+  }
   return field(name, box);
 }
 
@@ -169,17 +177,18 @@ const shelf = (title, videos, change) => videos.length ? el("section", { classNa
   el("div", { className: "shelf-head" }, el("h2", {}, title), change ? button("전체 보기", () => open(change), "more") : null),
   el("div", { className: "shelf" }, videos.slice(0, 12).map(card))) : null;
 
-const open = change => { Object.assign(asked, { q: "", category: "", tag: "", state: "" }, change); location.hash = "library"; };
+const open = change => { Object.assign(asked, { q: "", category: "", tag: "", state: "" }, change); trail = [""]; location.hash = "library"; };
 
 async function homePage() {
-  const got = await api("videos");
+  // The private server sends the first few of each row with the counts; the other stores send everything.
+  const got = await api("videos?view=home&fresh=1");
   showMode(got.provider);
   const words = el("input", { type: "search", placeholder: "제목, 내용, 사람, 메모" });
   const check = got.videos.filter(v => v.job === "failed" || ["pending", "held"].includes(v.state) || v.newer === "pending");
   const liked = got.videos.filter(v => v.interest).sort((a, b) => b.interest - a.interest);
   // Only sections that have a video, the fullest first; those without a name for it come last.
-  const sections = got.categories.map(name => [name, got.videos.filter(v => v.category === name)])
-    .sort(([a, x], [b, y]) => LAST.includes(a) - LAST.includes(b) || y.length - x.length);
+  const sections = (got.shelves ?? got.categories).map(name => [name, got.videos.filter(v => v.category === name)]);
+  if (!got.shelves) sections.sort(([a, x], [b, y]) => LAST.includes(a) - LAST.includes(b) || y.length - x.length);
   return [
     el("h2", { className: "title" }, "모아 둔 영상을 찾아보세요."),
     el("form", { className: "find", role: "search", onsubmit: e => { e.preventDefault(); open({ q: words.value }); } },
@@ -188,10 +197,11 @@ async function homePage() {
     shelf("최근 추가", got.videos, {}),
     shelf("중요 자료", liked),
     sections.map(([name, videos]) => shelf(name, videos, { category: name })),
+    got.more ? el("p", { className: "soft" }, `그 밖의 분류 ${got.more}개는 보관함의 '분류'에서 고를 수 있습니다.`) : null,
     got.interests.length ? el("section", { className: "pane" }, el("h2", {}, "내 관심 주제"),
       el("p", { className: "soft" }, "영상에 직접 표시한 관심도로 계산합니다. 표시를 바꾸거나 지우면 바로 달라집니다."),
       el("div", { className: "row" }, got.interests.map(i => button(`#${i.tag}`, () => open({ tag: i.tag }))))) : null,
-    analysing() ? shelf(`확인이 필요한 영상 ${check.length}개`, check) : null,
+    analysing() ? shelf(`확인이 필요한 영상 ${got.check ?? check.length}개`, check) : null,
   ].flat();
 }
 
@@ -202,7 +212,7 @@ const lasting = text => {
 };
 
 async function addPage() {
-  const first = await api("videos");
+  const first = await api("videos?limit=1&fresh=1");
   const url = el("input", { type: "url", required: true, placeholder: "https://www.youtube.com/watch?v=...", autocomplete: "off", value: shared });
   shared = "";
   const length = el("input", { placeholder: "선택. 예: 3:25", pattern: "\\s*([0-9]{1,2}:)?[0-9]{1,4}(:[0-5][0-9])?\\s*", title: "분:초 또는 시:분:초" });
@@ -225,31 +235,71 @@ async function addPage() {
   ];
 }
 
+/** One page of the list. A place that the server does not know any more starts again from the top. */
+async function read(fresh) {
+  const from = cursor => api(`videos?${new URLSearchParams({ ...asked, limit: PAGE, cursor, ...fresh ? { fresh: 1 } : {} })}`);
+  const mine = trail;
+  let got;
+  try { got = await from(mine.at(-1)); } catch (error) {
+    if (error.code !== "page" || mine.length < 2) throw error;
+    mine.splice(1);
+    got = await from("");
+  }
+  while (!got.videos.length && mine.length > 1) { // The last page was deleted.
+    mine.pop();
+    got = await from(mine.at(-1));
+  }
+  return got;
+}
+
 async function libraryPage() {
-  const first = await api("videos");
-  showMode(first.provider);
+  const before = JSON.stringify(asked), got = await read(true);
+  showMode(got.provider);
   const words = el("input", { type: "search", value: asked.q, placeholder: "제목, 내용, 사람, 메모", oninput: e => {
     asked.q = e.target.value;
+    trail = [""];
     clearTimeout(words.timer);
     words.timer = setTimeout(list, 200);
   } });
-  return [
+  const nodes = [
     el("h2", { className: "title" }, "보관함"),
-    el("section", { className: analysing() ? "fields" : "fields few" }, field("찾기", words), pick("분류", "category", first.categories.map(c => [c, c])),
-      pick("태그", "tag", first.tags.map(t => [t, t])), analysing() ? pick("상태", "state", Object.entries(STATE)) : null),
-    el("p", { id: "count", className: "soft", role: "status" }), el("div", { id: "items", className: "items" }),
+    el("section", { className: analysing() ? "fields" : "fields few" }, field("찾기", words), pick("분류", "category", got.categories.map(c => [c, c])),
+      pick("태그", "tag", got.tags.map(t => [t, t])), analysing() ? pick("상태", "state", Object.entries(STATE)) : null),
+    el("p", { id: "count", className: "soft", role: "status", tabIndex: -1 }), el("div", { id: "items", className: "items" }),
+    el("nav", { id: "pager", className: "row", ariaLabel: "목록 넘기기", hidden: true }, button("이전", turnTo(() => trail.pop())), button("다음", turnTo(by => trail.push(by.value)), "main")),
   ];
+  // Shown without asking twice, unless it was looked up with a choice that is gone.
+  return Object.assign(nodes, { got: JSON.stringify(asked) === before ? got : null });
 }
 
-async function list() {
+const turnTo = move => async event => {
+  if (turning) return;
+  const mine = trail, before = [...trail];
+  turning = true;
+  move(event.currentTarget);
+  const done = await list();
+  turning = false;
+  if (!done) return void mine.splice(0, mine.length, ...before);
+  scrollTo(0, 0);
+  $("count")?.focus({ preventScroll: true });
+};
+
+/** Whether the page on screen is now the one asked for. */
+async function list(ready) {
   const mine = ++search;
   try {
-    const got = await api(`videos?${new URLSearchParams(asked)}`);
+    const got = ready ?? await read();
     // A later search has been sent, or another page is opening.
-    if (mine !== search || location.hash !== "#library" || !$("items")) return;
-    $("count").textContent = got.total ? `${got.total}개 중 ${got.videos.length}개` : "아직 영상이 없습니다. 등록에서 추가하세요.";
+    if (mine !== search || location.hash !== "#library" || !$("items")) return true;
+    const found = got.matched ?? got.videos.length, [back, next] = $("pager").children;
+    $("pager").hidden = trail.length < 2 && !got.next;
+    back.disabled = trail.length < 2;
+    next.disabled = !got.next;
+    next.value = got.next ?? "";
+    $("count").textContent = got.total ? `${got.total}개 중 ${found}개${$("pager").hidden ? "" : ` · ${got.before + 1}~${got.before + got.videos.length}번째`}` : "아직 영상이 없습니다. 등록에서 추가하세요.";
     $("items").replaceChildren(...got.videos.map(card));
     again(got.videos.some(v => v.job === "running"), list);
+    return true;
   } catch (error) { notice(error.message); }
 }
 
@@ -432,7 +482,7 @@ async function draw() {
   }
   if (mine !== turn) return;
   $("view").replaceChildren(...nodes.filter(Boolean));
-  if ($("items")) await list();
+  if ($("items")) await list(nodes.got);
 }
 
 // A link shared from another app is only filled in; nothing is sent until the owner registers it.

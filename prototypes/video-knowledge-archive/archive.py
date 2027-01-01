@@ -3,6 +3,8 @@
 Analyses come from a model or a pasted file, so they are data to check and show, never
 instructions. Problems are raised as short codes the screen can explain.
 """
+import base64
+import collections
 import contextlib
 import datetime
 import hashlib
@@ -25,6 +27,10 @@ OWNER = "사용자"
 # the end). Its terms rule out personal, sensitive and confidential material, and nobody's consent changes that (#289).
 PUBLIC_TESTS = {"https://www.youtube.com/watch?v=WP6g1zump_o": 50, "https://www.youtube.com/watch?v=jNQXAC9IVRw": 19}
 TRACKING = re.compile(r"utm_.*|fbclid|gclid|si|feature", re.I)
+# One answer of the list: at most this many videos, short texts only, and so many names to choose from. Every other size follows
+# from these, so a page stays far below what a host may answer (4.5 MB) however much is kept.
+PAGE, SHORT, NAMES, SHELF, SECTIONS_SHOWN = 100, 200, 500, 12, 30
+LAST = ("기타", "미분류")  # Sections without a name for it come last.
 TABLES = """
 CREATE TABLE videos (id TEXT PRIMARY KEY, url TEXT UNIQUE, duration INTEGER, job TEXT NOT NULL DEFAULT 'idle',
   error TEXT, edit TEXT NOT NULL DEFAULT '{}', added TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, tried_at TEXT,
@@ -194,6 +200,43 @@ def interests(views):
     return [{"tag": t, "score": n} for t, n in sorted(score.items(), key=lambda x: (-x[1], x[0])) if n][:12]
 
 
+def small(view):
+    """What a card in the list shows. Everything else is read with the record itself."""
+    made = view["analysis"]
+    return {**{k: view[k] for k in ("id", "added", "job", "state", "newer", "named", "tall", "interest")},
+            **{k: view[k][:SHORT] for k in ("title", "category", "channel")},
+            "analysis": made and {"synthetic": made["synthetic"], "provider": made["provider"][:SHORT], "summary": [{"text": made["summary"][0]["text"][:SHORT]}],
+                                  "review": made["review"] and {"owner": made["review"]["owner"]}}}
+
+
+def names(lists, chosen):
+    """The names used most, in order, and always the chosen one if it exists."""
+    used = collections.Counter(n for found in lists for n in found)
+    return sorted({n for n, _ in used.most_common(NAMES)} | ({chosen} & used.keys()))
+
+
+def bookmark(views, last):
+    """Where a page ended, as text: when its last video was added, and that video with up to four before it from the same second.
+    Ids and not row numbers, since a store that was packed and opened again counts its rows anew."""
+    same = [v["id"] for v in views[max(0, last - 4):last + 1] if v["added"] == views[last]["added"]]
+    return base64.urlsafe_b64encode(json.dumps([views[last]["added"], *same]).encode()).decode().rstrip("=")
+
+
+def resume(views, cursor):
+    """The position after a bookmark, also when videos were added or deleted since. If all it names are gone, the rest of
+    that second is shown: perhaps a video twice, never one left out."""
+    try:
+        if not re.fullmatch(r"[\w-]{1,1200}", cursor, re.A):
+            raise ValueError
+        at, *ids = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        check(at, SCHEMA["$defs"]["archive"]["properties"]["videos"]["items"]["properties"]["added"])
+        check(ids, {"type": "array", "minItems": 1, "maxItems": 5, "items": {"type": "string", "pattern": r"^[A-Za-z0-9_-]{1,80}$"}})
+    except (ValueError, TypeError, RecursionError, Bad):
+        raise Bad("page", "cursor") from None
+    known = [i for i, v in enumerate(views) if v["added"] == at and v["id"] in ids]
+    return known[-1] + 1 if known else next((i for i, v in enumerate(views) if v["added"] <= at), len(views))
+
+
 class Archive:
     def __init__(self, path):
         path = pathlib.Path(path).expanduser().resolve()
@@ -203,7 +246,7 @@ class Archive:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         path.touch(mode=0o600)
         path.chmod(0o600)
-        self.path, self.lock = path, threading.RLock()
+        self.path, self.lock, self.open = path, threading.RLock(), None
         with self.db() as db:
             if not db.execute("SELECT 1 FROM sqlite_master").fetchone():
                 db.executescript(TABLES)
@@ -214,13 +257,21 @@ class Archive:
 
     @contextlib.contextmanager
     def db(self):
-        """One change at a time; an error undoes all of it."""
-        with self.lock, contextlib.closing(sqlite3.connect(self.path, timeout=10)) as db:
-            db.row_factory = sqlite3.Row
-            db.execute("PRAGMA foreign_keys = ON")
-            db.execute("PRAGMA secure_delete = ON")
-            with db:
-                yield db
+        """One change at a time; an error undoes all of it. Inside another one it is part of that one."""
+        with self.lock:
+            if self.open:
+                yield self.open
+                return
+            with contextlib.closing(sqlite3.connect(self.path, timeout=10)) as db:
+                db.row_factory = sqlite3.Row
+                db.execute("PRAGMA foreign_keys = ON")
+                db.execute("PRAGMA secure_delete = ON")
+                self.open = db
+                try:
+                    with db:
+                        yield db
+                finally:
+                    self.open = None
 
     def recover(self):
         """Analyses cut off by a restart must not look as if they were still running."""
@@ -473,10 +524,14 @@ class Archive:
             last = db.execute("SELECT body FROM analyses WHERE video = ? ORDER BY n DESC", (key,)).fetchone()
         return last and json.loads(last["body"])
 
-    def find(self, words="", category="", tag="", state=""):
-        """Newest first. Every word must appear somewhere in the record."""
+    def views(self):
+        """Everything, newest first."""
         with self.db() as db:
-            views = [self.view(db, r) for r in db.execute("SELECT * FROM videos ORDER BY added DESC, rowid DESC").fetchall()]
+            return [self.view(db, r) for r in db.execute("SELECT * FROM videos ORDER BY added DESC, rowid DESC").fetchall()]
+
+    @staticmethod
+    def matching(words="", category="", tag="", state=""):
+        """The test for one record. Every word must appear somewhere in it."""
         wanted = folded(words).split()
 
         def matches(v):
@@ -492,8 +547,39 @@ class Archive:
                 *(x["text"] for x in (made.get("evidence") or {}).get("screen", []))]))
             return (all(w in text for w in wanted) and category in ("", v["category"])
                     and (not tag or tag in v["tags"]) and state in ("", v["state"]))
+        return matches
+
+    def find(self, words="", category="", tag="", state=""):
+        """All that match, complete. What a screen shows comes from page() and home(), whose answers have a limit."""
+        views, matches = self.views(), self.matching(words, category, tag, state)
         return {"videos": [v for v in views if matches(v)], "total": len(views),
                 "categories": sorted({v["category"] for v in views}), "tags": sorted({t for v in views for t in v["tags"]}), "interests": interests(views)}
+
+    def page(self, words="", category="", tag="", state="", limit="", cursor=""):
+        """Part of what find() gives, in the same order. next: the cursor of the page after it, or None."""
+        if not re.fullmatch(r"[1-9][0-9]{0,2}", limit) or int(limit) > PAGE:
+            raise Bad("page", "limit")
+        views, matches = self.views(), self.matching(words, category, tag, state)
+        start = resume(views, cursor) if cursor else 0
+        found = [i for i, v in enumerate(views) if matches(v)]
+        rest = [i for i in found if i >= start]
+        shown = rest[:int(limit)]
+        return {"videos": [small(views[i]) for i in shown], "total": len(views), "matched": len(found), "before": len(found) - len(rest),
+                "next": bookmark(views, shown[-1]) if len(rest) > len(shown) else None,
+                "categories": names(([v["category"]] for v in views), category), "tags": names((v["tags"] for v in views), tag)}
+
+    def home(self):
+        """What the first screen shows: the first few of each row, and how many there are."""
+        views = self.views()
+        check = [i for i, v in enumerate(views) if v["job"] == "failed" or v["state"] in ("pending", "held") or v["newer"] == "pending"]
+        rows = collections.defaultdict(list)
+        for i, v in enumerate(views):
+            rows[v["category"]].append(i)
+        sections = sorted(rows, key=lambda n: (n in LAST, -len(rows[n]), n))
+        liked = sorted((i for i, v in enumerate(views) if v["interest"]), key=lambda i: -views[i]["interest"])
+        shown = {*range(min(SHELF, len(views))), *liked[:SHELF], *check[:SHELF], *(i for n in sections[:SECTIONS_SHOWN] for i in rows[n][:SHELF])}
+        return {"videos": [small(views[i]) for i in sorted(shown)], "total": len(views), "check": len(check),
+                "shelves": sections[:SECTIONS_SHOWN], "more": len(sections[SECTIONS_SHOWN:]), "interests": interests(views)}
 
     # Moving
 
@@ -521,21 +607,22 @@ class Archive:
             elif not video["analyses"]:
                 raise Bad("schema", "$.videos")
         created = dropped = 0
-        for video in body["videos"]:
-            done = self.add(video["url"], video["duration"]) if video["url"] else None
-            for item in video["analyses"]:
-                key = identify(video["url"])[0] if video["url"] else None
-                review = standing(item["review"], item["analysis"], key, video["url"])
-                got = self.take({**item["analysis"], "url": video["url"]}, review and json.dumps(review, ensure_ascii=False))
-                dropped += bool(got["created"] and item["review"] and not review)
-                done = done or got
-            if done["created"]:
-                created += 1
-                self.edit(done["id"], video["edit"])
-                self.learn(done["id"], video.get("title"), video.get("channel"), video.get("tall", 0))
-                if "added" in video:
-                    with self.db() as db:
-                        db.execute("UPDATE videos SET added = ? WHERE id = ?", (video["added"], done["id"]))
+        with self.db():  # All of it or nothing, and written once: a thousand records took a thousand turns at the disk.
+            for video in body["videos"]:
+                done = self.add(video["url"], video["duration"]) if video["url"] else None
+                for item in video["analyses"]:
+                    key = identify(video["url"])[0] if video["url"] else None
+                    review = standing(item["review"], item["analysis"], key, video["url"])
+                    got = self.take({**item["analysis"], "url": video["url"]}, review and json.dumps(review, ensure_ascii=False))
+                    dropped += bool(got["created"] and item["review"] and not review)
+                    done = done or got
+                if done["created"]:
+                    created += 1
+                    self.edit(done["id"], video["edit"])
+                    self.learn(done["id"], video.get("title"), video.get("channel"), video.get("tall", 0))
+                    if "added" in video:
+                        with self.db() as db:
+                            db.execute("UPDATE videos SET added = ? WHERE id = ?", (video["added"], done["id"]))
         return {"created": created, "total": len(body["videos"]), "unapproved": dropped}
 
     def load(self, body):
