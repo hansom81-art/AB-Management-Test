@@ -65,8 +65,10 @@ console.log(JSON.stringify({ odd, held: [...days.values()].flatMap(d => d.runs.f
     def test_private_page_in_a_browser(self):
         if node("-e", "require('playwright')").returncode:
             self.skipTest("Playwright가 없습니다")
-        done = node("tests/work_records.browser.cjs")
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for name in ("work_records", "mine"):
+            with self.subTest(name):
+                done = node(f"tests/{name}.browser.cjs")
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

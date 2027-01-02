@@ -17,11 +17,11 @@ export const SYSTEMS = [
 ];
 
 /** The private shared schedule (#274): the owner's own web app, prototypes/shared-schedule. Registered on the page plan/. */
-export const PLAN = { id: "schedule", name: "실제 공동 일정", text: "승인된 팀원이 함께 쓰는 비공개 일정입니다. 본인의 Google 계정으로만 열립니다.", links: [
+export const PLAN = { id: "schedule", to: "plan/#add=", name: "실제 공동 일정", text: "승인된 팀원이 함께 쓰는 비공개 일정입니다. 본인의 Google 계정으로만 열립니다.", links: [
   { id: "plan", name: "공동 일정 열기", what: "공동 일정 웹 앱", host: "script.google.com", path: SYSTEMS[0].links[0].path }] };
 
 /** The owner's private work records by day (#281): prototypes/work-records. Registered on the page records/. */
-export const RECORDS = { id: "records", name: "실제 개인 업무자료", text: "본인의 Google 계정으로만 열리는 비공개 자료입니다.", links: [
+export const RECORDS = { id: "records", to: "#mine=", name: "실제 개인 업무자료", text: "본인의 Google 계정으로만 열리는 비공개 자료입니다.", links: [
   { id: "days", name: "개인 업무자료 열기", what: "개인 업무자료 웹 앱", host: "script.google.com", path: SYSTEMS[0].links[0].path }] };
 
 /** The address to open, or null when it does not lead to this link's own service. */
@@ -245,11 +245,11 @@ export function connect(up = { href: "#home", name: "홈" }, ask = false) {
 }
 
 /** One link that hands addresses to another device. What follows the # is never sent to a server, and nothing is kept there until the person presses save (#334). */
-const handover = links => `${location.origin}${location.pathname}#add=${encodeURIComponent(Object.values(links).filter(Boolean).join("\n"))}`;
+const handover = (system, links) => `${new URL(system.to ?? "#add=", import.meta.url.replace(/[^/]*$/, ""))}${encodeURIComponent(Object.values(links).filter(Boolean).join("\n"))}`;
 /** The text of such a link, or null for any other place in the app. */
-export function handed(hash) {
-  if (!hash.startsWith("#add=")) return null;
-  try { return decodeURIComponent(hash.slice(5)); } catch { return ""; }
+export function handed(hash, key = "add") {
+  if (!hash.startsWith(`#${key}=`)) return null;
+  try { return decodeURIComponent(hash.slice(key.length + 2)); } catch { return ""; }
 }
 
 export function card(system, tell = () => {}, given = null) {
@@ -266,7 +266,7 @@ export function card(system, tell = () => {}, given = null) {
     const send = el("button", { type: "button" }, "다른 기기로 주소 보내기");
     send.addEventListener("click", async () => {
       const text = system.links.filter(l => links[l.id]).map(l => `${l.name}: ${links[l.id]}`).join("\n")
-        + `\n\n다른 기기에서 이 링크를 열고 저장을 누르면 한 번에 등록됩니다.\n${handover(links)}`;
+        + `\n\n다른 기기에서 이 링크를 열고 저장을 누르면 한 번에 등록됩니다.\n${handover(system, links)}`;
       try {
         if (navigator.share) await navigator.share({ text });
         else await navigator.clipboard.writeText(text);

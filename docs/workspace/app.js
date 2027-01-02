@@ -3,7 +3,7 @@ import { AREAS, HUBS, days, place, when } from "./model.js";
 import { badge, el, soft } from "./ui.js";
 import { links } from "./links.js";
 import { planner } from "./planner.js";
-import { boardApp, connect, handed, planApp, requestApp, systems } from "./systems.js";
+import { RECORDS, boardApp, card, connect, handed, lent, planApp, recordApp, requestApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -15,9 +15,11 @@ const ICONS = {
   lab: "M9.5 3h5M10.5 3v6.5L5 18.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9.5V3M7.8 15h8.4",
   library: "M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20",
   status: "M4 4.5h16v11H4zM9 20h6M12 15.5V20M4 8.5h16M9.5 8.5v7",
+  mine: "M3.5 4.5h17v4h-17zM5 8.5v11h14v-11M9.5 12.5h5",
   manage: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
 };
 let offer = null;
+const MINE = "이과장";
 const chosen = { who: "", origin: "" };
 
 function icon(name) {
@@ -35,17 +37,39 @@ function icon(name) {
  */
 function ledgerCard(h, said) {
   const board = boardApp();
-  const card = el("a", { class: "item", href: board ?? "#ledger" }, icon("status"), el("span", { class: "words" }, el("strong", {}, h.name),
-    soft(`부서별 업무 요청 대장${board ? "(Claude 아티팩트)" : ""}`)));
+  return straight(el("a", { class: "item", href: board ?? "#ledger" }, icon("status"), el("span", { class: "words" }, el("strong", {}, h.name),
+    soft(`부서별 업무 요청 대장${board ? "(Claude 아티팩트)" : ""}`))), boardApp, "#ledger", "업무 대장을", said);
+}
+/** The owner's private records (#392): one press opens the owner's own web app in this window. Google asks who it is; nothing of it is shown or kept here. */
+function mineCard(said) {
+  const app = () => recordApp("");
+  return straight(el("a", { class: "item own", href: app() ?? "#mine" }, icon("mine"), el("span", { class: "words" }, el("strong", {}, MINE),
+    soft(app() ? "내 통화 요약, 업무 기록, 자료, 일정" : "내 업무 아카이브 · 이 기기에서 한 번 연결"))), app, "#mine", `${MINE} 자료를`, said);
+}
+/** A card that opens an address of this device in this window, or the place to register it. */
+function straight(card, address, otherwise, what, said) {
   card.addEventListener("click", event => {
-    const now = boardApp(); // it may have been registered or taken away in another window since
-    card.setAttribute("href", now ?? "#ledger");
+    const now = address(); // it may have been registered or taken away in another window since
+    card.setAttribute("href", now ?? otherwise);
     said.hidden = !now || navigator.onLine;
     if (said.hidden) return;
     event.preventDefault();
-    said.textContent = "인터넷에 연결되어 있지 않아 업무 대장을 열지 못했습니다. 연결한 뒤 다시 눌러 주세요.";
+    said.textContent = `인터넷에 연결되어 있지 않아 ${what} 열지 못했습니다. 연결한 뒤 다시 눌러 주세요.`;
   });
   return card;
+}
+/** Where this device does not know the owner's records yet. No example stands in for them. */
+function mine() {
+  const other = lent(), state = el("p", { class: "notice" }), how = soft("주소는 이미 연결된 기기의 ‘이과장’ 연결 화면에서 ‘다른 기기로 주소 보내기’로 보내거나, 비공개 앱을 열고 주소창에서 복사합니다.");
+  const tell = ({ days }) => {
+    how.hidden = !!days;
+    state.textContent = days ? "이 기기에 연결되어 있습니다. 홈에서 ‘이과장’을 한 번 누르면 바로 열립니다."
+      : "이 기기에는 아직 연결되지 않았습니다. 자료가 없다는 뜻이 아닙니다. 이미 쓰고 있는 비공개 앱의 주소를 한 번만 등록하면 됩니다. 다시 설치하지 않습니다.";
+  };
+  return [el("div", { class: "head" }, el("a", { class: "up", href: "#home" }, "‹ 홈"), el("h2", { class: "title" }, MINE),
+      soft("업무 통화 요약, 날짜별 업무 기록, 자료와 사진의 출처, 업무 지식, 할 일과 일정을 날짜와 낱말로 찾는 본인 전용 공간입니다.")),
+    ...(other ? [] : [state]), card(RECORDS, tell, givenMine), ...(other ? [] : [how]),
+    el("p", { class: "soft" }, "본인의 Google 계정으로 로그인해야 열립니다. ‘본인만 볼 수 있습니다’나 권한이 없다는 화면이 나오면 다른 계정으로 로그인된 것이니 계정을 바꿔 주세요. 이 공개 화면에는 자료가 표시되거나 저장되지 않습니다.")];
 }
 /** Shown where the press leads to Google's ledger, because this device does not know the artifact. */
 function artifactDoor() {
@@ -61,6 +85,7 @@ function home() {
     el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
     el("div", { class: "cards" }, ...Object.entries(HUBS).map(([id, h]) =>
       id === "status" ? ledgerCard(h, said) : el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
+    el("div", { class: "cards" }, mineCard(said)),
     said, artifactDoor(),
     el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "업무 통화와 업무 채팅에서 확인한 일정은 비공개 업무자료에서 확인하세요.",
       under: d => el("a", { class: "more", href: `#records/${d}` }, "이 날의 개인 업무자료") }),
@@ -99,15 +124,17 @@ function area(where) {
   return [head, list.length ? el("ul", { class: "list" }, list) : none(id)];
 }
 
-let given = null, before = { href: "#home", name: "홈" }; // where the ledger was opened from
+let given = null, givenMine = null, before = { href: "#home", name: "홈" }; // where the ledger was opened from
 function draw() {
   given = handed(location.hash);
   if (given !== null) history.replaceState(null, "", "#status"); // the addresses do not stay in the address bar
-  const where = ["#ledger", "#connect"].includes(location.hash) ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
+  givenMine = handed(location.hash, "mine");
+  if (givenMine !== null) history.replaceState(null, "", "#mine");
+  const where = location.hash === "#mine" ? { area: "mine" } : ["#ledger", "#connect"].includes(location.hash) ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
   $("tabs").replaceChildren(el("a", { href: "#home", ...(now === "home" ? { "aria-current": "page" } : {}) }, "홈"));
-  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "ledger" ? [connect(before, location.hash === "#connect")] : HUBS[now] ? hub(now) : area(where)));
-  if (now !== "ledger") before = { href: location.hash || "#home", name: AREAS[now]?.name ?? HUBS[now]?.tab ?? (now === "records" ? "개인 업무자료" : "홈") };
-  document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now])?.name ?? (now === "ledger" ? "업무 대장" : "날짜별 개인 업무자료")} · AB WORKSPACE`;
+  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "mine" ? mine() : now === "ledger" ? [connect(before, location.hash === "#connect")] : HUBS[now] ? hub(now) : area(where)));
+  if (now !== "ledger") before = { href: location.hash || "#home", name: AREAS[now]?.name ?? HUBS[now]?.tab ?? (now === "records" ? "개인 업무자료" : now === "mine" ? MINE : "홈") };
+  document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now])?.name ?? (now === "ledger" ? "업무 대장" : now === "mine" ? MINE : "날짜별 개인 업무자료")} · AB WORKSPACE`;
 }
 
 addEventListener("hashchange", () => {
