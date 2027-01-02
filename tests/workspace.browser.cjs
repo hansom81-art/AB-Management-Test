@@ -542,7 +542,7 @@ async function plans(browser, url) {
     await page.waitForSelector(".planner");
     assert.doesNotMatch(await label("2026-12-28"), /가상 점검/);
     assert.equal(await page.evaluate(() => localStorage.length), 0);
-    assert.equal(await page.getAttribute(".main-plan > .button", "href"), "plan/");
+    assert.equal(await page.locator(".main-plan > .button[href='plan/']").count(), 1);
     assert.deepEqual(page.problems, [], name);
     await page.context().close();
   }
