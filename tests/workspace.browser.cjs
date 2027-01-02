@@ -554,7 +554,7 @@ async function plans(browser, url) {
     await page.waitForSelector(".planner");
     assert.doesNotMatch(await label("2026-12-28"), /가상 점검/);
     assert.equal(await page.evaluate(() => localStorage.length), 0);
-    assert.equal(await page.getAttribute(".main-plan > .button", "href"), "plan/");
+    assert.equal(await page.locator(".main-plan > .button[href='plan/']").count(), 1);
     assert.deepEqual(page.problems, [], name);
     await page.context().close();
   }
@@ -743,8 +743,10 @@ async function main() {
     assert.equal(await page.textContent(".eyebrow"), SUBTITLE);
     // The two menus come first, side by side and whole on the first screen. The calendar is right below and as wide as both (#277).
     const box = async s => page.locator(s).boundingBox(), cal = await box(".planner .month"), menus = await page.$$eval(".cards .item", all => all.map(b => { const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; }));
-    assert.equal(menus.length, 2);
-    const [left, right] = menus, bottom = Math.max(left.bottom, right.bottom);
+    assert.equal(menus.length, 3);
+    // Then 이과장, a whole row under both (#392). `bottom`: where the calendar follows.
+    const [left, right, own] = menus, under = Math.max(left.bottom, right.bottom), bottom = own.bottom;
+    assert.ok(own.y >= under && own.y - under <= 24 && own.x === left.x && Math.abs(own.right - (name === "large" ? left : right).right) < 1, `${name}: 이과장 under the two menus`);
     if (name === "large") assert.ok(left.bottom < right.y, "200% text: one under the other, so that no name is broken");
     else {
       assert.ok(left.y === right.y && left.right < right.x && Math.abs((left.right - left.x) - (right.right - right.x)) < 1, `${name}: side by side and the same size`);

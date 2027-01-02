@@ -13,3 +13,6 @@ body:has(.whole) > :is(header, nav, footer) { display: none; }
 
 /* The way to the staff screen, on the home screen (issue 364). Here for the same reason as the rest of this file. */
 .staff-door { justify-self: start; }
+
+/* The owner's private records (issue 392): a row of its own under the two menus, and the calendar right below it. */
+.cards .own { grid-template-columns: auto minmax(0, 1fr); align-items: center; padding-block: 12px; }
