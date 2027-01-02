@@ -31,7 +31,7 @@ function board(tabs, today) {
       // 2027-12-31 written at the turn of the year means 2026-12-31
       const ahead = /^\d{4}-\d\d-\d\d$/.test(r.date) && Date.parse(r.date) - Date.parse(today) > 30 * 864e5;
       const date = ahead ? `${r.date.slice(0, 4) - 1}${r.date.slice(4)}` : r.date;
-      const dept = deptName(r.dept), key = JSON.stringify([date, dept, squash(r.title)]), nth = (count.get(key) ?? 0) + 1, same = seen.get(key + nth);
+      const dept = deptName(r.dept), key = JSON.stringify([date, dept, squash(r.who), squash(r.title)]), nth = (count.get(key) ?? 0) + 1, same = seen.get(key + nth);
       count.set(key, nth);
       if (same) { if (r.status === "완료" && !closed(same)) same.status = "완료"; if (!same.note) same.note = remark(r.note); continue; }
       seen.set(key + nth, { date, dept, who: whoName(r.who), ext: r.ext, kind: r.kind, title: neat(r.title), status: r.status, note: remark(r.note), month: r.month, moved: /^이월/.test(r.note.trim()), topic: topicOf(r.title) });

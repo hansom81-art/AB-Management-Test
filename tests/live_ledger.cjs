@@ -70,5 +70,7 @@ test("the board: open requests, the same ones before, and what solved them (#402
   assert.deepEqual(d.open.map(r => [r.date, r.title]), [["2027-01-02", "락커 잠김"], ["2027-01-02", "락커 잠김"], ["2026-12-31", "프린터 고장"]]); // two alike on one day are two
   assert.deepEqual([d.stale, d.all.length], [1, 6]);
   assert.deepEqual(tipsOf(pastOf(d.open[0], d.all)), [["연락처", "업체 031-000-0000", "2026-12-01"]]);
+  const two = board([{ name: "a", month: 2, rows: month(ask(1, "2026-12-31", "프린터", { who: "직원 A" })) }, { name: "b", month: 1, rows: month(ask(1, "2026-12-31", "프린터", { who: "직원 B", done: "완료" })) }], "2027-01-02");
+  assert.deepEqual(two.open.map(r => r.who), ["직원 A"]); // another person's finished request does not hide it
   assert.deepEqual(["증정품 전달", "정품 인증 요청", "락커 번호판 교체"].map(topicOf), ["", "윈도우 인증", ""]);
 });
