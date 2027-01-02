@@ -1,17 +1,19 @@
 // The work systems: opens the owner's own ledger, artifact and sheet. This public app holds no real address (#264).
 // The addresses are kept in this browser only and sent nowhere. Other apps on the same github.io address could read them,
 // so nothing is kept but the addresses, and whether the ledger could lately be shown inside (#360): Google and Claude still decide who may open them.
+import { fill, framed } from "./ledgerview.js";
 import { el, soft } from "./ui.js";
 
 const KEEP = "ab-workspace.links";
 /**
  * To add a system, add an entry. A link needs the one host it may lead to and the shape of its path.
+ * `stored`: the address is kept and can be changed or removed, but no button opens it (#394).
  * `page`: the part of the script to open. `door`: the alerts already keep this address on the phone (alert/door.js), so nothing has to be registered there (#271).
  */
 export const SYSTEMS = [
   { id: "requests", name: "업무 협조 관리", text: "현황은 업무 대장에서 보고, 고칠 때는 원본 시트를 엽니다. 업무 대장은 화면을 닫아도 Google에서 자동으로 확인합니다.", links: [
     { id: "ledger", name: "업무 대장 (자동 확인)", what: "업무 요청 웹 앱", host: "script.google.com", path: /^\/(?:a\/macros\/[\w.-]+|macros(?:\/u\/\d+)?)\/s\/[\w-]+\/exec$/, page: "?v=ledger", door: true },
-    { id: "dashboard", name: "관리 대시보드 (Claude)", what: "Claude 아티팩트", host: "claude.ai", path: /^\/(?:[\w-]+\/)*artifacts?\/[\w-]{8,}\/?$/ },
+    { id: "dashboard", name: "관리 대시보드 (Claude)", what: "Claude 아티팩트", stored: true, host: "claude.ai", path: /^\/(?:[\w-]+\/)*artifacts?\/[\w-]{8,}\/?$/ },
     { id: "sheet", name: "원본 업무 시트 (Google Sheets)", what: "Google Sheets", host: "docs.google.com",
       path: /^\/(?:a\/[\w.-]+\/)?spreadsheets\/(?:u\/\d+\/)?d\/[\w-]{20,}(?:\/(?:edit|view|htmlview|preview)?)?$/ }] },
 ];
@@ -72,17 +74,11 @@ export async function requestApp() {
   const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null));
   return found && found.slice(0, -link.page.length);
 }
-/** The owner's Claude artifact, exactly as registered (#377). No official address without claude.ai's own frame or chat is known, so none is made up here. */
+/** The owner's Claude artifact, exactly as registered. Kept, never opened from here: claude.ai shows its chat beside it, and no official address without that is known (#394). */
 export const boardApp = () => load(SYSTEMS[0]).dashboard;
-// Distribution carries only a Claude artifact path in the fragment. Never import account links,
-// spreadsheets, tokens or a user-supplied hostname. Manual choices and staff isolation win.
+// Links sent before #394 carry a Claude artifact path in the fragment. They are still taken. Never import account links,
+// spreadsheets, tokens or a user-supplied hostname from them. Manual choices and staff isolation win.
 const artifactPath = /^(?:(?:public|code)\/)?artifacts?\/[A-Za-z0-9_-]{8,128}\/?$/;
-export function distributionLink(url, base) {
-  const board = check(SYSTEMS[0].links.find(l => l.id === "dashboard"), url);
-  if (!board || lent()) return null;
-  const path = new URL(board).pathname.slice(1);
-  return artifactPath.test(path) ? new URL("./", base).href + "#board=" + path : null;
-}
 export function receiveBoard(hash) {
   if (!hash.startsWith("#board=")) return null;
   if (lent()) return "다른 직원이 로그인한 기기에서는 대장을 변경할 수 없습니다.";
@@ -163,113 +159,62 @@ export function adopt(given) {
   } catch { /* storage refused: the links are still on the staff screen */ }
 }
 
-/**
- * The ledger inside this page, by the way Google documents for it (setXFrameOptionsMode, #277). Google serves it and asks for the login; this page cannot read
- * what is in it. A refused frame looks like a loaded one from here, so it stays out of sight until the ledger says that it is shown: then `seen` is called.
- */
-function framed(url, seen) {
-  const frame = el("iframe", { src: url, title: "업무 대장", tabindex: "-1", "aria-hidden": "true" });
-  const within = source => { for (let w = source, i = 0; w && i < 5; w = w.parent, i++) { if (w === frame.contentWindow) return true; if (w === w.parent) return false; } return false; };
-  const hear = event => {
-    if (!frame.isConnected) return removeEventListener("message", hear); // the person went to another screen
-    if (event.data?.ledger !== "shown" || !/^https:\/\/([\w-]+\.googleusercontent|script\.google)\.com$/.test(event.origin) || !within(event.source)) return;
-    removeEventListener("message", hear);
-    frame.removeAttribute("tabindex"); frame.removeAttribute("aria-hidden");
-    refusals(0);
-    seen();
-  };
-  addEventListener("message", hear);
-  return frame;
-}
-/** How often in a row the ledger could not be shown inside. Given a number, keeps it; what is older than a day does not count. */
-function refusals(set) {
-  const key = "ab-workspace.frame";
-  try {
-    if (set === 0) localStorage.removeItem(key);
-    else if (set) localStorage.setItem(key, JSON.stringify({ n: set, at: Date.now() }));
-    else { const { n, at } = JSON.parse(localStorage.getItem(key)) ?? {}; return Math.abs(Date.now() - at) < 24 * 3600000 ? Number(n) || 0 : 0; }
-  } catch { /* works without it */ }
-  return 0;
-}
-
-/** The ledger at the top of 업무현황 (#277). Once shown, the button fills this window with it (#362). Until then, and where it never comes, it opens Google's own page in a new tab. */
+/** The ledger at the top of 업무현황 (#277). The button fills this window with it (#362), from the start (#394). Where it does not come, the reason stands here, and the full screen has the way on. */
 function live(patience = 15000) {
   const box = el("section", { class: "panel live", "aria-label": "업무 대장", hidden: "" }), said = el("p", { class: "soft", role: "status" });
-  let go = null;
   let frame = null, timer = 0;
   box.set = url => {
     if (url === (frame?.src ?? null)) return;
     clearTimeout(timer);
     box.classList.remove("shown"); box.hidden = !url; frame = null; box.replaceChildren();
     if (!url) return;
-    frame = framed(url, () => { clearTimeout(timer); box.classList.add("shown"); said.textContent = ""; said.hidden = true; const big = el("a", { class: "button", href: "#ledger" }, "업무 대장 크게 열기"); go.replaceWith(big); go = big; });
-    go = el("a", { class: "button", href: url, target: "_blank", rel: "noopener noreferrer" }, "업무 대장 열기"); said.hidden = false; said.textContent = "업무 대장을 불러오는 중입니다.";
-    timer = setTimeout(() => said.replaceChildren("이 화면 안에 업무 대장을 표시하지 못했습니다. 위 버튼을 한 번 누르면 열립니다. 업무 요청 코드가 이전 버전이거나, Google에 로그인하지 않았거나, 브라우저가 다른 사이트의 쿠키를 막은 경우입니다. 이렇게 열리는 Google의 화면에는 위에 Google 안내문이 나옵니다. ",
+    frame = framed(url, () => { clearTimeout(timer); box.classList.add("shown"); said.textContent = ""; said.hidden = true; });
+    said.hidden = false; said.textContent = "업무 대장을 불러오는 중입니다.";
+    timer = setTimeout(() => said.replaceChildren("이 화면 안에 업무 대장을 표시하지 못했습니다. 업무 요청 코드가 이전 버전이거나, Google에 로그인하지 않았거나, 브라우저가 다른 사이트의 쿠키를 막은 경우입니다. 위 버튼을 누르면 다시 시도하거나 Google에서 로그인할 수 있습니다. ",
       el("a", { href: "alert/#update" }, "코드 바꾸는 방법")), patience);
-    box.append(el("h3", {}, "업무 대장"), go, said, frame);
+    box.append(el("h3", {}, "업무 대장"), el("a", { class: "button", href: "#ledger" }, "업무 대장 크게 열기"), said, frame);
   };
   return box;
 }
 
 /**
- * The ledger over the whole window, without leaving this app (#360): Google's own page puts a notice above it, and this one is not that page.
- * Whether Google also leaves the notice out inside can only be seen with a real account. Nothing here covers or cuts it.
- * Where the ledger does not come (older script, login that ran out, cookies refused), its own address opens in this window, as before (#358).
- * After two refusals in a row that is done at once, for a day.
- */
-function fill(box, url, up) {
-  const before = refusals(), direct = () => location.replace(url);
-  if (before >= 2) return direct();
-  let timer = 0;
-  const wait = ms => { clearTimeout(timer); timer = setTimeout(() => { if (box.isConnected) { refusals(before + 1); direct(); } }, ms); };
-  const now = el("button", { type: "button" }, "기다리지 않고 바로 열기");
-  now.addEventListener("click", direct);
-  const waiting = el("div", { class: "waiting" }, el("p", { role: "status" }, "업무 대장을 불러오는 중입니다."), now);
-  const frame = framed(url, () => { clearTimeout(timer); box.classList.add("shown"); waiting.remove(); frame.focus(); });
-  frame.addEventListener("load", () => { if (!box.classList.contains("shown")) wait(10000); }, { once: true }); // a refusal comes quickly, a sleeping script does not
-  box.className = "whole";
-  box.replaceChildren(el("a", { class: "up", href: up.href }, `‹ ${up.name}`), waiting, frame);
-  wait(20000);
-}
-
-/**
- * Google's ledger where this device knows it (#360), and otherwise, or when asked for (`ask`), the place that takes an address once (#358, #377).
+ * Google's ledger where this device knows it (#360), and otherwise the place that takes its address once (#358, #394).
  * It takes the address once. Going back from the ledger leads to the screen it was opened from (`up`): its own address, where needed, replaces this place in the history.
  */
-export function connect(up = { href: "#home", name: "홈" }, ask = false) {
+export function connect(up = { href: "#home", name: "홈" }) {
   const [system] = SYSTEMS, box = el("section", { class: "panel system connect", "aria-label": "업무 대장 연결" }, soft("업무 대장을 여는 중입니다."));
   ledgerApp().then(url => {
     if (!box.isConnected) return; // the person went to another screen
-    if (url && !ask) return fill(box, url, up);
+    if (url) return fill(box, url, up);
     if (lent()) return box.replaceWith(lentCard("업무 대장"));
     const { dashboard } = load(system), said = el("p", { class: "soft", role: "status" });
     const paste = el("textarea", { rows: "3", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "주소가 들어 있는 글을 그대로 붙여 넣으세요" });
-    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "Claude 아티팩트 주소 또는 업무 요청 웹 앱 주소", paste), el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장하고 대장 열기")));
+    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "업무 요청 웹 앱 주소", paste), el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장하고 대장 열기")));
     form.addEventListener("submit", event => {
       event.preventDefault();
       const found = find(system, paste.value), app = found.ledger?.split("?")[0];
       // The owner's other two web apps have addresses of the same shape.
       const other = [planApp(), load(RECORDS).days].some(o => o && o.split(/[?#]/)[0] === app);
       if (other) delete found.ledger;
-      if (!found.dashboard && !found.ledger) said.textContent = other ? "공동 일정이나 개인 업무자료의 주소입니다. 업무 요청의 주소를 넣어 주세요." : "주소를 찾지 못했습니다. claude.ai의 아티팩트 주소나, script.google.com으로 시작하고 /exec가 들어 있는 주소 하나를 넣어 주세요.";
+      if (!found.ledger) said.textContent = other ? "공동 일정이나 개인 업무자료의 주소입니다. 업무 요청의 주소를 넣어 주세요." : `${found.dashboard ? "Claude 대장의 주소는 대화창과 함께 열려 여기서 쓰지 않습니다." : "주소를 찾지 못했습니다."} script.google.com으로 시작하고 /exec가 들어 있는 주소 하나를 넣어 주세요.`;
       else if (!save(system, { ...load(system), ...found })) said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.";
-      else return found.dashboard ? location.replace(found.dashboard) : fill(box, found.ledger, up); // the artifact first, as on the home screen
+      else return fill(box, found.ledger, up);
       paste.focus();
     });
     box.replaceChildren(el("h3", {}, "이 기기에서 처음 한 번만 연결하면 됩니다"),
-      el("p", {}, "다음부터는 홈에서 한 번 누르면 바로 열립니다. 둘 다 등록하면 Claude 아티팩트가 열립니다."),
-      el("ul", {}, el("li", {}, "Claude 아티팩트: claude.ai의 내 아티팩트 목록에서 ‘업무협조 요청 대장 (자동 갱신)’을 열고, 그 주소를 복사해 붙여 넣으세요. 거기서 ‘AB WORKSPACE에 등록’을 눌러도 됩니다."),
-        el("li", {}, "Google 업무 대장: 업무 요청 화면의 주소를 붙여 넣으세요. 업무 요청 알림을 받는 휴대폰은 다음 알림이 오면 저절로 연결됩니다."),
-        el("li", {}, "이미 연결된 기기가 있으면 ‘다른 기기로 주소 보내기’로 받은 글을 그대로 붙여 넣어도 됩니다.")),
-      form, said,
-      ...(dashboard ? [el("p", { class: "soft" }, "이 기기에는 Claude 대장이 등록되어 있습니다. 넓은 화면에서는 Claude 대화창이 함께 나올 수 있습니다."),
-        el("a", { class: "button", href: dashboard, target: "_blank", rel: "noopener noreferrer" }, "Claude 대장 열기")] : []));
+      el("p", {}, `다음부터는 홈에서 한 번 누르면 업무 대장만 화면 전체에 열립니다.${dashboard ? " 이 기기에는 Claude 대장의 주소만 있습니다. 그 주소는 claude.ai의 대화창과 함께 열리므로 지우지 않고 보관만 합니다." : ""}`),
+      el("ul", {}, el("li", {}, "붙여 넣지 않는 방법: 대장이 열리는 기기의 홈에서 ‘내 다른 기기로 대장 보내기’를 누르고, 보낸 링크를 이 기기에서 열어 저장을 누르세요."),
+        el("li", {}, "업무 요청 알림을 받는 휴대폰은 다음 알림이 오면 저절로 연결됩니다."),
+        el("li", {}, "업무 요청 화면의 주소를 아래에 붙여 넣어도 됩니다.")),
+      form, said);
   });
   return box;
 }
 
 /** One link that hands addresses to another device. What follows the # is never sent to a server, and nothing is kept there until the person presses save (#334). */
 const handover = (system, links) => `${new URL(system.to ?? "#add=", import.meta.url.replace(/[^/]*$/, ""))}${encodeURIComponent(Object.values(links).filter(Boolean).join("\n"))}`;
+/** The ledger for the owner's other devices (#394): this device's addresses in one link. Null where it does not know the ledger. */
+export async function ledgerLink() { const ledger = await ledgerApp(); return ledger && handover(SYSTEMS[0], { ...load(SYSTEMS[0]), ledger }); }
 /** The text of such a link, or null for any other place in the app. */
 export function handed(hash, key = "add") {
   if (!hash.startsWith(`#${key}=`)) return null;
@@ -283,7 +228,7 @@ export function card(system, tell = () => {}, given = null) {
   let known = {}; // what this phone's alerts remember
 
   function show(message = "", focus = false) {
-    const saved = load(system), links = Object.fromEntries(system.links.map(l => [l.id, saved[l.id] ?? known[l.id] ?? null])), missing = system.links.filter(l => !links[l.id]);
+    const saved = load(system), links = Object.fromEntries(system.links.map(l => [l.id, saved[l.id] ?? known[l.id] ?? null])), open = system.links.filter(l => !l.stored), missing = open.filter(l => !links[l.id]);
     const set = el("button", { type: "button" }, Object.values(saved).some(Boolean) ? "링크 수정·삭제" : "링크 등록");
     set.addEventListener("click", () => edit(saved));
     // The addresses are private, so the person hands them to their other device. Pasting that text there registers all of them.
@@ -300,13 +245,14 @@ export function card(system, tell = () => {}, given = null) {
     said.textContent = message;
     tell(links);
     box.replaceChildren(el("h3", {}, system.name), soft(system.text),
-      el("div", { class: "launch" }, system.links.map(l => (links[l.id]
+      el("div", { class: "launch" }, open.map(l => (links[l.id]
         // The ledger opens inside this app, and goes to its own address by itself where it cannot be shown (#362).
         ? el("a", { class: "button", ...(l.id === "ledger" ? { href: "#ledger" } : { href: links[l.id], target: "_blank", rel: "noopener noreferrer" }) }, l.name)
         : el("button", { type: "button", disabled: "" }, l.name)))),
       ...(missing.length ? [el("p", { class: "notice" }, `이 기기에 등록하지 않은 링크: ${missing.map(l => l.name).join(", ")}. 아래 버튼에서 한 번 등록하면 바로 열 수 있습니다.${links.ledger === null
-        ? " 업무 대장은 알림을 받는 휴대폰의 이 화면에서 ‘다른 기기로 주소 보내기’로 받은 글이나, 업무 요청 화면을 연 창의 주소를 붙여 넣으면 됩니다." : ""}${links.dashboard === null ? " 관리 대시보드는 claude.ai의 내 아티팩트 목록에서 ‘업무협조 요청 대장 (자동 갱신)’을 열고 ‘AB WORKSPACE에 등록’을 누르면 됩니다." : ""}`)] : []),
-      set, ...(missing.length < system.links.length ? [send] : []), said);
+        ? " 업무 대장은 알림을 받는 휴대폰의 이 화면에서 ‘다른 기기로 주소 보내기’로 받은 글이나, 업무 요청 화면을 연 창의 주소를 붙여 넣으면 됩니다." : ""}`)] : []),
+      set, ...(missing.length < open.length ? [send] : []),
+      ...(system.links.some(l => l.stored && links[l.id]) ? [soft("Claude 대장의 주소도 이 기기에 그대로 보관되어 있습니다. 대화창과 함께 열리므로 여는 버튼은 두지 않습니다.")] : []), said);
     if (focus) set.focus();
   }
 

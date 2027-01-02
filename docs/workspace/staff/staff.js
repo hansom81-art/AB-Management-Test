@@ -1,5 +1,6 @@
 // The staff screen (#364, docs/staff-login.md). It shows what the server gives this account and decides nothing about permissions.
 // What was received stays in memory only: nothing about work is written to this device.
+import { fill } from "../ledgerview.js";
 import { planner } from "../planner.js";
 import { replay, seoul } from "../schedule.js";
 import { badge, el, soft } from "../ui.js";
@@ -96,8 +97,11 @@ function enter(answer) {
   me = answer.me; links = answer.links ?? {};
   $("who").textContent = `${me.name} · ${me.email}${me.role === "admin" ? " · 관리자" : ""}`;
   $("out").hidden = false;
-  history.replaceState({ screen: screens()[0]?.[0] }, "");
-  show(screens()[0]?.[0]);
+  const first = screens()[0]?.[0], next = screens()[1]?.[0];
+  // The ledger has the whole window (#394), so the screen with the menu is put behind it, once: going back leads there and not out of the app.
+  if (first !== "ledger") history.replaceState({ screen: first }, "");
+  else if (history.state?.screen !== "ledger") { history.replaceState({ screen: next }, ""); history.pushState({ screen: "ledger" }, ""); }
+  show(first);
   clearInterval(beat);
   beat = setInterval(() => { if (!document.hidden) renew(); }, 60000);
 }
@@ -140,8 +144,8 @@ addEventListener("pageshow", event => { if (event.persisted) start(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renew(); });
 
 // ---- The screens ----
-const ALL = { status: ["업무현황", status], request: ["업무 요청", request], plan: ["공동 일정", plan], journal: ["내 일지", diary], admin: ["관리", admin] };
-const screens = () => Object.entries(ALL).filter(([id]) => (id === "admin" ? me.role === "admin" : me.can.includes(id)));
+const ALL = { ledger: ["업무 대장", ledger], status: ["업무현황", status], request: ["업무 요청", request], plan: ["공동 일정", plan], journal: ["내 일지", diary], admin: ["관리", admin] };
+const screens = () => Object.entries(ALL).filter(([id]) => (id === "ledger" ? links.ledger : id === "admin" ? me.role === "admin" : me.can.includes(id)));
 function show(id) {
   const mine = ++turn, found = screens().find(([k]) => k === id);
   screen = id;
@@ -171,6 +175,12 @@ const facts = r => el("dl", { class: "facts" }, [["부서", r.dept], ["요청일
 const askLine = a => el("li", {}, el("details", {}, el("summary", {}, el("span", { class: "words" }, badge([{ 완료: "원본 등록됨", 대기: "원본 등록 대기", "쓰는 중": "원본 등록 확인 중" }[a.sent] ?? "접수", a.sent === "완료" ? "ok" : a.sent ? "ask" : "go"]), el("strong", {}, a.title),
   soft([a.dept, a.person, seoul(Date.parse(a.at))].filter(Boolean).join(" · ")))), el("div", { class: "body" }, facts({ place: a.place, due: a.due, detail: a.detail }))));
 
+/** The owner's ledger over the whole window, on every device with nothing to register (#394). Its address comes from the server, for the owner's account only, and is not kept here. */
+async function ledger() {
+  const box = el("section");
+  view.replaceChildren(box);
+  fill(box, `${links.ledger}?v=ledger`, { href: location.hash, name: "직원 화면", go: () => { history.pushState({ screen: "status" }, ""); show("status"); } });
+}
 async function status(mine) {
   const got = await fetchFor(mine, "status");
   if (!got) return;
@@ -192,10 +202,10 @@ async function status(mine) {
 }
 /** The owner's own private apps, sent by the server to the owner's account only. */
 function owned() {
-  const names = { ledger: ["업무 대장", "?v=ledger"], dashboard: ["Claude 대시보드", ""], sheet: ["원본 업무 시트", ""], plan: ["공동 일정 웹 앱", ""], days: ["개인 업무자료", ""] };
+  const names = { sheet: "원본 업무 시트", plan: "공동 일정 웹 앱", days: "개인 업무자료" }; // the ledger has its own tab, and Claude's shows its chat beside it (#394)
   const list = Object.entries(names).filter(([id]) => links[id]);
   return list.length ? [el("section", { class: "panel system", "aria-label": "내 비공개 바로가기" }, el("h3", {}, "내 비공개 바로가기"), soft("소유자 계정에만 나옵니다."),
-    el("div", { class: "launch" }, list.map(([id, [name, page]]) => el("a", { class: "button", href: links[id] + page, target: "_blank", rel: "noopener noreferrer" }, name))))] : [];
+    el("div", { class: "launch" }, list.map(([id, name]) => el("a", { class: "button", href: links[id], target: "_blank", rel: "noopener noreferrer" }, name))))] : [];
 }
 
 async function request(mine) {

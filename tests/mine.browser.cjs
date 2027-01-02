@@ -164,17 +164,19 @@ const server = http.createServer((request, reply) => {
   await second.goto(`${url}plan/#add=${encodeURIComponent(APP)}`);
   await second.click("button[type=submit]");
   assert.deepEqual(await second.evaluate(k => JSON.parse(localStorage.getItem(k)), KEEP), { records: { days: APP }, schedule: { plan: APP } });
-  // The link that hands the board to the team (#393) and the owner's records keep apart, whichever comes first.
+  // A link sent before #394 with the board (#393) and the owner's records keep apart, whichever comes first.
   const BOARD = "artifact/SYNTHETICsynthetic1234", all = { records: { days: APP }, schedule: { plan: APP }, requests: { dashboard: `https://claude.ai/${BOARD}` } };
   await second.goto("about:blank"); await second.goto(`${url}#board=${BOARD}`);
   await second.waitForSelector(CARD);
   assert.deepEqual(await second.evaluate(k => JSON.parse(localStorage.getItem(k)), KEEP), all);
   assert.equal(await second.getAttribute(CARD, "href"), `${APP}?d=`);
-  assert.equal(await second.getAttribute(".cards .item", "href"), all.requests.dashboard);
+  assert.equal(await second.getAttribute(".cards .item", "href"), "#ledger"); // the board is kept and not opened (#394)
   await second.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await second.click("text=앱 배포 링크 복사");
+  await second.evaluate(a => self.requestDoor.set(a), `${APP}-ledger`.replace("/exec-ledger", "-ledger/exec")); await second.reload();
+  await second.click("text=내 다른 기기로 대장 보내기");
   await second.waitForSelector("text=복사했습니다");
-  assert.equal(await second.evaluate(() => navigator.clipboard.readText()), `${url}#board=${BOARD}`, "no address of the records");
+  const given = decodeURIComponent(await second.evaluate(() => navigator.clipboard.readText()));
+  assert.ok(given.includes("-ledger/exec?v=ledger") && !given.split("\n").some(l => l.endsWith(APP)), "no address of the records");
   const third = await open(OWNER, 1280);
   await third.goto("about:blank"); await third.goto(`${url}#board=${BOARD}`);
   await third.waitForSelector(CARD);

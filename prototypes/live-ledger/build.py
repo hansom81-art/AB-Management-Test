@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Joins core.js and page.html. The sheet's address is given when publishing and never kept in the repository. See docs/live-ledger.md."""
 import argparse
+import json
 import pathlib
 import re
 
 HERE = pathlib.Path(__file__).parent
 
 
-def join(file="", old="", own=""):
+def join(file="", old="", own="", site=""):
+    """`site`: the staff screen's own address, once one is approved. The ledger may then be shown there too (#394). Until then nothing of the page changes."""
     text = (HERE / "page.html").read_text()
+    if site:
+        for before, after in {"INSIDE = TOP === HOME;": f"INSIDE = [HOME, {json.dumps(site)}].includes(TOP);", 'postMessage({ ledger: "shown" }, HOME)': 'postMessage({ ledger: "shown" }, TOP)'}.items():
+            assert text.count(before) == 1, before
+            text = text.replace(before, after)
     core = re.sub(r"\nif \(typeof module.*\n", "\n", (HERE / "core.js").read_text())
     for name, value in {"/*CORE*/": core, "/*FILE*/": file, "/*OLD*/": old, "/*OWN*/": own}.items():
         assert text.count(name) == 1, name

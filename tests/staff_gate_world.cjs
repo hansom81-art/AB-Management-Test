@@ -69,7 +69,7 @@ function world(home = HOME) {
     const owner = w.login(w.people.owner).session;
     const add = (email, name, more) => w.post("member", { session: owner, member: { email, name, dept: "가상 1부서", role: "member", on: true, can: ["request", "status", "plan", "journal"], scope: [], ...more } });
     add(w.people.a.email, "직원 가", { scope: ["가상 1부서"] }); add(w.people.b.email, "직원 나");
-    w.post("connect", { session: owner, requests: `https://docs.google.com/spreadsheets/d/${REQUESTS}/edit`, plan: `https://docs.google.com/spreadsheets/d/${PLANS}/edit`, links: { ledger: "https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec" } });
+    w.post("connect", { session: owner, requests: `https://docs.google.com/spreadsheets/d/${REQUESTS}/edit`, plan: `https://docs.google.com/spreadsheets/d/${PLANS}/edit`, links: { ledger: "https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec", dashboard: "https://claude.ai/artifact/SYNTHETIC-BOARD", days: "https://script.google.com/macros/s/SYNTHETIC-DAYS/exec" } });
     w.owner = owner;
     return w;
   };

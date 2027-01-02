@@ -3,7 +3,7 @@ import { AREAS, HUBS, days, place, when } from "./model.js";
 import { badge, el, soft } from "./ui.js";
 import { links } from "./links.js";
 import { planner } from "./planner.js";
-import { RECORDS, boardApp, card, connect, distributionLink, handed, lent, planApp, receiveBoard, recordApp, requestApp, systems } from "./systems.js";
+import { RECORDS, card, connect, handed, ledgerLink, lent, planApp, receiveBoard, recordApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -30,16 +30,6 @@ function icon(name) {
   return svg;
 }
 
-
-/**
- * One press opens the owner's Claude artifact itself, in this window, so that going back leads here (#377). How claude.ai lays out its page is up to claude.ai.
- * Where this device does not know it, #ledger shows Google's ledger, or takes an address once (#358, #360).
- */
-function ledgerCard(h, said) {
-  const board = boardApp();
-  return straight(el("a", { class: "item", href: board ?? "#ledger" }, icon("status"), el("span", { class: "words" }, el("strong", {}, h.name),
-    soft(`부서별 업무 요청 대장${board ? "(Claude 아티팩트)" : ""}`))), boardApp, "#ledger", "업무 대장을", said);
-}
 /** The owner's private records (#392): one press opens the owner's own web app in this window. Google asks who it is; nothing of it is shown or kept here. */
 function mineCard(said) {
   const app = () => recordApp("");
@@ -71,30 +61,24 @@ function mine() {
     ...(other ? [] : [state]), card(RECORDS, tell, givenMine), ...(other ? [] : [how]),
     el("p", { class: "soft" }, "본인의 Google 계정으로 로그인해야 열립니다. ‘본인만 볼 수 있습니다’나 권한이 없다는 화면이 나오면 다른 계정으로 로그인된 것이니 계정을 바꿔 주세요. 이 공개 화면에는 자료가 표시되거나 저장되지 않습니다.")];
 }
-/** Shown where the press leads to Google's ledger, because this device does not know the artifact. */
-function artifactDoor() {
-  const door = el("a", { class: "button artifact-door", href: "#connect", hidden: "" }, "Claude 아티팩트로 바로 열리게 연결하기");
-  if (!boardApp()) requestApp().then(app => { door.hidden = !app; });
-  return door;
-}
-function shareBoard() {
-  if (!boardApp()) return null;
-  const button = el("button", { type: "button" }, "앱 배포 링크 복사");
-  const result = el("div", { role: "status", class: "soft" });
+/** One press hands the ledger to the owner's other device, where one press keeps it (#394). Only where this device knows the ledger. */
+function shareLedger() {
+  const button = el("button", { type: "button" }, "내 다른 기기로 대장 보내기"), said = el("div", { role: "status", class: "soft" }), box = el("div", { class: "bar share-ledger", hidden: "" }, button, said);
+  let url = null;
+  ledgerLink().then(link => { url = link; box.hidden = !link; });
   button.addEventListener("click", async () => {
-    const url = distributionLink(boardApp(), location.href);
-    if (!url) { result.textContent = "이 주소로는 배포할 수 없습니다."; return; }
     try {
-      await navigator.clipboard.writeText(url);
-      result.textContent = "복사했습니다. 업무 대장 열람 권한이 있는 팀원에게만 보내세요.";
-    } catch {
-      const field = el("input", { type: "text", readonly: "", "aria-label": "앱 배포 링크" });
-      field.value = url;
-      result.replaceChildren("복사해서 권한이 있는 팀원에게만 보내세요.", field);
+      if (navigator.share) await navigator.share({ url }); else await navigator.clipboard.writeText(url);
+      said.textContent = `${navigator.share ? "보냈습니다" : "링크를 복사했습니다"}. 다른 기기에서 열고 ‘저장’을 한 번 누르면 됩니다. 비공개 주소가 들어 있으니 본인에게만 보내세요.`;
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      const field = el("input", { type: "text", readonly: "", "aria-label": "대장 링크" });
+      field.value = field.defaultValue = url; // nothing typed here could be lost (update.js)
+      said.replaceChildren("복사해서 본인에게만 보내세요.", field);
       field.select();
     }
   });
-  return el("div", { class: "bar" }, button, result);
+  return box;
 }
 
 function home() {
@@ -104,15 +88,16 @@ function home() {
   return [el("div", { class: "home" },
     el("div", { class: "head" }, el("p", { class: "eyebrow" }, "AI FACILITY CREW"), el("h2", { class: "title" }, "함께 만드는 더 나은 업무.")),
     el("div", { class: "cards" }, ...Object.entries(HUBS).map(([id, h]) =>
-      id === "status" ? ledgerCard(h, said) : el("a", { class: "item", href: `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(h.text))))),
+      // The ledger alone, over the whole window of this app (#360). claude.ai would show its chat beside it, so no press leads there (#394).
+      el("a", { class: "item", href: id === "status" ? "#ledger" : `#${id}` }, icon(id), el("span", { class: "words" }, el("strong", {}, h.name), soft(id === "status" ? "부서별 업무 요청 대장" : h.text))))),
     el("div", { class: "cards" }, mineCard(said)),
-    said, artifactDoor(),
+    said,
     el("div", { class: "main-plan" }, planner({ store: plans, others, cases: shown.cases, hint: "업무 통화와 업무 채팅에서 확인한 일정은 비공개 업무자료에서 확인하세요.",
       under: d => el("a", { class: "more", href: `#records/${d}` }, "이 날의 개인 업무자료") }),
       el("a", { class: "button", href: "#records" }, "내 업무 통화·채팅 기록"),
       el("a", { class: "button", href: "#status" }, "업무일지·프로젝트"),
       real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")),
-    shareBoard(),
+    shareLedger(),
     el("a", { class: "button staff-door", href: "staff/" }, "직원 로그인 (Google)"))];
 }
 const menu = list => el("ul", { class: "list" }, list.map(([href, name, text]) => el("li", {}, el("a", { class: "row", href }, el("span", { class: "words" }, el("strong", {}, name), soft(text))))));
@@ -153,9 +138,9 @@ function draw() {
   if (given !== null) history.replaceState(null, "", "#status"); // the addresses do not stay in the address bar
   givenMine = handed(location.hash, "mine");
   if (givenMine !== null) history.replaceState(null, "", "#mine");
-  const where = location.hash === "#mine" ? { area: "mine" } : ["#ledger", "#connect"].includes(location.hash) ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
+  const where = location.hash === "#mine" ? { area: "mine" } : location.hash === "#ledger" ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
   $("tabs").replaceChildren(el("a", { href: "#home", ...(now === "home" ? { "aria-current": "page" } : {}) }, "홈"));
-  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "mine" ? mine() : now === "ledger" ? [connect(before, location.hash === "#connect")] : HUBS[now] ? hub(now) : area(where)));
+  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "mine" ? mine() : now === "ledger" ? [connect(before)] : HUBS[now] ? hub(now) : area(where)));
   if (distribution) $("view").prepend(el("p", { class: "notice", role: "alert" }, distribution));
   if (now !== "ledger") before = { href: location.hash || "#home", name: AREAS[now]?.name ?? HUBS[now]?.tab ?? (now === "records" ? "개인 업무자료" : now === "mine" ? MINE : "홈") };
   document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now])?.name ?? (now === "ledger" ? "업무 대장" : now === "mine" ? MINE : "날짜별 개인 업무자료")} · AB WORKSPACE`;

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The one page of this app that sends anything: to the owner's own Apps Script, to Google's sign-in, and to the person's own Drive. No manifest here:
      a shortcut on the home screen then keeps the whole start address, also where it has its own storage. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/ https://www.googleapis.com; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/ https://www.googleapis.com; frame-src https://accounts.google.com/gsi/ https://script.google.com; base-uri 'none'; form-action 'none'">
 <!-- Google's button needs to know the site. It never gets the part after #. -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="robots" content="noindex, nofollow">
@@ -16,6 +16,7 @@
 <link rel="apple-touch-icon" href="../icons/ab-3-192.png">
 <link rel="stylesheet" href="../base.css">
 <link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../ledger.css">
 <link rel="stylesheet" href="staff.css">
 <script type="module" src="staff.js"></script>
 </head>
