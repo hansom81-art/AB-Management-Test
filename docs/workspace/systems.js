@@ -178,43 +178,52 @@ function live(patience = 15000) {
 }
 
 /**
- * Google's ledger where this device knows it (#360), and otherwise the place that takes its address once (#358, #394).
- * It takes the address once. Going back from the ledger leads to the screen it was opened from (`up`): its own address, where needed, replaces this place in the history.
+ * Google's ledger where this device knows it (#360). Otherwise why it cannot open here, and how the address gets here once (#358, #394).
+ * Going back from the ledger leads to the screen it was opened from (`up`). `given`: what a link from the owner's other device brought.
  */
-export function connect(up = { href: "#home", name: "홈" }) {
+export function connect(up = { href: "#home", name: "홈" }, given = null) {
   const [system] = SYSTEMS, box = el("section", { class: "panel system connect", "aria-label": "업무 대장 연결" }, soft("업무 대장을 여는 중입니다."));
   ledgerApp().then(url => {
     if (!box.isConnected) return; // the person went to another screen
-    if (url) return fill(box, url, up);
     if (lent()) return box.replaceWith(lentCard("업무 대장"));
-    const { dashboard } = load(system), said = el("p", { class: "soft", role: "status" });
+    const said = el("p", { class: "soft", role: "status" });
+    /** The ledger's address in a text, unless it is another of the owner's web apps: those have addresses of the same shape. */
+    const read = text => { const { ledger } = find(system, text), app = ledger?.split("?")[0]; return [planApp(), load(RECORDS).days].some(o => o && o.split(/[?#]/)[0] === app) ? { other: true } : { ledger }; };
+    const keep = ledger => { // the other addresses of this device stay
+      if (save(system, { ...load(system), ledger })) fill(box, ledger, up);
+      else said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.";
+    };
+    const press = (text, does, more = {}) => { const b = el("button", { type: "button", ...more }, text); b.addEventListener("click", does); return b; };
+    const sent = given === null ? null : read(given).ledger;
+    if (url && (!sent || sent === url)) return fill(box, url, up);
+    // Anybody could make such a link, so an address this device does not know waits for one press.
+    if (sent) return box.replaceChildren(el("h3", {}, url ? "이 기기에는 다른 대장이 연결되어 있습니다" : "이 기기에서 업무 대장 열기"),
+      el("p", {}, `본인의 다른 기기에서 보낸 링크가 맞을 때만 ${url ? "바꾸세요" : "누르세요"}. ${url ? "" : "다음부터는 홈에서 한 번 누르면 바로 열립니다."}`),
+      el("div", { class: "bar" }, url ? press("쓰던 대장 열기", () => fill(box, url, up), { class: "main" }) : null, press(url ? "받은 대장으로 바꾸고 열기" : "저장하고 대장 열기", () => keep(sent), url ? {} : { class: "main" })), said);
     const paste = el("textarea", { rows: "3", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "주소가 들어 있는 글을 그대로 붙여 넣으세요" });
-    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "업무 요청 웹 앱 주소", paste), el("div", { class: "bar" }, el("button", { type: "submit", class: "main" }, "저장하고 대장 열기")));
+    const form = el("form", { class: "links-form", novalidate: "" }, el("label", {}, "업무 요청 웹 앱 주소", paste), el("div", { class: "bar" }, el("button", { type: "submit" }, "저장하고 대장 열기")));
     form.addEventListener("submit", event => {
       event.preventDefault();
-      const found = find(system, paste.value), app = found.ledger?.split("?")[0];
-      // The owner's other two web apps have addresses of the same shape.
-      const other = [planApp(), load(RECORDS).days].some(o => o && o.split(/[?#]/)[0] === app);
-      if (other) delete found.ledger;
-      if (!found.ledger) said.textContent = other ? "공동 일정이나 개인 업무자료의 주소입니다. 업무 요청의 주소를 넣어 주세요." : `${found.dashboard ? "Claude 대장의 주소는 대화창과 함께 열려 여기서 쓰지 않습니다." : "주소를 찾지 못했습니다."} script.google.com으로 시작하고 /exec가 들어 있는 주소 하나를 넣어 주세요.`;
-      else if (!save(system, { ...load(system), ...found })) said.textContent = "이 브라우저가 저장을 막아 등록하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.";
-      else return fill(box, found.ledger, up);
+      const { ledger, other } = read(paste.value);
+      if (ledger) return keep(ledger);
+      said.textContent = other ? "공동 일정이나 개인 업무자료의 주소입니다. 업무 요청의 주소를 넣어 주세요."
+        : `${find(system, paste.value).dashboard ? "Claude 대장의 주소는 대화창과 함께 열려 여기서 쓰지 않습니다." : "주소를 찾지 못했습니다."} script.google.com으로 시작하고 /exec가 들어 있는 주소 하나를 넣어 주세요.`;
       paste.focus();
     });
-    box.replaceChildren(el("h3", {}, "이 기기에서 처음 한 번만 연결하면 됩니다"),
-      el("p", {}, `다음부터는 홈에서 한 번 누르면 업무 대장만 화면 전체에 열립니다.${dashboard ? " 이 기기에는 Claude 대장의 주소만 있습니다. 그 주소는 claude.ai의 대화창과 함께 열리므로 지우지 않고 보관만 합니다." : ""}`),
-      el("ul", {}, el("li", {}, "붙여 넣지 않는 방법: 대장이 열리는 기기의 홈에서 ‘내 다른 기기로 대장 보내기’를 누르고, 보낸 링크를 이 기기에서 열어 저장을 누르세요."),
-        el("li", {}, "업무 요청 알림을 받는 휴대폰은 다음 알림이 오면 저절로 연결됩니다."),
-        el("li", {}, "업무 요청 화면의 주소를 아래에 붙여 넣어도 됩니다.")),
-      form, said);
+    if (given !== null) said.textContent = "받은 링크에서 업무 대장의 주소를 찾지 못했습니다. 보낸 기기에서 다시 보내 주세요.";
+    box.replaceChildren(el("h3", {}, "이 기기에서는 아직 업무 대장을 열 수 없습니다"),
+      el("p", {}, "대장의 주소는 비공개인데 이 앱은 누구나 여는 공개 페이지라서, 주소를 앱에 넣어 둘 수 없습니다. 계정으로 로그인해 저절로 연결하는 기능은 아직 열리지 않았습니다."),
+      ...(load(system).dashboard ? [el("p", {}, "이 기기에는 Claude 대장의 주소만 있습니다. 그 주소는 claude.ai의 대화창과 함께 열리므로 지우지 않고 보관만 합니다.")] : []),
+      el("p", {}, "지금 여는 방법: 대장이 열리는 휴대폰의 홈에서 ‘내 다른 기기로 대장 보내기’를 누르고, 그 링크를 이 기기에서 여세요. 한 번 누르면 대장이 열립니다."),
+      said, el("details", { class: "history" }, el("summary", {}, "주소를 직접 넣기"), el("div", { class: "body" }, form)));
   });
   return box;
 }
 
 /** One link that hands addresses to another device. What follows the # is never sent to a server, and nothing is kept there until the person presses save (#334). */
 const handover = (system, links) => `${new URL(system.to ?? "#add=", import.meta.url.replace(/[^/]*$/, ""))}${encodeURIComponent(Object.values(links).filter(Boolean).join("\n"))}`;
-/** The ledger for the owner's other devices (#394): this device's addresses in one link. Null where it does not know the ledger. */
-export async function ledgerLink() { const ledger = await ledgerApp(); return ledger && handover(SYSTEMS[0], { ...load(SYSTEMS[0]), ledger }); }
+/** The ledger for the owner's other devices (#394): its address and no other. Opened there, it leads straight to the ledger. Null where this device does not know it. */
+export async function ledgerLink() { const ledger = await ledgerApp(); return ledger && handover({ to: "#ledger=" }, { ledger }); }
 /** The text of such a link, or null for any other place in the app. */
 export function handed(hash, key = "add") {
   if (!hash.startsWith(`#${key}=`)) return null;

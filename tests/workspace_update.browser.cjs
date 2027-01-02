@@ -59,7 +59,7 @@ async function main() {
     return start(context, url);
   };
   /** A place to type: a device that knows no ledger asks for its address. */
-  const connecting = page => page.evaluate(async () => { localStorage.removeItem("ab-workspace.links"); await self.requestDoor.set(""); location.hash = "ledger"; });
+  const connecting = page => page.evaluate(async () => { localStorage.removeItem("ab-workspace.links"); await self.requestDoor.set(""); location.hash = "ledger"; }).then(() => page.click(".connect summary"));
   const fine = page => assert.deepEqual(page.wrong, []);
 
   // From the version before this one, on a phone, a folded and an open foldable. The first opening downloads and touches nothing; the next one is new.

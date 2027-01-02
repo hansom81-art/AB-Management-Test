@@ -61,7 +61,7 @@ function mine() {
     ...(other ? [] : [state]), card(RECORDS, tell, givenMine), ...(other ? [] : [how]),
     el("p", { class: "soft" }, "본인의 Google 계정으로 로그인해야 열립니다. ‘본인만 볼 수 있습니다’나 권한이 없다는 화면이 나오면 다른 계정으로 로그인된 것이니 계정을 바꿔 주세요. 이 공개 화면에는 자료가 표시되거나 저장되지 않습니다.")];
 }
-/** One press hands the ledger to the owner's other device, where one press keeps it (#394). Only where this device knows the ledger. */
+/** One press hands the ledger to the owner's other device, where one press keeps and opens it (#394). Only where this device knows the ledger. */
 function shareLedger() {
   const button = el("button", { type: "button" }, "내 다른 기기로 대장 보내기"), said = el("div", { role: "status", class: "soft" }), box = el("div", { class: "bar share-ledger", hidden: "" }, button, said);
   let url = null;
@@ -69,7 +69,7 @@ function shareLedger() {
   button.addEventListener("click", async () => {
     try {
       if (navigator.share) await navigator.share({ url }); else await navigator.clipboard.writeText(url);
-      said.textContent = `${navigator.share ? "보냈습니다" : "링크를 복사했습니다"}. 다른 기기에서 열고 ‘저장’을 한 번 누르면 됩니다. 비공개 주소가 들어 있으니 본인에게만 보내세요.`;
+      said.textContent = `${navigator.share ? "보냈습니다" : "링크를 복사했습니다"}. 다른 기기에서 열고 ‘저장하고 대장 열기’를 한 번 누르면 대장이 나옵니다. 비공개 주소가 들어 있으니 본인에게만 보내세요.`;
     } catch (error) {
       if (error.name === "AbortError") return;
       const field = el("input", { type: "text", readonly: "", "aria-label": "대장 링크" });
@@ -138,9 +138,11 @@ function draw() {
   if (given !== null) history.replaceState(null, "", "#status"); // the addresses do not stay in the address bar
   givenMine = handed(location.hash, "mine");
   if (givenMine !== null) history.replaceState(null, "", "#mine");
+  const sent = handed(location.hash, "ledger");
+  if (sent !== null) history.replaceState(null, "", "#ledger");
   const where = location.hash === "#mine" ? { area: "mine" } : location.hash === "#ledger" ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
   $("tabs").replaceChildren(el("a", { href: "#home", ...(now === "home" ? { "aria-current": "page" } : {}) }, "홈"));
-  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "mine" ? mine() : now === "ledger" ? [connect(before)] : HUBS[now] ? hub(now) : area(where)));
+  $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "mine" ? mine() : now === "ledger" ? [connect(before, sent)] : HUBS[now] ? hub(now) : area(where)));
   if (distribution) $("view").prepend(el("p", { class: "notice", role: "alert" }, distribution));
   if (now !== "ledger") before = { href: location.hash || "#home", name: AREAS[now]?.name ?? HUBS[now]?.tab ?? (now === "records" ? "개인 업무자료" : now === "mine" ? MINE : "홈") };
   document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now])?.name ?? (now === "ledger" ? "업무 대장" : now === "mine" ? MINE : "날짜별 개인 업무자료")} · AB WORKSPACE`;

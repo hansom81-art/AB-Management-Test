@@ -212,6 +212,9 @@ class Workspace(unittest.TestCase):
             code = path.read_text()
             if path.name == "systems.js":  # keeps the two addresses in this browser (#264)
                 code = code.replace("localStorage", "")
+            if path.name == "ledgerview.js":  # only how often in a row the ledger did not show (#360)
+                self.assertEqual(set(re.findall(r'"ab-workspace[^"]*"', code)), {'"ab-workspace.frame"'})
+                code = code.replace("localStorage", "")
             self.assertNotRegex(code, r"tel:|localStorage|sessionStorage|indexedDB|document\.cookie|sendBeacon|WebSocket|innerHTML", path)
             self.assertNotRegex(code.replace("http://www.w3.org/2000/svg", ""), r"https?://|\.\./", path)
             if path.name != "sw.js":
