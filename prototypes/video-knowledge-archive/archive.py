@@ -215,26 +215,25 @@ def names(lists, chosen):
     return sorted({n for n, _ in used.most_common(NAMES)} | ({chosen} & used.keys()))
 
 
-def bookmark(views, last):
-    """Where a page ended, as text: when its last video was added, and that video with up to four before it from the same second.
-    Ids and not row numbers, since a store that was packed and opened again counts its rows anew."""
-    same = [v["id"] for v in views[max(0, last - 4):last + 1] if v["added"] == views[last]["added"]]
-    return base64.urlsafe_b64encode(json.dumps([views[last]["added"], *same]).encode()).decode().rstrip("=")
+def bookmark(view):
+    """Where a page ended, as text: when its last video was added, and its ID. Both are in every backup, unlike row numbers,
+    which are counted anew when a store is packed and opened again. The 2 tells it from the form used before #389."""
+    return base64.urlsafe_b64encode(json.dumps([2, view["added"], view["id"]]).encode()).decode().rstrip("=")
 
 
 def resume(views, cursor):
-    """The position after a bookmark, also when videos were added or deleted since. If all it names are gone, the rest of
-    that second is shown: perhaps a video twice, never one left out."""
+    """The position after a bookmark: the first video that comes later in the order of views(). Its own video need not exist
+    any more. The older form is refused, as it does not say what was shown in this order; the screen then starts from the top."""
     try:
-        if not re.fullmatch(r"[\w-]{1,1200}", cursor, re.A):
+        if not re.fullmatch(r"[\w-]{1,300}", cursor, re.A):
             raise ValueError
-        at, *ids = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        form, at, key = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        check(form, {"type": "integer", "minimum": 2, "maximum": 2})
         check(at, SCHEMA["$defs"]["archive"]["properties"]["videos"]["items"]["properties"]["added"])
-        check(ids, {"type": "array", "minItems": 1, "maxItems": 5, "items": {"type": "string", "pattern": r"^[A-Za-z0-9_-]{1,80}$"}})
+        check(key, {"type": "string", "pattern": r"^[A-Za-z0-9_-]{1,80}$"})
     except (ValueError, TypeError, RecursionError, Bad):
         raise Bad("page", "cursor") from None
-    known = [i for i, v in enumerate(views) if v["added"] == at and v["id"] in ids]
-    return known[-1] + 1 if known else next((i for i, v in enumerate(views) if v["added"] <= at), len(views))
+    return next((i for i, v in enumerate(views) if (v["added"], v["id"]) < (at, key)), len(views))
 
 
 class Archive:
@@ -525,9 +524,9 @@ class Archive:
         return last and json.loads(last["body"])
 
     def views(self):
-        """Everything, newest first."""
+        """Everything, newest first. Of the same second, by ID: an order that deleting, adding and restoring do not change."""
         with self.db() as db:
-            return [self.view(db, r) for r in db.execute("SELECT * FROM videos ORDER BY added DESC, rowid DESC").fetchall()]
+            return [self.view(db, r) for r in db.execute("SELECT * FROM videos ORDER BY added DESC, id DESC").fetchall()]
 
     @staticmethod
     def matching(words="", category="", tag="", state=""):
@@ -565,7 +564,7 @@ class Archive:
         rest = [i for i in found if i >= start]
         shown = rest[:int(limit)]
         return {"videos": [small(views[i]) for i in shown], "total": len(views), "matched": len(found), "before": len(found) - len(rest),
-                "next": bookmark(views, shown[-1]) if len(rest) > len(shown) else None,
+                "next": bookmark(views[shown[-1]]) if len(rest) > len(shown) else None,
                 "categories": names(([v["category"]] for v in views), category), "tags": names((v["tags"] for v in views), tag)}
 
     def home(self):

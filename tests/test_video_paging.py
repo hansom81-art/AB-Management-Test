@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import pathlib
+import random
 import subprocess
 import sys
 import tempfile
@@ -78,7 +79,7 @@ class Paging(unittest.TestCase):
         gone = {before[n * 10 + 3] for n in range(1, 5)}
         self.assertEqual(self.walk(between=meddle), [k for k in before if k not in gone])
 
-    def test_a_whole_page_deleted_repeats_rather_than_leaves_out(self):
+    def test_a_whole_page_deleted_moves_nothing(self):
         before = self.ids()
         for limit in (3, 10, 20):
             page = self.store.page(limit=str(limit))
@@ -101,8 +102,10 @@ class Paging(unittest.TestCase):
 
     def test_a_made_up_cursor_or_limit_is_refused(self):
         at, key = "2026-01-01T00:00:00+00:00", "yt-SYNTH000001"
-        bad = ["!", "가", "A" * 1201, "AAAA", "A", coded("x"), coded({}), coded([]), coded([at]), coded([at, 1]), coded([at, [key]]), coded([at, "' OR 1=1 --"]),
-               coded([at, *[key] * 6]), coded(["9999", key]), coded([None, key]), coded([at + "\n", key]), "W1tb" * 300, coded([at, "a" * 81])]
+        bad = ["!", "가", "A" * 1201, "AAAA", "A", coded("x"), coded({}), coded([]), coded([at]), coded([at, 1]), coded([at, [key]]), coded([2, at, "' OR 1=1 --"]),
+               coded([2, at]), coded([2, at, 1]), coded([2, at, [key]]), coded([2, at, key, key]), coded([2, "9999", key]), coded([2, None, key]), coded([2, at + "\n", key]),
+               coded([2, at, key + "\n"]), coded([2, at, "a" * 81]), coded([1, at, key]), coded([3, at, key]), coded(["2", at, key]), coded([True, at, key]), "W1tb" * 300]
+        bad += [coded([at, *[key] * n]) for n in range(1, 7)]  # As made before #389: it does not say what was shown in today's order.
         for cursor in bad:
             with self.assertRaises(archive.Bad, msg=cursor[:40]) as caught:
                 self.store.page(limit="10", cursor=cursor)
@@ -111,7 +114,7 @@ class Paging(unittest.TestCase):
             with self.assertRaises(archive.Bad, msg=limit):
                 self.store.page(limit=limit)
         # Well formed but unknown: a place in time, nothing more.
-        self.assertEqual(self.store.page(limit="100", cursor=coded([at, "yt-nowhere"]))["matched"], 60)
+        self.assertEqual(self.store.page(limit="100", cursor=coded([2, at, "yt-nowhere"]))["matched"], 60)
 
     def test_the_first_screen_has_what_the_whole_list_would_show(self):
         self.store.edit(self.ids()[50], {"category": "내 분류", "interest": 2})
@@ -156,6 +159,117 @@ class Paging(unittest.TestCase):
         self.store.learn = real
         self.assertEqual(self.store.export()["videos"], before)
         self.assertEqual(self.store.restore(more)["created"], 10)
+
+
+class SameSecond(unittest.TestCase):
+    """Videos kept in the same second, as a pasted list is (#389). What was there at the first page is shown once, whatever is deleted."""
+    AT = "2026-01-01T00:00:00+00:00"
+    restarted, ids, walk = Paging.restarted, Paging.ids, Paging.walk
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = pathlib.Path(folder.name)
+        self.body = many(20, minute=20)
+        random.Random(389).shuffle(self.body["videos"])  # Kept in an order that is not that of their names.
+        self.fresh()
+
+    def fresh(self):
+        self.store = archive.Archive(self.folder / f"s{time.monotonic_ns()}.db")
+        self.store.restore(self.body)
+
+    def put(self, name):
+        """One more in that same second."""
+        key = self.store.add(f"https://youtu.be/{name}")["id"]
+        with self.store.db() as db:
+            db.execute("UPDATE videos SET added = ? WHERE id = ?", (self.AT, key))
+        return key
+
+    def test_the_last_five_shown_are_deleted(self):
+        for asked in ({}, {"tag": "합성"}, {"words": "영상 00"}):
+            for restart in (False, True):
+                with self.subTest(asked=asked, restart=restart):
+                    self.fresh()
+                    before = self.ids(**asked)
+                    page = self.store.page(**asked, limit="10")
+                    self.assertEqual([v["id"] for v in page["videos"]], before[:10])
+                    for key in before[5:10]:
+                        self.store.delete(key)
+                    if restart:
+                        self.restarted()
+                    after = self.store.page(**asked, limit="10", cursor=page["next"])
+                    self.assertEqual([v["id"] for v in after["videos"]], before[10:])
+                    self.assertEqual((after["before"], after["matched"], after["next"]), (5, 15, None))
+
+    def test_the_order_is_by_time_then_name_and_survives_a_restart(self):
+        self.put("zzzzzzzzzzz"), self.put("-----------"), self.put("ZZZZZZZZZZZ")
+        before = self.ids()
+        self.assertEqual(before, sorted(before, reverse=True))
+        self.restarted()
+        self.assertEqual(self.ids(), before)
+        self.assertEqual(self.walk("7"), before)
+
+    def test_kept_again_in_the_same_second_it_has_its_old_place(self):
+        before = self.ids()
+        page = self.store.page(limit="10")
+        for key in (before[9], before[12]):
+            self.store.delete(key)
+            self.put(key[3:])
+        self.assertEqual([v["id"] for v in self.store.page(limit="10", cursor=page["next"])["videos"]], before[10:])
+
+    def test_a_new_one_in_that_second_shows_only_below_the_place(self):
+        before = self.ids()
+        page = self.store.page(limit="10")
+        above, below = self.put("zzzzzzzzzzz"), self.put("-----------")
+        self.assertEqual([v["id"] for v in self.store.page(limit="100", cursor=page["next"])["videos"]], [*before[10:], below])
+        self.assertEqual(self.ids()[0], above)  # Seen by opening the list again.
+
+    def test_any_deletions_and_additions_between_pages(self):
+        for seed in range(60):
+            chance = random.Random(seed)
+            self.fresh()
+            before, gone, new = self.ids(), set(), 0
+            limit = chance.randint(1, 8)
+
+            def meddle(n):
+                nonlocal new
+                there = self.ids()
+                last = pages[-1][-chance.randint(1, 8):] if chance.random() < .5 else []  # Those by which the place was known.
+                for key in {*last, *chance.sample(there, min(len(there), chance.randint(0, 3)))} & {*there}:
+                    self.store.delete(key)
+                    gone.add(key)
+                if new < 5:
+                    new += 1
+                    self.put(f"{chance.choice('-Sz')}NEW{new:07d}")
+                if not n % 3:
+                    self.restarted()
+            pages, cursor, n = [], "", 0
+            while cursor is not None:
+                page = self.store.page(limit=str(limit), cursor=cursor)
+                pages.append([v["id"] for v in page["videos"]])
+                cursor, n = page["next"], n + 1
+                meddle(n)
+            got = [k for page in pages for k in page]
+            self.assertEqual(len(got), len(set(got)), seed)
+            self.assertLessEqual({*before} - {*got}, gone, seed)  # Only what was deleted before its page came is missing.
+            self.assertEqual([k for k in got if k in before], [k for k in before if k in got], seed)
+
+    def test_through_the_whole_app(self):
+        """Requests as the screen sends them. The state is packed and opened again for each."""
+        app = cloud.Cloud(Blob(), OWNER)
+        app.begin()
+        fill(app, self.body)
+
+        def ask(method, path):
+            status, got = app.answer(method, f"/api/{path}", MINE)
+            self.assertEqual(status, 200, got)
+            return got
+        before = [v["id"] for v in ask("GET", "videos")["videos"]]
+        page = ask("GET", "videos?limit=10")
+        for key in before[5:10]:
+            ask("DELETE", f"videos/{key}")
+        after = ask("GET", f"videos?limit=10&cursor={page['next']}")
+        self.assertEqual([v["id"] for v in after["videos"]], before[10:])
 
 
 class Large(unittest.TestCase):
