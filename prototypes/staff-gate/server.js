@@ -444,19 +444,30 @@ const boards_ = (m, set) => Boolean(set.requests) && can_(m, "status") && (m.rol
 /**
  * The shared ledger for the ledger's own page (#402): every month, five columns, this account's departments. Nobody, administrators included, gets a name, an extension
  * or a note here. The columns are picked by name and written out anew, so one that is added to the sheet later does not come along.
+ * The page counts a request that was carried over to another month once. Without names it could take two people's for one, and one's "done" for the other's. So the server, which
+ * knows the names, numbers the requests: the same number in two months is the same request. A row without a date, a department or a person is never the same as another.
  */
-const BOARD = [["date", "신청날짜"], ["dept", "신청부서"], ["category", "카테고리"], ["title", "신청내용"], ["status", "처리여부"]];
+const BOARD = [["date", "신청날짜"], ["dept", "신청부서"], ["category", "카테고리"], ["title", "신청내용"], ["status", "처리여부"]], MARKS = ["신청자", "비고"]; // the number of the request, and nothing but the word 이월 where the remark starts with it
 function board_(who) {
   const id = get_("set", {}).requests, all = who.role === "admin" || who.scope === "all", depts = all ? [] : who.scope.map(squash);
   if (!boards_(who, { requests: id })) stop_("denied", "이 기능의 권한이 없습니다.");
   try {
     const tabs = Sheets.Spreadsheets.get(id, { fields: "sheets.properties(sheetId,title,gridProperties)" }).sheets.map(s => s.properties).filter(t => t.gridProperties && monthOf(t.title));
     const got = tabs.length ? Sheets.Spreadsheets.Values.batchGet(id, { ranges: tabs.map(t => `'${t.title.replace(/'/g, "''")}'`), valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" }).valueRanges : [];
+    const numbers = new Map(); let alone = 0;
     return { now: Date.now(), tabs: tabs.map((t, i) => {
       const values = got[i].values || [], { row, cols } = guess(values), out = { name: t.title.trim(), month: monthOf(t.title), rows: [] };
       if (!cols.title || !cols.dept || Object.keys(cols).length < 4) return out; // not surely the header: nothing of it is shown, and the page names the tab
       const rows = readRows(values, { gid: t.sheetId, row, cols }, POLICY).filter(r => all || depts.includes(squash(cell_(r, "dept"))));
-      out.rows = [BOARD.map(b => b[1]), ...rows.map(r => BOARD.map(([f]) => { const v = cell_(r, f); return f === "date" && /^\d{5}(\.\d+)?$/.test(v) ? Number(v) : v; }))];
+      const count = new Map(), number = r => {
+        const parts = ["date", "dept", "person", "title"].map(f => squash(cell_(r, f)));
+        if (!parts.every(Boolean)) return `#${++alone}`;
+        const name = JSON.stringify(parts), nth = (count.get(name) || 0) + 1;
+        count.set(name, nth);
+        if (!numbers.has(name + nth)) numbers.set(name + nth, numbers.size + 1);
+        return String(numbers.get(name + nth));
+      };
+      out.rows = [[...BOARD.map(b => b[1]), ...MARKS], ...rows.map(r => [...BOARD.map(([f]) => { const v = cell_(r, f); return f === "date" && /^\d{5}(\.\d+)?$/.test(v) ? Number(v) : v; }), number(r), /^이월/.test(cell_(r, "detail")) ? "이월" : ""])];
       return out;
     }) };
   } catch (error) { stop_("setup", "업무협조 요청 대장을 지금 읽지 못했습니다. 관리자에게 알려 주세요."); }

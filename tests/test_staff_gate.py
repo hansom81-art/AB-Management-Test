@@ -83,9 +83,9 @@ class StaffGate(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             made = pathlib.Path(folder, "site", "staff")
             self.assertIn('const HOME = "https://synthetic-org.github.io";', (made / "origin.js").read_text())
-            board = (made / "board.html").read_text()
-            self.assertNotRegex(board, r"<script>|<style>|https?://")
-            self.assertIn("parent.staffBoard()", (made / "board.js").read_text())
+            for name in ("board", "ledger"):
+                self.assertNotRegex((made / f"{name}.html").read_text(), r"<script>|<style>|https?://")
+                self.assertIn("parent.staffBoard()", (made / f"{name}.js").read_text())
             self.assertFalse(list(made.parent.rglob("setup*")) + list(made.parent.rglob("code.js")))
 
     def test_a_registered_screen_can_send_nothing(self):

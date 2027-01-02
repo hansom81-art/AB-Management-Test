@@ -17,11 +17,11 @@ def trouble():
 
 
 def ledger():
-    """The ledger page of docs/live-ledger.md, for the script to serve. Without an address: the script knows its own sheet."""
+    """The board and the ledger of docs/live-ledger.md, for the script to serve. Without an address: the script knows its own sheet."""
     spec = importlib.util.spec_from_file_location("live_ledger_build", HERE.parent / "live-ledger" / "build.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.join(site=re.search(r'(?m)^export const HOME = "([^"]*)";$', (ROOT / "docs/workspace/staff/origin.js").read_text())[1])
+    return module.board(site=re.search(r'(?m)^export const HOME = "([^"]*)";$', (ROOT / "docs/workspace/staff/origin.js").read_text())[1])
 
 
 def code():

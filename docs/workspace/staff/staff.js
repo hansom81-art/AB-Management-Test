@@ -142,7 +142,7 @@ addEventListener("pageshow", event => { if (event.persisted) start(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renew(); });
 
 // ---- The screens ----
-const ALL = { home: ["홈", home], board: ["업무협조 요청 대장", board], ledger: ["업무 대장", ledger], status: ["업무현황", status], request: ["업무 요청", request], plan: ["공동 일정", plan], journal: ["내 일지", diary], admin: ["관리", admin] };
+const ALL = { home: ["홈", home], board: ["업무협조 현황판", board], ledger: ["경영지원 업무현황", ledger], status: ["업무현황", status], request: ["업무 요청", request], plan: ["공동 일정", plan], journal: ["내 일지", diary], admin: ["관리", admin] };
 const screens = () => [...Object.entries(ALL).filter(([id]) => (id === "home" ? true : id === "ledger" ? links.ledger : id === "board" ? me.board : id === "admin" ? me.role === "admin" : me.can.includes(id))),
   ...mods.filter(g => g.kind !== "link").map(g => [`g.${g.id}`, [g.name, mine => (g.kind === "page" ? artifact : table)(mine, g)]])];
 const TABS = new Set(["home", "status", "request", "plan", "journal", "admin"]); // the others are opened from the home screen
@@ -174,19 +174,21 @@ const askLine = a => el("li", {}, el("details", {}, el("summary", {}, el("span",
   soft([a.dept, a.person, seoul(Date.parse(a.at))].filter(Boolean).join(" · ")))), el("div", { class: "body" }, facts({ place: a.place, due: a.due, detail: a.detail }))));
 
 /** Everything this account may open, one press each (#398). What the owner adds or takes away for all appears here by itself. */
-const TEXTS = { board: "월·부서·품목별 집계와 전체 목록", status: "부서별 업무 요청과 처리 상태", request: "시설·구매 등 협조 요청 등록", plan: "함께 쓰는 달력", journal: "내 Google Drive에만 저장" };
+const TEXTS = { status: "부서별 요청 목록과 내가 등록한 요청", request: "시설·구매 등 협조 요청 등록", plan: "함께 쓰는 달력", journal: "내 Google Drive에만 저장" };
 async function home() {
   const words = (name, text) => el("span", { class: "words" }, el("strong", {}, name), text ? soft(text) : null);
   const out = (url, name, text) => el("a", { class: "item", href: url, target: "_blank", rel: "noopener noreferrer" }, words(name, text));
   const part = (title, text, items) => (items.length ? [el("section", { class: "menu", "aria-label": title }, el("h3", {}, title), text ? soft(text) : null, el("div", { class: "menu-items" }, items))] : []);
   const inside = id => way(id, { class: "item" }, words(ALL[id][0], TEXTS[id])), made = list => list.map(g => (g.kind === "link" ? out(g.url, g.name, g.text) : way(`g.${g.id}`, { class: "item" }, words(g.name, g.text))));
-  const office = [...(me.board ? [inside("board")] : []), ...(me.can.includes("status") ? [inside("status")] : []), ...made(mods.filter(g => g.kind === "page" && !g.own))];
+  // One press, and the board is there (#402): the owner's own with names and numbers, or the one of this account's departments.
+  const desk = (id, name) => way(id, { class: "item" }, words(name, id === "ledger" || !links.ledger ? "업무협조 현황판과 전체 대장" : "신청자와 내선이 없는 화면"));
+  const office = [...(links.ledger ? [desk("ledger", "경영지원 업무현황")] : []), ...(me.board ? [desk("board", links.ledger ? "직원이 보는 현황판" : "경영지원 업무현황")] : []), ...(me.can.includes("status") ? [inside("status")] : []), ...made(mods.filter(g => g.kind === "page" && !g.own))];
   const shared = [...me.can.filter(id => id !== "journal" && id !== "status").map(inside), ...made(mods.filter(g => g.kind !== "page" && !g.own))];
-  const own = [...(links.ledger ? [way("ledger", { class: "item" }, words("업무 대장", "전체 화면 대장"))] : []), ...(links.days ? [out(links.days, "이과장", "날짜별 업무·통화 기록")] : []), ...made(mods.filter(g => g.own)),
+  const own = [...(links.days ? [out(links.days, "이과장", "날짜별 업무·통화 기록")] : []), ...made(mods.filter(g => g.own)),
     ...(me.can.includes("journal") ? [way("journal", { class: "item" }, words("내 일지", TEXTS.journal))] : []),
     ...(links.sheet ? [out(links.sheet, "원본 업무 시트", "Google 시트")] : []), ...(links.plan ? [out(links.plan, "공동 일정 웹 앱", "별도 화면")] : [])];
   view.replaceChildren(head("홈"), ...(office.length + shared.length + own.length ? [] : [el("p", { class: "panel" }, "아직 쓸 수 있는 기능이 없습니다. 관리자에게 권한을 요청해 주세요.")]),
-    ...part("경영지원 업무현황", "", office), ...part("공용 업무", "", shared), ...part("나만 보는 자료", me.owner ? "이 계정에만 나옵니다. 다른 관리자와 직원에게는 주소도 가지 않습니다." : "본인만 볼 수 있습니다.", own), installer());
+    ...part("경영지원", "", office), ...part("공용 업무", "", shared), ...part("나만 보는 자료", me.owner ? "이 계정에만 나옵니다. 다른 관리자와 직원에게는 주소도 가지 않습니다." : "본인만 볼 수 있습니다.", own), installer());
 }
 /** Some columns of a sheet that the owner chose for everybody. Only to read: there is nothing here that could change it. */
 async function table(mine, g) {
@@ -208,14 +210,14 @@ function whole(frame) {
   view.replaceChildren(el("section", { class: "whole shown" }, up, frame));
   return frame;
 }
-/** The ledger's own page with what this account may see of it (#402). It asks through this function, so it knows neither the server nor the sign-in. */
+/** The board, and the whole ledger behind its button, with what this account may see of it (#402). It asks through this function, so it knows neither the server nor the sign-in. */
 async function board(mine) {
   self.staffBoard = async () => {
     const got = still(mine) ? await fetchFor(mine, "board") : null;
     if (!got) throw Object.assign(new Error("볼 수 있는 권한이 바뀌었습니다"), { gone: 1 });
     return got;
   };
-  whole(el("iframe", { src: "board.html", title: "업무협조 요청 대장" }));
+  whole(el("iframe", { src: "board.html", title: "업무협조 현황판" }));
 }
 /** A screen made by Claude and registered by the owner (#402), without claude.ai. The frame has no origin: it gets the chosen columns and can reach nothing else. */
 async function artifact(mine, g) {

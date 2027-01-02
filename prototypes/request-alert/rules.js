@@ -68,7 +68,7 @@ function readRows(values, config, policy) {
 
 /** The month a tab is named after ("26년 12월", "2026년12월") as one number, or 0. Nothing else may be in the name. */
 function monthOf(title) {
-  const m = squash(title).match(/^(\d{4}|\d\d)년(\d{1,2})월$/), month = m ? Number(m[2]) : 0;
+  const m = squash(title).match(/^(\d{4}|\d\d)[년월](\d{1,2})월$/), month = m ? Number(m[2]) : 0;
   return month >= 1 && month <= 12 ? (Number(m[1]) % 100) * 12 + month : 0;
 }
 const monthAt = now => { const d = new Date(now + KST); return (d.getUTCFullYear() % 100) * 12 + d.getUTCMonth() + 1; };

@@ -2,9 +2,9 @@
 const squash = text => String(text ?? "").replace(/\s+/g, "");
 const COLUMNS = { no: /^(no\.?|번호|연번|순번)$/i, date: /^(신청|요청|접수)(날짜|일)$/, dept: /^(신청|요청)부서$/, who: /^(신청자|요청자)$/, ext: /^내선/, kind: /카테고리|분류|유형|구분/, by: /^(처리|조치)?담당(자|부서)?$|^(처리|조치)자$/,
   title: /^(신청|요청)내용$/, status: /^처리(여부|상태|결과)$|^상태$/, note: /^비고$/ };
-/** The month a tab is named after ("26년 12월", "2026년12월") as one number, or 0. The same rule as rules.js of the request alert. */
+/** The month a tab is named after ("26년 12월", "2026년12월", and the slip "27월 1월") as one number, or 0. The same rule as rules.js of the request alert. */
 function monthOf(name) {
-  const m = squash(name).match(/^(\d{4}|\d\d)년(\d{1,2})월$/), month = m ? Number(m[2]) : 0;
+  const m = squash(name).match(/^(\d{4}|\d\d)[년월](\d{1,2})월$/), month = m ? Number(m[2]) : 0;
   return month >= 1 && month <= 12 ? (Number(m[1]) % 100) * 12 + month : 0;
 }
 const monthName = n => `${Math.floor((n - 1) / 12)}년 ${((n - 1) % 12) + 1}월`;
@@ -144,4 +144,4 @@ function pause(now) {
   const d = new Date(now + 32400000), at = d.getUTCHours() * 60 + d.getUTCMinutes();
   return d.getUTCDay() % 6 && at >= 510 && at < 1050 ? 1 : 5;
 }
-if (typeof module !== "undefined") module.exports = { monthOf, monthName, readBook, collect, goodsOf, STATES, stateOf, isOpen, waited, snapshot, changes, bytesOf, modifiedOf, pause };
+if (typeof module !== "undefined") module.exports = { squash, readTab, monthOf, monthName, readBook, collect, goodsOf, STATES, stateOf, isOpen, waited, snapshot, changes, bytesOf, modifiedOf, pause };

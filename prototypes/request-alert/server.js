@@ -1,7 +1,7 @@
 // Google Apps Script: reads the sheet, keeps the state, sends the alerts. Runs in the owner's account only.
 const SITE = "https://hansom81-art.github.io/AB-Management-Test/workspace/alert/";
 /** Raised by hand, only when a change is worth asking the owner to paste the code again. VERSION is added by build.py. */
-const LEVEL = 7;
+const LEVEL = 8;
 /** The public list of deployed projects. New projects and alerts change that file only, never this script. */
 const NEWS = "https://hansom81-art.github.io/AB-Management-Test/install/projects.json";
 const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w-]+\.notify\.windows\.com)\//;
@@ -342,9 +342,9 @@ function doGet(e) {
   try { renewTriggers(); } catch (error) { /* the triggers at hand go on; the next opening tries again */ }
   try { newsOn(); } catch (error) { save("news", { done: [], tries: {}, ...load("news", {}), error: explain(error) }); }
   const { r, s, g, sub, v } = (e && e.parameter) ?? {};
-  // Only the ledger may be shown inside another page: AB WORKSPACE does so (#277). It reads and changes nothing, asks for the owner's
-  // Google login as before, and stops by itself on any other site (prototypes/live-ledger/page.html).
-  if (v === "ledger") return HtmlService.createHtmlOutput(LEDGER).setTitle("업무협조 요청 대장 · AB WORKSPACE").addMetaTag("viewport", "width=device-width, initial-scale=1")
+  // Only the ledger may be shown inside another page: AB WORKSPACE does so (#277). It changes nothing but the list of
+  // phone numbers, asks for the owner's Google login as before, and stops by itself on any other site (prototypes/live-ledger/board.html).
+  if (v === "ledger") return HtmlService.createHtmlOutput(LEDGER).setTitle("업무협조 현황판 · AB WORKSPACE").addMetaTag("viewport", "width=device-width, initial-scale=1")
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   const start = JSON.stringify({ r, s, g, sub }).replace(/</g, "\\u003c");
   return HtmlService.createHtmlOutput(PAGE.replace("/*START*/null", () => start)).setTitle("업무 요청 · AB WORKSPACE")
@@ -385,7 +385,7 @@ function view() {
  */
 function ledger() {
   const config = load("config"), health = load("health", {});
-  const out = { tabs: [], app: props().getProperty("app"), sync: { on: triggers("tick").length > 0, at: health.sync, change: health.change, audit: health.audit, auditError: health.auditError, fails: health.fails ?? 0, error: health.error } };
+  const out = { tabs: [], phones: load("phones", {}), app: props().getProperty("app"), sync: { on: triggers("tick").length > 0, at: health.sync, change: health.change, audit: health.audit, auditError: health.auditError, fails: health.fails ?? 0, error: health.error } };
   if (!config) return { ...out, gone: true, error: "시트가 연결되어 있지 않습니다. ‘업무 요청’ 화면의 설정에서 연결하세요." };
   out.link = `https://docs.google.com/spreadsheets/d/${config.sheet}/edit`;
   try {
@@ -395,6 +395,15 @@ function ledger() {
     out.tabs = months.map((t, i) => ({ name: t.title.trim(), month: monthOf(t.title), rows: all[i].values ?? [] }));
   } catch (error) { out.error = explain(error); out.gone = /permission|not found|권한|찾을 수 없/i.test(String((error && error.message) ?? error)); }
   return out;
+}
+/** The 070 number of each extension, for the board (#402). They stand in no sheet and not in this public code, so the owner pastes them once. */
+function savePhones(text) {
+  const lines = String(text).split("\n").map(l => l.trim()).filter(Boolean), found = lines.map(l => l.match(/^(\d{3,4})\D+(070)\D?(\d{4})\D?(\d{4})$/)), bad = found.findIndex(m => !m);
+  if (!lines.length) throw new Error("저장할 번호가 없습니다.");
+  if (bad >= 0) throw new Error(`${bad + 1}번째 줄을 읽지 못해 아무것도 저장하지 않았습니다. ‘1000 070-0000-0000’처럼 적어 주세요.`);
+  const phones = Object.fromEntries(found.map(m => [m[1], m.slice(2).join("-")]));
+  save("phones", phones);
+  return Object.keys(phones).length;
 }
 
 function change(id, edit) {
