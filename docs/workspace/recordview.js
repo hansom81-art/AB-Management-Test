@@ -49,7 +49,7 @@ export function recorder({ store, start = "", moved = () => {}, beside = () => n
   }
 
   function showMatter(m) {
-    reset(); Object.assign(sift, { topic: m.id.split("|")[0], state: "" }); open.add(`matter|${m.id}`); mode = "topic"; note = ""; draw();
+    reset(); Object.assign(sift, { topic: m.key[0], state: "" }); open.add(`matter|${m.id}`); mode = "topic"; note = ""; draw();
     const at = [...box.querySelectorAll("[data-matter]")].find(n => n.dataset.matter === m.id);
     (at?.querySelector("summary") ?? box.querySelector("#subjects"))?.focus();
   }

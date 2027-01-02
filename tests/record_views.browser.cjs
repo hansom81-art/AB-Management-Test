@@ -118,6 +118,18 @@ const shots = process.env.SHOTS, HOME = "https://home.example/", APP = "https://
     await page.context().close();
   }
 
+  // A topic with "|" in its name is its own choice and holds only its own matter.
+  const barred = (id, day, topic, title) => [id, day, "채팅에서 저장", `${day} 18:00`, JSON.stringify({ synthetic: true, result: "ok", summary: "", scope: { chats: "ok" }, excluded: {}, items: [{ type: "action", title, topic, text: "가상", state: "doing", sure: "yes", from: "합성", due: "" }] })];
+  const bars = await open(filled([barred("bar-0001", "2026-12-21", "문서|분류", "추가"), barred("bar-0002", "2026-12-22", "문서", "분류|추가")]), OWNER, 344);
+  await bars.waitForSelector(".records"); await view(bars, "topic");
+  assert.deepEqual(await bars.locator(".picks[aria-label=주제] button").allTextContents(), ["전체 2", "문서 1", "문서|분류 1"]);
+  for (const [topic, title] of [["문서", "분류|추가"], ["문서|분류", "추가"]]) {
+    await bars.locator(".picks[aria-label=주제] button").filter({ hasText: `${topic} 1` }).click();
+    assert.deepEqual(await bars.locator(".by-topic .list summary strong").allTextContents(), [title]);
+  }
+  assert.deepEqual(bars.problems, []);
+  await bars.context().close();
+
   // Nothing collected: both views say so, and no example topic stands in.
   let page = await open(filled([]), OWNER, 344);
   await page.waitForSelector(".records");

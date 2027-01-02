@@ -378,6 +378,14 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   const four = views(on(10, { title: "가상 펌프 교체" }), on(11, { title: "가상펌프 교체.", topic: "가상시설", state: "done" }), on(12, { title: "가상 펌프 교체 견적" }), on(13, { title: "가상 펌프 교체", topic: "가상 구매" }));
   assert.deepEqual(short(four), [["가상 펌프 교체", 1, "doing"], ["가상 펌프 교체 견적", 1, "doing"], ["가상펌프 교체.", 2, "done"]]);
   assert.deepEqual(R.alike(four, four[2]).map(m => m.title), ["가상 펌프 교체", "가상 펌프 교체 견적"]);
+  // "|" stays in a title, so it cannot be what holds a topic and a title apart (GPT's check of #399). Through the sheet, as GPT writes it.
+  const through = (...ops) => sameItems(R.replayDays(R.recOps([Object.values(R.REC_COLUMNS), ...ops.map(R.recRow)])).days);
+  for (const bar of ["|", "｜"]) {
+    const two = through(on(10, { topic: `문서${bar}분류`, title: "추가", type: "todo", state: "plan" }), on(11, { topic: "문서", title: `분류${bar}추가`, type: "todo", state: "done" }));
+    assert.deepEqual(two.map(m => [m.topic, m.title, m.items.length, m.left.length]), [["문서", `분류${bar}추가`, 1, 0], [`문서${bar}분류`, "추가", 1, 1]]);
+    assert.deepEqual(two.map(m => R.alike(two, m)), [[], []]);
+  }
+  assert.equal(R.laterOf(R.replayDays([on(10, { type: "todo", title: "가|나", topic: "다", state: "plan" }), on(11, { type: "todo", title: "가", topic: "나|다", state: "done" })]).days).size, 0);
   // A guess does not finish what was confirmed, and a task that is open keeps the matter open.
   assert.deepEqual(short(views(on(10, { title: "가상 배선" }), on(11, { title: "가상 배선", state: "done", sure: "no" }))), [["가상 배선", 2, "doing"]]);
   assert.deepEqual(short(views(on(10, { title: "가상 배선", state: "done", sure: "no" }))), [["가상 배선", 1, "ask"]]);
