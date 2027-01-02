@@ -320,10 +320,10 @@ export function card(system, tell = () => {}, given = null) {
     if (fresh.length) edit({ ...saved, ...found }, `받은 주소: ${names(fresh)}.${over.length ? ` 이 기기에 있던 ${names(over)} 주소가 바뀝니다.` : ""} 본인이 연 링크가 맞으면 저장을 누르세요. 아니면 취소를 누르세요.`);
     else show(some.length ? "받은 주소는 이 기기에 이미 등록되어 있습니다." : "받은 링크에서 쓸 수 있는 주소를 찾지 못했습니다.", true);
   }
-  requestApp().then(app => {
-    known = Object.fromEntries(system.links.filter(l => l.door).map(l => [l.id, check(l, app)]));
+  Promise.resolve(self.requestDoor?.get()).catch(() => null).then(app => {
+    known = Object.fromEntries(system.links.filter(l => l.door).map(l => [l.id, check(l, app) ?? check(l, OWNER_APP)]));
     if (Object.values(known).some(Boolean) && !box.querySelector("form")) show(said.textContent);
-  }).catch(() => {}); // unreadable: it can still be registered by hand
+  }); // unreadable: it can still be registered by hand
   return box;
 }
 
