@@ -69,36 +69,42 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
     assert.deepEqual(await page.$$eval("button, a, summary, select", all => all.filter(b => b.offsetParent && (b.getBoundingClientRect().height < 43.5 || b.getBoundingClientRect().width < 43.5)).map(b => b.textContent)), [], name);
   };
   const p = w.people, pages = [];
-  /** The owner's ledger comes first, over the whole window, and its way back leads to the menu (#394). */
-  const passed = async page => { await page.waitForSelector(".whole.shown"); await page.click(".whole > .up"); await page.waitForSelector(".whole", { state: "detached" }); };
+  /** The home screen comes first for everybody (#398), and everything is one press from there. */
+  const passed = async page => { await page.waitForSelector(".menu"); await tab(page, "업무현황"); await page.waitForSelector(".menu", { state: "detached" }); }, item = (page, name) => page.click(`.menu .item:has(strong:text-is("${name}"))`);
 
   // The same start address on every device: a sign-in, and the work is there. Nothing to paste, nothing to install.
   const phone = await device(390), a = await phone.open(); pages.push(a);
   await a.waitForSelector(".gsi"); await shot(a, "signin"); await fits(a, "sign-in");
   assert.equal(await a.locator("input:not([type=checkbox]), textarea").count(), 0);
   await phone.login(a, p.a, true);
+  await a.waitForSelector(".menu"); await shot(a, "home"); await fits(a, "home");
+  assert.deepEqual(await a.$$eval(".menu strong", l => l.map(x => x.textContent)), ["업무 요청", "업무현황", "공동 일정", "내 일지"]);
+  await item(a, "업무현황");
   await has(a, "가상 전구 교체");
-  assert.deepEqual(await a.$$eval("#tabs a", l => l.map(x => x.textContent)), ["업무현황", "업무 요청", "공동 일정", "내 일지"]);
+  assert.deepEqual(await a.$$eval("#tabs a", l => l.map(x => x.textContent)), ["홈", "업무현황", "업무 요청", "공동 일정", "내 일지"]);
   assert.ok(!/가상 의자|가명|비밀|비공개 바로가기/.test(await screen(a)));
   await shot(a, "status");
   assert.ok(!/가상|직원|gmail/.test(await phone.kept(a)), "nothing about work is kept on the device");
   // Closed and opened again without the address, and in a second window.
   await a.close();
   const a2 = await phone.open(`${site}/staff/`); pages.push(a2);
-  await has(a2, "가상 전구 교체");
+  await passed(a2); await has(a2, "가상 전구 교체");
   assert.ok(a2.url().endsWith(`#${GATE}`));
 
   // A request, once, on the staff's phone. The administrator sees it on another device.
   await tab(a2, "업무 요청"); await a2.fill("form input >> nth=0", "가상 콘센트 점검"); await a2.click("text=요청 등록"); await has(a2, "등록했습니다."); await shot(a2, "request");
   const laptop = await device(1280), o = await laptop.open(); pages.push(o);
   await laptop.login(o, p.owner, true);
-  // A new device, the same start address, the approved account: the ledger alone, at once. Nothing to paste or register, and Claude is not asked.
-  await o.waitForSelector(".whole.shown"); await shot(o, "ledger");
+  // A new device, the same start address, the approved account: the home screen, and one press to the ledger and to 이과장. Nothing to paste or register, and Claude is not asked.
+  await o.waitForSelector(".menu"); await shot(o, "home-owner"); await fits(o, "owner home");
+  assert.equal(await o.locator('.item:has-text("이과장")').getAttribute("href"), "https://script.google.com/macros/s/SYNTHETIC-DAYS/exec");
+  await item(o, "업무 대장"); await o.waitForSelector(".whole.shown"); await shot(o, "ledger");
   assert.deepEqual(await o.locator(".whole iframe").evaluate(f => [f.src, f.getBoundingClientRect().width]), ["https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec?v=ledger", 1280]);
   assert.equal(await o.locator("header, nav, input, textarea").filter({ visible: true }).count(), 0);
+  await o.click(".whole > .up"); await o.waitForSelector(".menu");
+  await item(o, "업무 대장"); await o.waitForSelector(".whole.shown"); await o.goBack(); await o.waitForSelector(".menu"); // the device's own way back
   await o.reload(); await passed(o);
-  await tab(o, "업무 대장"); await o.waitForSelector(".whole.shown"); await o.goBack(); // the device's own way back
-  await has(o, "가상 콘센트 점검"); await has(o, "내 비공개 바로가기"); await has(o, "가상 전구 교체"); await shot(o, "owner");
+  await has(o, "가상 콘센트 점검"); await has(o, "가상 전구 교체"); await shot(o, "owner");
   assert.equal(await o.locator("a[href*='claude.ai']").count(), 0);
   assert.ok(!(await laptop.kept(o)).includes("SYNTHETIC-LEDGER"), "the owner's addresses are shown, not kept on the device");
   // The other apps, at the shared address, cannot see the sign-in. The same page there refuses: no button, no question to the server, and what an earlier version kept is gone.
@@ -110,6 +116,30 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   assert.deepEqual([await front.locator(".gsi, input, #view a").count(), w.calls.length, await laptop.kept(front)], [0, asked, '[{"ab-workspace.links":"{}"},{}]']);
   await front.goto(`${home}staff/setup.html`); await has(front, "아직 할 일이 없습니다"); assert.equal(await front.locator("[data-copy]:enabled").count(), 0); assert.equal(await front.locator("[data-copy]").count(), 3);
   assert.deepEqual(front.problems, []); await front.close();
+
+  // The shared menu: the owner adds it on the laptop, and it is on the staff's phone without anybody doing anything there. What somebody is typing stays.
+  w.books["SYNTHETIC-EXTENSIONS-00001"] = { 내선: [["부서", "내선", "비고"], ["가상 1부서", "1001", "비밀 메모"], ["가상 2부서", "1002", ""]] };
+  const look1 = page => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await tab(a2, "업무 요청"); await a2.fill("form input >> nth=0", "가상 적던 글");
+  await tab(o, "관리"); await o.click("text=공용 메뉴 추가"); const menu = o.locator(".shared-menu form");
+  await menu.getByLabel("메뉴 이름").fill("내선표"); await menu.getByLabel("주소").fill("https://script.google.com/macros/s/SYNTHETIC-DAYS/exec"); await menu.getByLabel("종류").selectOption("link"); await menu.locator("[type=submit]").click(); await has(o, "소유자 전용이거나");
+  await menu.getByLabel("종류").selectOption("table"); await menu.getByLabel("주소").fill("https://docs.google.com/spreadsheets/d/SYNTHETIC-EXTENSIONS-00001/edit"); await menu.getByLabel(/보여 줄 열/).fill("부서, 내선"); await fits(o, "menu form"); await shot(o, "menu-form"); await menu.locator("[type=submit]").click(); await has(o, "직원이 따로 할 일 없이");
+  await look1(a2); await a2.waitForTimeout(150); assert.equal(await a2.inputValue("form input >> nth=0"), "가상 적던 글");
+  await tab(a2, "홈"); await item(a2, "내선표"); await has(a2, "1002"); await shot(a2, "table"); await fits(a2, "table");
+  assert.ok(!/비밀|SYNTHETIC-EXT/.test(await a2.content())); assert.equal(await a2.locator("#view input:not([type=search]), #view textarea, #view form").count(), 0, "only to read");
+  await a2.fill("[type=search]", "1002"); await a2.waitForFunction(() => document.querySelectorAll("#view li").length === 1);
+  await a2.goBack(); await a2.waitForSelector(".menu");
+  await o.click("[aria-label='내선표 메뉴 고치기']"); await o.click("text=메뉴에서 빼기"); await o.click("text=정말 빼기"); await has(o, "뺐습니다"); await look1(a2); await a2.waitForSelector('.item:has-text("내선표")', { state: "detached" });
+
+  // Installed as an app: the manifest is there on the approved address, with its icons, and opens this screen. On an iPhone the shortcut itself keeps the address.
+  const manifest = await a2.evaluate(async () => { const l = document.querySelector("link[rel=manifest]"), r = await new Promise(done => { const x = document.createElement("a"); x.href = l.href; done(x.href); }); return r; });
+  assert.equal(manifest, `${site}/staff/app.webmanifest`);
+  const session1 = await phone.context.newCDPSession(a2), app = await session1.send("Page.getAppManifest"), parsed = JSON.parse(app.data);
+  assert.deepEqual([app.errors, parsed.start_url, parsed.scope, parsed.display], [[], "./", "./", "standalone"]);
+  for (const icon of parsed.icons) assert.ok(fs.existsSync(path.join(made, "staff", icon.src)), icon.src);
+  const iphone = await device(390, { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }), ip = await iphone.open(); await ip.waitForSelector(".gsi"); assert.equal(await ip.locator("link[rel=manifest]").count(), 0); assert.ok(ip.url().endsWith(`#${GATE}`)); await ip.close();
+  await a2.evaluate(() => { const e = new Event("beforeinstallprompt", { cancelable: true }); e.prompt = () => { self.asked = true; }; dispatchEvent(e); });
+  await a2.click("text=이 기기에 앱으로 설치"); assert.ok(await a2.evaluate(() => self.asked));
 
   // Two people at one schedule, and permissions that change while the page is open.
   await tab(a2, "공동 일정"); await a2.waitForSelector(".planner"); await a2.click("#new"); await a2.fill("dialog input >> nth=0", "가상 회의"); await a2.click("dialog [type=submit]");
@@ -143,13 +173,13 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   // Accounts, the start address and the connections, by the owner.
   await tab(o, "관리"); await o.waitForSelector(".qr"); assert.equal(await o.textContent(".start"), start); await shot(o, "admin"); await fits(o, "admin");
   await o.click("text=직원 등록"); await o.fill(".staff-form [type=email]", "staff-c@gmail.com"); await o.fill(".staff-form input >> nth=1", "직원 다"); await shot(o, "member"); await o.click(".staff-form [type=submit] >> nth=0"); await has(o, "승인됨, 첫 로그인 전");
-  assert.deepEqual(w.member("직원 다").scope, []);
+  assert.equal(w.member("직원 다").scope, "all"); // the shared ledger, as the screen says before it is saved
 
   // A shared PC: not approved → nothing. Staff A, then out, then staff B: no trace of A by going back, or of the owner's links.
   const pc = await device(1280), s = await pc.open(); pages.push(s);
   await pc.login(s, p.stranger); await has(s, "승인되지 않은 계정입니다"); await shot(s, "refused");
   assert.equal(await s.locator("#tabs a").count(), 0);
-  await pc.login(s, p.a); await has(s, "가상 콘센트 점검"); await tab(s, "업무 요청"); await has(s, "내가 등록한 요청"); await tab(s, "업무현황");
+  await pc.login(s, p.a); await passed(s); await has(s, "가상 콘센트 점검"); await tab(s, "업무 요청"); await has(s, "내가 등록한 요청"); await tab(s, "업무현황");
   const session = await s.evaluate(() => sessionStorage.getItem("ab-workspace.session"));
   assert.ok(session && !(await s.evaluate(() => localStorage.getItem("ab-workspace.session"))));
   const twin = await pc.open("about:blank"); await twin.close();
@@ -158,7 +188,7 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   assert.equal(w.post("me", { session }).code, "login");
   for (let i = 0; i < 2; i++) { await s.goBack().catch(() => {}); await s.waitForTimeout(150); assert.ok(!/가상 |staff-a/.test(await screen(s))); }
   await s.goto(start); await s.reload();
-  await pc.login(s, p.b); await has(s, "본인이 등록한 요청"); await has(s, "staff-b@gmail.com");
+  await pc.login(s, p.b); await passed(s); await has(s, "본인이 등록한 요청"); await has(s, "staff-b@gmail.com");
   assert.ok(!/가상 콘센트|staff-a/.test(await screen(s)));
   // Staff B's journal on the PC that staff A used: their own, still empty, and A's file stays as it was.
   const kept = JSON.stringify(drives[p.a.email]);
@@ -171,18 +201,18 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
 
   // The browser may keep the page itself for going back: it is emptied when it is left, and asks the server again when it is shown.
   w.edit("직원 나", { on: true });
-  await pc.login(s, p.a); await has(s, "가상 콘센트 점검");
+  await pc.login(s, p.a); await passed(s); await has(s, "가상 콘센트 점검");
   await s.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))); assert.ok(!/가상 |staff-a/.test(await screen(s)));
-  await s.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))); await has(s, "가상 콘센트 점검"); await out(s);
+  await s.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))); await passed(s); await has(s, "가상 콘센트 점검"); await out(s);
 
   // An answer that comes after signing out and in again belongs to nobody.
-  await pc.login(s, p.a); await has(s, "가상 콘센트 점검");
+  await pc.login(s, p.a); await passed(s); await has(s, "가상 콘센트 점검");
   let free; pc.slow = new Promise(done => { free = done; });
   await s.click("text=새로 고침"); await out(s); await pc.login(s, p.b); await has(s, "staff-b@gmail.com"); free(); await s.waitForTimeout(200);
   assert.ok(!(await screen(s)).includes("가상 콘센트"));
   // Two windows of one browser: signing out in one signs out the other.
-  await out(s); await pc.login(s, p.a, true); await has(s, "가상 콘센트 점검");
-  const second = await pc.open(); await has(second, "가상 콘센트 점검"); await out(s); await second.waitForSelector(".gsi"); assert.ok(!(await screen(second)).includes("가상 콘센트"));
+  await out(s); await pc.login(s, p.a, true); await passed(s); await has(s, "가상 콘센트 점검");
+  const second = await pc.open(); await passed(second); await has(second, "가상 콘센트 점검"); await out(s); await second.waitForSelector(".gsi"); assert.ok(!(await screen(second)).includes("가상 콘센트"));
 
   // Stopped while the page is open: it empties itself at the next look. Without a connection it is covered, and comes back with it.
   await tab(a2, "업무현황"); await has(a2, "가상 콘센트 점검");
@@ -207,9 +237,9 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
     const d = await device(width, extra), page = await d.open(); pages.push(page);
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     d.refuse = name === "344"; await d.login(page, p.owner);
-    if (d.refuse) { await page.waitForSelector(".whole .waiting"); await fits(page, "ledger waiting"); await page.click(".whole > .up"); } else await passed(page);
-    await has(page, "내 비공개 바로가기");
-    for (const t of ["업무현황", "업무 요청", "공동 일정", "내 일지", "관리"]) { await tab(page, t); await page.waitForSelector(".head"); await page.waitForTimeout(60); await fits(page, `${name} ${t}`); }
+    if (d.refuse) { await item(page, "업무 대장"); await page.waitForSelector(".whole .waiting"); await fits(page, "ledger waiting"); await page.click(".whole > .up"); }
+    await has(page, "나만 보는 자료");
+    for (const t of ["홈", "업무현황", "업무 요청", "공동 일정", "내 일지", "관리"]) { await tab(page, t); await page.waitForSelector(".head"); await page.waitForTimeout(60); await fits(page, `${name} ${t}`); }
     await shot(page, `admin-${name}`);
     await page.goto(`${home}staff/setup.html`); await fits(page, `${name} setup`); if (name === "344") await shot(page, "setup");
   }
