@@ -161,7 +161,7 @@ function login_(sent) {
 function out_(who) { props_().deleteProperty(who.session); return {}; }
 function view_(m) {
   const set = get_("set", {});
-  return { me: { id: m.id, name: m.name, email: m.seen || m.email, role: m.role, owner: Boolean(m.owner), can: Object.keys(CANS).filter(c => can_(m, c)) }, mods: mods_().filter(g => sees_(m, g)).map(({ id, name, text, kind, url }) => ({ id, name, text, kind, ...(kind === "link" ? { url } : {}) })), ...(m.owner ? { links: set.links || {} } : {}) };
+  return { me: { id: m.id, name: m.name, email: m.seen || m.email, role: m.role, owner: Boolean(m.owner), can: Object.keys(CANS).filter(c => can_(m, c)) }, mods: mods_().filter(g => sees_(m, g)).map(({ id, rev, name, text, kind, url }) => ({ id, rev, name, text, kind, ...(kind === "link" ? { url } : {}) })), ...(m.owner ? { links: set.links || {} } : {}) };
 }
 
 // ---- Accounts ----
@@ -240,6 +240,7 @@ function connect_(first, sent) {
 // ---- The shared menu (#398). The owner sets it once; every approved account has it from its next request on, on every device. One property each. ----
 // link: opens where it is, and that service still decides who may see or change it. table: named columns of one sheet, read here and only read, so the sheet itself is shared with nobody.
 const SHOWS = /^https:\/\/(?:(?:docs|drive|script|sites)\.google\.com|forms\.gle|hansom81-art\.github\.io\/AB-Management-Test)\/[^\s"'<>\\]+$/;
+// rev grows with every change, so that an open table notices one that its name and text do not show.
 const mods_ = () => Object.entries(props_().getProperties()).filter(([k]) => k.startsWith("g.")).map(([, v]) => JSON.parse(v)).sort((a, b) => a.made - b.made);
 const sees_ = (m, g) => g.on && (m.role === "admin" || g.who === "all" || g.who.some(d => squash(d) === squash(m.dept)));
 /** What an address leads to, however it is written: the number of the file or of the web app. */
@@ -271,7 +272,7 @@ function mod_(first, sent) {
       return { list: mods_() };
     }
     const list = (v, max) => (Array.isArray(v) ? v : []).map(x => line_(x, 40)).filter(Boolean).slice(0, max), url = line_(given.url, 400);
-    const next = { id: old ? old.id : secret_().slice(0, 12), made: old ? old.made : Date.now(), name: line_(given.name, 40), text: line_(given.text, 100), kind: given.kind === "table" ? "table" : "link", on: given.on === true, who: given.who === "all" ? "all" : list(given.who, 20) };
+    const next = { id: old ? old.id : secret_().slice(0, 12), rev: old ? (old.rev || 0) + 1 : 1, made: old ? old.made : Date.now(), name: line_(given.name, 40), text: line_(given.text, 100), kind: given.kind === "table" ? "table" : "link", on: given.on === true, who: given.who === "all" ? "all" : list(given.who, 20) };
     if (!next.name) stop_("bad", "메뉴 이름을 넣어 주세요.", "name");
     if (all.some(g => g.id !== next.id && squeeze(g.name) === squeeze(next.name))) stop_("bad", "같은 이름의 메뉴가 있습니다.", "name");
     if (!old && all.length >= 30) stop_("bad", "공용 메뉴는 30개까지 넣을 수 있습니다.");

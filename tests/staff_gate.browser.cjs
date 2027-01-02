@@ -128,6 +128,11 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   await tab(a2, "홈"); await item(a2, "내선표"); await has(a2, "1002"); await shot(a2, "table"); await fits(a2, "table");
   assert.ok(!/비밀|SYNTHETIC-EXT/.test(await a2.content())); assert.equal(await a2.locator("#view input:not([type=search]), #view textarea, #view form").count(), 0, "only to read");
   await a2.fill("[type=search]", "1002"); await a2.waitForFunction(() => document.querySelectorAll("#view li").length === 1);
+  // A column taken out, and another tab, while the staff has the table open: what was taken out goes from that screen at its next look, under the same name.
+  const change = async (label, value) => { await o.click("[aria-label='내선표 메뉴 고치기']"); await menu.getByLabel(label).fill(value); await menu.locator("[type=submit]").click(); await menu.waitFor({ state: "detached" }); await look1(a2); };
+  await change(/보여 줄 열/, "부서"); await a2.waitForFunction(() => document.querySelectorAll("#view li").length === 2 && !/내선|100[12]/.test(document.querySelector("#view ul").textContent));
+  w.books["SYNTHETIC-EXTENSIONS-00001"]["새 탭"] = [["부서"], ["가상 9부서"]];
+  await change("탭 이름", "새 탭"); await a2.waitForFunction(() => /^가상 9부서$/.test(document.querySelector("#view ul")?.textContent));
   await a2.goBack(); await a2.waitForSelector(".menu");
   await o.click("[aria-label='내선표 메뉴 고치기']"); await o.click("text=메뉴에서 빼기"); await o.click("text=정말 빼기"); await has(o, "뺐습니다"); await look1(a2); await a2.waitForSelector('.item:has-text("내선표")', { state: "detached" });
 

@@ -23,6 +23,8 @@ check("one setting by the owner, and everybody has it from the next request on",
   assert.deepEqual([got.cols, got.rows, got.total], [["부서", "내선"], [["가상 1부서", "1001"], ["가상 2부서", "1002"]], 2]);
   w.books[LIST]["내선"].push(["가상 3부서", "1003", "", "비밀 셋"]);
   assert.equal(w.post("table", { session: w.b, id }).rows.length, 3, "the sheet as it is now");
+  const rev = w.menu(w.a)[0].rev; assert.ok(w.mod({ cols: ["부서"] }, { id }).ok); // only the columns: an open screen has to notice
+  assert.ok(w.menu(w.a)[0].rev > rev); assert.deepEqual(Object.keys(w.menu(w.a)[0]).sort(), ["id", "kind", "name", "rev", "text"]);
   assert.ok(w.mod({ name: "전화번호" }, { id }).ok); assert.equal(w.menu(w.b)[0].name, "전화번호");
   const again = w.login(w.people.b); assert.deepEqual(again.mods, w.menu(w.a), "a new device");
   assert.ok(w.post("mod", { session: w.owner, id, drop: true }).ok);
