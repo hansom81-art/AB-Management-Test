@@ -96,7 +96,7 @@ export function requests(shown) {
   requestApp().then(app => { if (app) for (const [k, v] of Object.entries({ href: app, target: "_blank", rel: "noopener noreferrer" })) real.setAttribute(k, v); });
   // The ledger is only read, so it may be shown inside. The request screen changes things and Google keeps it out of other pages (#362).
   return [views("requests"), el("a", { class: "button", href: "#ledger" }, "업무 대장에서 요청 보기"), real,
-    el("p", { class: "notice" }, "아래 목록은 요청과 안건을 잇는 시험용 예시이며 요청서와 연결되어 있지 않습니다. 실제 요청은 위의 두 버튼으로 열고, 본인의 Google 로그인 뒤에만 보입니다. 현황과 상세는 업무 대장에서 봅니다. 읽음과 처리 완료를 표시하는 ‘실제 업무 요청’은 보호를 위해 Google의 화면으로만 열리며, 위에 Google 안내문이 나옵니다. 이 기기에 주소가 없으면 한 번 등록합니다."),
+    el("p", { class: "notice" }, "실제 요청은 위의 두 버튼으로 열고, 본인의 Google 로그인 뒤에만 보입니다. 현황과 상세는 업무 대장에서 봅니다. 읽음과 처리 완료를 표시하는 ‘실제 업무 요청’은 보호를 위해 Google의 화면으로만 열리며, 위에 Google 안내문이 나옵니다. 이 기기에 주소가 없으면 한 번 등록합니다."),
     el("a", { class: "button", href: "alert/" }, "알림 켜기·처음 설치"),
     el("p", { class: "soft", id: "total" }, `요청 ${shown.requests.length}건 · 연결된 안건 ${linked}건`),
     shown.requests.length ? el("ul", { class: "list" }, shown.requests.map(r => el("li", { class: "panel" },

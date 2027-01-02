@@ -60,7 +60,7 @@ export function planner({ store, others = () => [], cases = [], hint = "", under
     const month_ = el("section", { class: "panel month", "aria-label": "월간 달력" },
       el("div", { class: "bar" }, press("‹", move(shift(month, -1)), { "aria-label": "이전 달" }), el("h3", { id: "month", tabindex: "-1" }, `${y}년 ${Number(m)}월`),
         press("›", move(shift(month, 1)), { "aria-label": "다음 달" }), press("오늘", () => { chosen = now; month = now.slice(0, 7); draw("day"); }),
-        press(agenda ? "달력으로" : "목록으로", () => { agenda = !agenda; draw("agenda"); }, { id: "agenda" }), press("일정 등록", () => edit(), { class: "main", id: "new" })),
+        press(agenda ? "달력으로" : "목록으로", () => { agenda = !agenda; draw("agenda"); }, { id: "agenda" }), !store.save ? null : press("일정 등록", () => edit(), { class: "main", id: "new" })),
       agenda ? el("div", { class: "agenda" }, [...new Set([...all.keys(), ...rest.map(o => o.day)])].sort().flatMap(d => [el("h4", {}, `${date(d)}${d === now ? " · 오늘" : ""}`), el("ul", { class: "list" }, dayList(d))]),
         inside.length + rest.length ? null : el("p", { class: "soft" }, "이 달의 일정이 없습니다."))
         : el("table", { "aria-labelledby": "month" }, el("thead", {}, el("tr", {}, [..."일월화수목금토"].map(w => el("th", { scope: "col" }, w)))),

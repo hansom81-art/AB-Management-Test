@@ -37,7 +37,7 @@ async function inside(browser, w) {
     if (site !== HOME) { await page.goto(`${site}/`); return page; }
     await page.goto(`${HOME}/AB-Management-Test/workspace/`);
     await page.evaluate(a => self.requestDoor.set(a), APP); // as the alerts leave it on the phone: nothing to register
-    await page.click('.tabs a[href="#status"]');
+    await page.click('main a[href="#status"]');
     return page;
   };
   const ledger = page => page.frames().find(f => f.url().startsWith(APPS));
@@ -63,7 +63,7 @@ async function inside(browser, w) {
     // Another screen and back: shown again. The home screen keeps its calendar.
     await page.click(".tabs a[href='#home']");
     await page.waitForSelector(".planner .month");
-    await page.click(".tabs a[href='#status']");
+    await page.click("main a[href='#status']");
     await page.waitForSelector(".live.shown");
     // The address is not written into the public app's storage, and a removed one takes the ledger away.
     assert.equal(await page.evaluate(() => localStorage.length), 0);
@@ -107,7 +107,7 @@ async function inside(browser, w) {
     await page.context().close();
   }
   // Every other way to the ledger inside the app keeps to the app too, and leads back to where it was opened (#362).
-  const STATUS = ".tabs a[href='#status']", ways = [
+  const STATUS = "main a[href='#status']", ways = [
     ["#status", ".live.shown > .button", ".live.shown"], ["#status", ".launch a:has-text('업무 대장')", ".live.shown"], ["#work/requests", "main a:has-text('업무 대장에서 요청 보기')", ".views"]];
   for (const [name, size] of [["phone", { width: 390, height: 844 }], ["cover", { width: 344, height: 882 }], ["fold", { width: 884, height: 1104 }], ["pc", { width: 1280, height: 800 }]]) {
     const page = await start(size), tops = [];
