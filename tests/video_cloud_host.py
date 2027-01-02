@@ -108,6 +108,6 @@ if __name__ == "__main__":
     server.cloud = cloud.Cloud(Blob(), OWNER)
     server.cloud.begin()
     if os.environ.get("VIDEOS"):
-        fill(server.cloud, many(int(os.environ["VIDEOS"]), 2))
+        fill(server.cloud, many(int(os.environ["VIDEOS"]), 2, int(os.environ.get("SAME", 7))))
     print(f"http://127.0.0.1:{server.server_port}/", flush=True)
     server.serve_forever()

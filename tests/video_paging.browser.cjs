@@ -1,10 +1,53 @@
 // 2,000 made-up videos behind the stand-in for Vercel (video_cloud_host.py), on the widths of a folding phone. Run by test_video_paging.py.
 const assert = require("node:assert/strict"), { spawn } = require("node:child_process"), { chromium } = require("playwright");
 
-let app;
+const apps = [];
+function serve(env = {}) {
+  const app = spawn("python3", ["tests/video_cloud_host.py"], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...env } });
+  apps.push(app);
+  return new Promise((done, fail) => { app.stdout.once("data", d => done(String(d).trim())); app.once("exit", () => fail(new Error("server did not start"))); });
+}
+
+/** 120 videos kept in the same second. The last five shown are deleted, and then the page is turned (#389). */
+async function sameSecond() {
+  const url = await serve({ VIDEOS: "120", SAME: "120" }), [name, value] = process.env.GATE_COOKIE.split("="), browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ locale: "ko-KR", viewport: { width: 344, height: 882 }, serviceWorkers: "block" }), page = await context.newPage();
+    page.setDefaultTimeout(30000);
+    await context.addCookies([{ name, value, url }]);
+    const ids = () => page.$$eval("#items .item strong", all => all.map(x => x.textContent.slice(-4)));
+    const turn = async (way, text) => {
+      await page.click(`#pager >> text="${way}"`);
+      await page.waitForFunction(t => document.getElementById("count")?.textContent === t, text);
+      return ids();
+    };
+    await page.goto(`${url}#library`);
+    await page.waitForFunction(() => document.getElementById("count")?.textContent === "120개 중 120개 · 1~50번째");
+    const first = await ids();
+    const gone = await page.evaluate(async names => {
+      const got = [];
+      for (const n of names) got.push((await fetch(`api/videos/yt-SYNTH00${n}`, { method: "DELETE", headers: { "X-Archive": "1" } })).status);
+      return got;
+    }, first.slice(-5));
+    assert.deepEqual(gone, [200, 200, 200, 200, 200]);
+    const second = await turn("다음", "115개 중 115개 · 46~95번째");
+    assert.deepEqual(second.filter(x => first.includes(x)), [], "shown twice");
+    const third = await turn("다음", "115개 중 115개 · 96~115번째");
+    assert.equal(new Set([...first, ...second, ...third]).size, 120);
+    assert.deepEqual(await turn("이전", "115개 중 115개 · 46~95번째"), second);
+    assert.deepEqual(await turn("이전", "115개 중 115개 · 1~50번째"), [...first.slice(0, 45), ...second.slice(0, 5)]);
+
+    // A place from before the update, still in an open page: the list starts again from the top.
+    await page.evaluate(() => { document.querySelector("#pager .main").value = btoa(JSON.stringify(["2026-01-01T00:00:00+00:00", "yt-SYNTH000070"])).replace(/=+$/, ""); });
+    await page.click('#pager >> text="다음"');
+    await page.waitForFunction(() => document.activeElement.id === "count");
+    assert.equal(await page.textContent("#count"), "115개 중 115개 · 1~50번째");
+    assert.ok(await page.isHidden("#notice"));
+  } finally { await browser.close(); }
+}
+
 async function main() {
-  app = spawn("python3", ["tests/video_cloud_host.py"], { stdio: ["ignore", "pipe", "inherit"] });
-  const url = await new Promise((done, fail) => { app.stdout.once("data", d => done(String(d).trim())); app.once("exit", () => fail(new Error("server did not start"))); });
+  const url = await serve();
   const [name, value] = process.env.GATE_COOKIE.split("="), browser = await chromium.launch();
   try {
     const context = await browser.newContext({ locale: "ko-KR", viewport: { width: 344, height: 882 }, serviceWorkers: "block" }), page = await context.newPage();
@@ -92,4 +135,4 @@ async function main() {
   } finally { await browser.close(); }
 }
 
-main().then(() => 0, error => { console.error(error); return 1; }).then(code => { app?.kill(); process.exit(code); });
+Promise.all([main(), sameSecond()]).then(() => 0, error => { console.error(error); return 1; }).then(code => { apps.forEach(a => a.kill()); process.exit(code); });
