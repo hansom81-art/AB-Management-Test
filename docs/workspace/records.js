@@ -255,7 +255,7 @@ export function laterOf(days) {
   const later = new Map(), open = new Map();
   for (const day of [...days.values()].sort((a, b) => a.day.localeCompare(b.day))) for (const x of itemsOf(day)) {
     if ((x.type !== "todo" && x.type !== "next") || x.state === "info") continue;
-    const name = `${x.type}|${squeeze(x.title)}|${squeeze(x.topic)}`, all = open.get(name) || [], loose = all.filter(p => !p.due || !x.due);
+    const name = JSON.stringify([x.type, squeeze(x.title), squeeze(x.topic)]), all = open.get(name) || [], loose = all.filter(p => !p.due || !x.due);
     const from = all.find(p => p.due === x.due) || (x.was && all.find(p => p.due === x.was)) || (loose.length === 1 ? loose[0] : null);
     if (from && x.sure === "no" && from.sure === "yes") continue; // a guess does not stand for what was confirmed: both are shown
     // Told again without its date while it is still to do: the one with the date stays.
@@ -297,12 +297,12 @@ export const namesFile = item => sourcesOf(item).some(s => /사진|이미지|첨
 /**
  * The same items by subject (#397): one matter is one title within one topic, told on any number of days. Nothing is stored for it and no item is copied.
  * Spaces, marks and capitals do not make another matter. Titles that are only alike are never joined: alike() names them.
- * → [{ id, topic, title, items (oldest first), now (the item that tells how it stands), state, left }], the latest told first.
+ * → [{ id, key: [topic, title] as they are compared, topic, title, items (oldest first), now (the item that tells how it stands), state, left }], the latest told first.
  */
 export function mattersOf(days) {
   const later = laterOf(days), all = new Map(), names = new Map(), last = list => list[list.length - 1];
   for (const day of [...days.values()].sort((a, b) => a.day.localeCompare(b.day))) for (const x of itemsOf(day)) {
-    const topic = squeeze(x.topic), id = `${topic}|${squeeze(x.title)}`;
+    const topic = squeeze(x.topic), id = JSON.stringify([topic, squeeze(x.title)]); // not joined by a mark: "|" may be in a title
     names.set(topic, x.topic);
     if (all.has(id)) all.get(id).push(x); else all.set(id, [x]);
   }
@@ -310,7 +310,7 @@ export function mattersOf(days) {
     const left = items.filter(x => isLeft(x, later)), told = items.filter(x => x.state !== "info");
     let now = last(told.filter(x => x.sure === "yes")) || last(told) || last(items); // a guess does not stand for what was confirmed
     if (left.length && (now.state === "done" || now.state === "off") && now.sure === "yes") now = last(left); // one part is over, another is not
-    return { id, topic: names.get(squeeze(items[0].topic)), title: last(items).title, items, now, state: now.state === "done" && now.sure === "no" ? "ask" : now.state, left };
+    return { id, key: JSON.parse(id), topic: names.get(JSON.parse(id)[0]), title: last(items).title, items, now, state: now.state === "done" && now.sure === "no" ? "ask" : now.state, left };
   }).sort((a, b) => last(b.items).day.localeCompare(last(a.items).day) || a.title.localeCompare(b.title, "ko"));
 }
 export const MATTER_STATES = { left: "할 일 남음", doing: "진행 중", plan: "예정", ask: "완료 여부 미확인", done: "완료", info: "참고", off: "취소" };
@@ -323,6 +323,6 @@ export function searchMatters(days, matters, words) {
 }
 /** Other matters that may be the same one: a person decides. */
 export function alike(matters, m) {
-  const [topic, title] = m.id.split("|");
-  return matters.filter(o => { const [t, n] = o.id.split("|"); return o !== m && (n === title || (t === topic && Math.min(n.length, title.length) > 3 && (n.includes(title) || title.includes(n)))); });
+  const [topic, title] = m.key;
+  return matters.filter(o => { const [t, n] = o.key; return o !== m && (n === title || (t === topic && Math.min(n.length, title.length) > 3 && (n.includes(title) || title.includes(n)))); });
 }

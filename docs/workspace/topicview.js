@@ -7,7 +7,7 @@ const MOST_MATTERS = 100, MOST_TOLD = 60;
 /** pick: { words, topic, state }, changed here. open: ids that stay open. dayWord(day), showDay(item), draw(focus): from the recorder. */
 export function topicBoard({ days, matters, pick, open, dayWord, showDay, draw }) {
   const button = (text, does, more = {}) => { const b = el("button", { type: "button", ...more }, text); b.addEventListener("click", does); return b; };
-  const topicOf = m => m.id.split("|")[0], found = searchMatters(days, matters, pick.words);
+  const topicOf = m => m.key[0], found = searchMatters(days, matters, pick.words);
   const inTopic = found.filter(m => !pick.topic || topicOf(m) === pick.topic), inState = found.filter(m => matterIs(m, pick.state)), list = inTopic.filter(m => matterIs(m, pick.state));
   const names = new Map(matters.map(m => [topicOf(m), m.topic]));
   /** Only what the records really have is offered. What is chosen stays, also when nothing of it is left. */
