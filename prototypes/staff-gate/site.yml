@@ -1,0 +1,34 @@
+# AB WORKSPACE staff screen: puts the public files of the screen on this organization's own address. No work data, no account and no secret here.
+# Made from hansom81-art/AB-Management-Test, docs/staff-launch.md. Keep this repository the only one of the organization.
+name: AB WORKSPACE
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: hansom81-art/AB-Management-Test
+          ref: main
+          persist-credentials: false
+      - name: Collect the files of the staff screen
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: python3 prototypes/staff-gate/site_files.py "$RUNNER_TEMP/site" --home "https://${OWNER,,}.github.io"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/site
+      - uses: actions/deploy-pages@v4

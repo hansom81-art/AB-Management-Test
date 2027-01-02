@@ -142,9 +142,9 @@ addEventListener("pageshow", event => { if (event.persisted) start(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renew(); });
 
 // ---- The screens ----
-const ALL = { home: ["홈", home], ledger: ["업무 대장", ledger], status: ["업무현황", status], request: ["업무 요청", request], plan: ["공동 일정", plan], journal: ["내 일지", diary], admin: ["관리", admin] };
-const screens = () => [...Object.entries(ALL).filter(([id]) => (id === "home" ? true : id === "ledger" ? links.ledger : id === "admin" ? me.role === "admin" : me.can.includes(id))),
-  ...mods.filter(g => g.kind === "table").map(g => [`g.${g.id}`, [g.name, mine => table(mine, g)]])];
+const ALL = { home: ["홈", home], board: ["업무협조 요청 대장", board], ledger: ["업무 대장", ledger], status: ["업무현황", status], request: ["업무 요청", request], plan: ["공동 일정", plan], journal: ["내 일지", diary], admin: ["관리", admin] };
+const screens = () => [...Object.entries(ALL).filter(([id]) => (id === "home" ? true : id === "ledger" ? links.ledger : id === "board" ? me.board : id === "admin" ? me.role === "admin" : me.can.includes(id))),
+  ...mods.filter(g => g.kind !== "link").map(g => [`g.${g.id}`, [g.name, mine => (g.kind === "page" ? artifact : table)(mine, g)]])];
 const TABS = new Set(["home", "status", "request", "plan", "journal", "admin"]); // the others are opened from the home screen
 const go = id => { if (id !== screen) history.pushState({ screen: id }, ""); show(id); };
 /** A way to another screen of this page. */
@@ -174,18 +174,19 @@ const askLine = a => el("li", {}, el("details", {}, el("summary", {}, el("span",
   soft([a.dept, a.person, seoul(Date.parse(a.at))].filter(Boolean).join(" · ")))), el("div", { class: "body" }, facts({ place: a.place, due: a.due, detail: a.detail }))));
 
 /** Everything this account may open, one press each (#398). What the owner adds or takes away for all appears here by itself. */
-const TEXTS = { status: "부서별 업무 요청과 처리 상태", request: "시설·구매 등 협조 요청 등록", plan: "함께 쓰는 달력", journal: "내 Google Drive에만 저장" };
+const TEXTS = { board: "월·부서·품목별 집계와 전체 목록", status: "부서별 업무 요청과 처리 상태", request: "시설·구매 등 협조 요청 등록", plan: "함께 쓰는 달력", journal: "내 Google Drive에만 저장" };
 async function home() {
   const words = (name, text) => el("span", { class: "words" }, el("strong", {}, name), text ? soft(text) : null);
   const out = (url, name, text) => el("a", { class: "item", href: url, target: "_blank", rel: "noopener noreferrer" }, words(name, text));
   const part = (title, text, items) => (items.length ? [el("section", { class: "menu", "aria-label": title }, el("h3", {}, title), text ? soft(text) : null, el("div", { class: "menu-items" }, items))] : []);
-  const shared = [...me.can.filter(id => id !== "journal").map(id => way(id, { class: "item" }, words(ALL[id][0], TEXTS[id]))),
-    ...mods.map(g => (g.kind === "table" ? way(`g.${g.id}`, { class: "item" }, words(g.name, g.text)) : out(g.url, g.name, g.text)))];
-  const own = [...(links.ledger ? [way("ledger", { class: "item" }, words("업무 대장", "전체 화면 대장"))] : []), ...(links.days ? [out(links.days, "이과장", "날짜별 업무·통화 기록")] : []),
+  const inside = id => way(id, { class: "item" }, words(ALL[id][0], TEXTS[id])), made = list => list.map(g => (g.kind === "link" ? out(g.url, g.name, g.text) : way(`g.${g.id}`, { class: "item" }, words(g.name, g.text))));
+  const office = [...(me.board ? [inside("board")] : []), ...(me.can.includes("status") ? [inside("status")] : []), ...made(mods.filter(g => g.kind === "page" && !g.own))];
+  const shared = [...me.can.filter(id => id !== "journal" && id !== "status").map(inside), ...made(mods.filter(g => g.kind !== "page" && !g.own))];
+  const own = [...(links.ledger ? [way("ledger", { class: "item" }, words("업무 대장", "전체 화면 대장"))] : []), ...(links.days ? [out(links.days, "이과장", "날짜별 업무·통화 기록")] : []), ...made(mods.filter(g => g.own)),
     ...(me.can.includes("journal") ? [way("journal", { class: "item" }, words("내 일지", TEXTS.journal))] : []),
     ...(links.sheet ? [out(links.sheet, "원본 업무 시트", "Google 시트")] : []), ...(links.plan ? [out(links.plan, "공동 일정 웹 앱", "별도 화면")] : [])];
-  view.replaceChildren(head("홈"), ...(shared.length + own.length ? [] : [el("p", { class: "panel" }, "아직 쓸 수 있는 기능이 없습니다. 관리자에게 권한을 요청해 주세요.")]),
-    ...part("공용 업무", "", shared), ...part("나만 보는 자료", me.owner ? "이 계정에만 나옵니다. 다른 관리자와 직원에게는 주소도 가지 않습니다." : "본인만 볼 수 있습니다.", own), installer());
+  view.replaceChildren(head("홈"), ...(office.length + shared.length + own.length ? [] : [el("p", { class: "panel" }, "아직 쓸 수 있는 기능이 없습니다. 관리자에게 권한을 요청해 주세요.")]),
+    ...part("경영지원 업무현황", "", office), ...part("공용 업무", "", shared), ...part("나만 보는 자료", me.owner ? "이 계정에만 나옵니다. 다른 관리자와 직원에게는 주소도 가지 않습니다." : "본인만 볼 수 있습니다.", own), installer());
 }
 /** Some columns of a sheet that the owner chose for everybody. Only to read: there is nothing here that could change it. */
 async function table(mine, g) {
@@ -199,6 +200,40 @@ async function table(mine, g) {
   };
   find.addEventListener("input", draw); draw();
   view.replaceChildren(head(g.name, `${g.text ? `${g.text} · ` : ""}보기 전용, ${seoul(got.now).slice(11, 16)} 기준`), el("label", {}, "찾기", find), count, list, press("새로 고침", () => show(screen)));
+}
+
+/** A screen of its own over the whole window, with the way back above it. Alone in the window, as the ledger is. */
+function whole(frame) {
+  const up = way("home", { class: "up always" }, "‹ 홈");
+  view.replaceChildren(el("section", { class: "whole shown" }, up, frame));
+  return frame;
+}
+/** The ledger's own page with what this account may see of it (#402). It asks through this function, so it knows neither the server nor the sign-in. */
+async function board(mine) {
+  self.staffBoard = async () => {
+    const got = still(mine) ? await fetchFor(mine, "board") : null;
+    if (!got) throw Object.assign(new Error("볼 수 있는 권한이 바뀌었습니다"), { gone: 1 });
+    return got;
+  };
+  whole(el("iframe", { src: "board.html", title: "업무협조 요청 대장" }));
+}
+/** A screen made by Claude and registered by the owner (#402), without claude.ai. The frame has no origin: it gets the chosen columns and can reach nothing else. */
+async function artifact(mine, g) {
+  const data = () => (g.live ? fetchFor(mine, "table", { id: g.id }) : null), [got, first] = await Promise.all([fetchFor(mine, "page", { id: g.id }), data()]);
+  if (!got || (g.live && !first)) return;
+  const frame = el("iframe", { src: "page.html", title: g.name, sandbox: "allow-scripts" }), plain = d => d && { cols: d.cols, rows: d.rows, total: d.total, now: d.now }, mark = d => JSON.stringify([d?.cols, d?.rows]);
+  let seen = mark(first), busy = false;
+  const hear = event => { if (!still(mine)) return removeEventListener("message", hear); if (event.source !== frame.contentWindow || event.data?.page !== "ready") return; removeEventListener("message", hear); frame.contentWindow.postMessage({ html: got.html, data: plain(first) }, "*"); };
+  addEventListener("message", hear);
+  whole(frame);
+  if (!g.live) return;
+  const timer = setInterval(async () => {
+    if (!still(mine)) return clearInterval(timer);
+    if (document.hidden || busy) return;
+    busy = true;
+    try { const next = await data(); if (next && mark(next) !== seen) { seen = mark(next); frame.contentWindow.postMessage({ data: plain(next) }, "*"); } } catch { /* the regular check of the account tells when the connection is gone */ }
+    busy = false;
+  }, 60000);
 }
 
 /** The owner's ledger over the whole window, on every device with nothing to register (#394). Its address comes from the server, for the owner's account only, and is not kept here. */
@@ -377,25 +412,26 @@ async function admin(mine) {
 function menus(mine, all) {
   const said = el("p", { class: "soft", role: "status" }), list = el("ul", { class: "list" }), form = el("div");
   const sent = async (more, text) => { const done = await fetchFor(mine, "mod", more); if (!done) return; form.replaceChildren(); draw(done.list); said.className = "soft"; said.textContent = text; };
-  const draw = now => { all = now; list.replaceChildren(...all.map(g => el("li", {}, el("div", { class: "panel" }, el("span", { class: "words" }, badge(g.on ? ["보임", "ok"] : ["숨김", "ask"]), el("strong", {}, g.name), soft([g.kind === "table" ? `표: ${g.cols.join("·")}` : "바로가기", g.who === "all" ? "모든 직원" : g.who.join("·")].join(" · "))),
+  const draw = now => { all = now; list.replaceChildren(...all.map(g => el("li", {}, el("div", { class: "panel" }, el("span", { class: "words" }, badge(g.on ? ["보임", "ok"] : ["숨김", "ask"]), el("strong", {}, g.name), soft([g.kind === "link" ? "바로가기" : `${g.kind === "page" ? "아티팩트" : "표"}${g.cols ? `: ${g.cols.join("·")}` : ""}`, g.who === "all" ? "모든 직원" : g.who === "own" ? "소유자만" : g.who.join("·")].join(" · "))),
     el("div", { class: "bar" }, press("고치기", () => edit(g), { "aria-label": `${g.name} 메뉴 고치기` })))))); };
   function edit(g = null) {
     const plain = { autocapitalize: "off", spellcheck: "false" }, split = i => i.value.split(",").map(d => d.trim()).filter(Boolean);
-    const f = { name: input(g?.name, { maxlength: "40" }), text: input(g?.text, { maxlength: "100" }), kind: el("select", {}, el("option", { value: "table" }, "시트의 열을 이 앱에서 보기"), el("option", { value: "link" }, "바로가기")),
+    const f = { name: input(g?.name, { maxlength: "40" }), text: input(g?.text, { maxlength: "100" }), kind: el("select", {}, el("option", { value: "table" }, "시트의 열을 이 앱에서 보기"), el("option", { value: "page" }, "Claude 아티팩트 (HTML 파일)"), el("option", { value: "link" }, "바로가기")),
       url: input(g?.url, { ...plain, inputmode: "url", placeholder: g?.sheet ? "연결됨. 바꿀 때만 새 주소" : "https://" }), tab: input(g?.tab, { placeholder: "비우면 첫 번째 탭" }), cols: input(g?.cols?.join(", ")),
-      all: el("select", {}, el("option", { value: "all" }, "모든 직원"), el("option", { value: "" }, "적은 부서만")), who: input(Array.isArray(g?.who) ? g.who.join(", ") : ""), on: el("input", { type: "checkbox" }) };
-    f.kind.value = g?.kind ?? "table"; f.all.value = !g || g.who === "all" ? "all" : ""; f.on.checked = g?.on ?? true;
+      all: el("select", {}, el("option", { value: "all" }, "모든 직원"), el("option", { value: "" }, "적은 부서만"), el("option", { value: "own" }, "나만 (소유자)")), html: el("input", { type: "file", accept: ".html,text/html" }), who: input(Array.isArray(g?.who) ? g.who.join(", ") : ""), on: el("input", { type: "checkbox" }) };
+    f.kind.value = g?.kind ?? "table"; f.all.value = !g ? "all" : Array.isArray(g.who) ? "" : g.who; f.on.checked = g?.on ?? true;
     const sheet = el("div", { class: "staff-form" }, el("label", {}, "탭 이름", f.tab), el("label", {}, "보여 줄 열 (쉼표로 구분, 첫 열이 제목)", f.cols), soft("적은 열만 직원에게 갑니다. 시트를 공유할 필요가 없고, 나중에 더한 열도 나오지 않습니다. 환자 정보나 개인정보가 있는 열은 적지 마세요."));
     const link = soft("여는 사람의 Google 권한이 그대로 적용됩니다. 공유하지 않은 문서는 메뉴에 나와도 열리지 않습니다."), depts = el("label", {}, "볼 수 있는 부서 (쉼표로 구분)", f.who);
-    const fit = () => { sheet.hidden = f.kind.value !== "table"; link.hidden = !sheet.hidden; depts.hidden = f.all.value === "all"; };
+    const page = el("div", { class: "staff-form" }, el("label", {}, g?.kind === "page" ? "새 HTML 파일 (화면을 바꿀 때만)" : "HTML 파일", f.html), soft("claude.ai의 대화창 없이 이 앱에서 전체 화면으로 나옵니다. 업무 자료가 적혀 있지 않은 파일만 넣으세요. 자료는 아래 시트에서 고른 열만 열 때마다 읽습니다. 자료가 필요 없으면 주소를 비우고, 연결을 끊으려면 - 를 적습니다."));
+    const fit = () => { const kind = f.kind.value; sheet.hidden = kind === "link"; link.hidden = kind !== "link"; page.hidden = kind !== "page"; depts.hidden = f.all.value !== ""; };
     f.kind.addEventListener("change", fit); f.all.addEventListener("change", fit); fit();
     const note = el("p", { class: "soft", role: "status" }), save = el("button", { type: "submit", class: "main" }, "메뉴 저장");
     const drop = g && press("메뉴에서 빼기", () => { if (drop.dataset.sure !== "1") { drop.dataset.sure = "1"; drop.textContent = "정말 빼기 (원본은 그대로)"; return; } saving(drop, note, () => sent({ id: g.id, drop: true }, "뺐습니다. 모든 직원의 화면에서 사라집니다.")); }, { class: "danger" });
-    const panel = el("form", { class: "panel staff-form", novalidate: "" }, el("h3", { tabindex: "-1" }, g ? `${g.name} 고치기` : "공용 메뉴 추가"), el("label", {}, "메뉴 이름", f.name), el("label", {}, "짧은 설명", f.text), el("label", {}, "종류", f.kind), el("label", {}, "주소", f.url), sheet, link,
+    const panel = el("form", { class: "panel staff-form", novalidate: "" }, el("h3", { tabindex: "-1" }, g ? `${g.name} 고치기` : "공용 메뉴 추가"), el("label", {}, "메뉴 이름", f.name), el("label", {}, "짧은 설명", f.text), el("label", {}, "종류", f.kind), page, el("label", {}, "주소", f.url), sheet, link,
       el("label", {}, "볼 수 있는 사람", f.all), depts, el("label", { class: "check" }, f.on, "직원에게 보이기"), note, el("div", { class: "bar" }, save, press("취소", () => form.replaceChildren()), drop));
     panel.addEventListener("submit", event => {
       event.preventDefault();
-      saving(save, note, () => sent({ id: g?.id, mod: { name: f.name.value, text: f.text.value, kind: f.kind.value, url: f.url.value, tab: f.tab.value, cols: split(f.cols), who: f.all.value || split(f.who), on: f.on.checked } }, "저장했습니다. 직원이 따로 할 일 없이 1분 안에 나옵니다."));
+      saving(save, note, async () => sent({ id: g?.id, mod: { ...(f.kind.value === "page" && f.html.files[0] ? { html: await f.html.files[0].text() } : {}), name: f.name.value, text: f.text.value, kind: f.kind.value, url: f.url.value, tab: f.tab.value, cols: split(f.cols), who: f.all.value || split(f.who), on: f.on.checked } }, "저장했습니다. 직원이 따로 할 일 없이 1분 안에 나옵니다."));
     });
     form.replaceChildren(panel);
     panel.querySelector("h3").focus();
@@ -445,8 +481,8 @@ function installer() {
 function shut() {
   const kept = location.hash.slice(1);
   forget(); store(localStorage, GATE, null);
-  view.replaceChildren(el("section", { class: "panel signin" }, el("h2", {}, HOME ? "직원 화면의 주소가 바뀌었습니다" : "직원 로그인은 아직 열리지 않았습니다"),
-    el("p", {}, HOME ? "이 주소에서는 로그인할 수 없습니다. 아래의 직원 전용 주소에서 로그인해 주세요." : "로그인 정보를 다른 앱과 나누어 보관할 전용 주소가 승인된 뒤에 열립니다. 지금은 로그인하거나 설정할 것이 없습니다."),
+  view.replaceChildren(el("section", { class: "panel signin" }, el("h2", {}, HOME ? "직원 화면의 주소가 바뀌었습니다" : "이 주소에서는 로그인하지 않습니다"),
+    el("p", {}, HOME ? "이 주소에서는 로그인할 수 없습니다. 아래의 직원 전용 주소에서 로그인해 주세요." : "로그인 정보를 다른 앱과 나누어 보관하려고 직원 화면은 전용 주소에서만 엽니다. 관리자가 보낸 시작 주소나 QR로 열어 주세요."),
     HOME ? el("a", { class: "button", href: `${HOME}/staff/${SHAPE.test(kept) ? `#${kept}` : ""}` }, "직원 전용 주소 열기") : null));
 }
 async function start() {

@@ -2,7 +2,7 @@
 // Made-up accounts, stand-ins for Google. Run by tests/test_staff_gate.py.
 const assert = require("node:assert/strict");
 const { world, HOME, GATE, CLIENT, REQUESTS, PLANS } = require("./staff_gate_world.cjs");
-const code = a => a.code ?? "ok", ACTS = ["hello", "login", "me", "out", "status", "asked", "ask", "planRead", "planSave", "planTie", "members", "member", "settings", "connect", "table", "mods", "mod"];
+const code = a => a.code ?? "ok", ACTS = ["hello", "login", "me", "out", "status", "board", "page", "asked", "ask", "planRead", "planSave", "planTie", "members", "member", "settings", "connect", "table", "mods", "mod"];
 const SHARED = "https://hansom81-art.github.io", failed = [];
 const check = (name, work) => { try { work(); } catch (error) { failed.push(`${name}: ${error.message}`); } };
 const sessions = w => Object.keys(w.props).filter(k => k.startsWith("s.")).length;
@@ -14,6 +14,37 @@ check("the published code opens for nobody, wherever the page says it is", () =>
   Object.assign(w.props, { clientId: CLIENT, key: "k", access: "모든 사용자" }); // even with everything else in place
   for (const from of [undefined, "", null, SHARED, HOME, "null"]) for (const act of ACTS) assert.equal(code(w.post(act, { from })), "closed", `${act} ${from}`);
   assert.ok(!w.front().includes(GATE));
+});
+check("an account of its own for the server: the person named in the code is the owner, and the account itself is nobody", () => {
+  const MINE = "owner@gmail.com", SERVER = "server-only@gmail.com", given = { home: HOME, owner: MINE, clientId: CLIENT };
+  const w = world(HOME, { given, account: SERVER });
+  assert.equal(code(w.post("hello")), "closed");
+  assert.throws(() => w.openGate(), /setup/);
+  w.identity = `x.${Buffer.from(JSON.stringify({ sub: "900" })).toString("base64url")}.x`; // the server's own account: must not become the owner's number
+  assert.match(w.setup(), /준비했습니다/);
+  assert.equal(code(w.post("hello")), "closed", "setup does not open it");
+  for (const name of ["setup", "openGate", "sample", "halt"]) assert.throws(() => w.asVisitor(name), /소유자가/, name);
+  w.openGate();
+  assert.equal(code(w.login({ sub: "900", email: SERVER })), "no");
+  assert.equal(code(w.login({ sub: "999", email: "stranger@gmail.com" })), "no");
+  const first = w.login({ sub: "100", email: MINE });
+  assert.ok(first.me.owner && first.me.role === "admin" && !first.me.board);
+  // The made-up ledger, once, and never over a connected one.
+  w.sample(); assert.throws(() => w.sample(), /이미 연결/);
+  const got = w.post("board", { session: first.session });
+  assert.equal(got.tabs.length, 2); assert.ok(got.tabs.every(t => t.rows.length === 3 && t.rows.slice(1).every(r => r[3].startsWith("[시험]"))));
+  assert.ok(!/가명|보이면 안 되는/.test(JSON.stringify(got)));
+  // A typing mistake in the account is put right by running setup again: the earlier one is out.
+  w.props.owner = "other@gmail.com"; const again = world(HOME, { account: SERVER }); again.props = w.props; again.books = w.books; again.setup();
+  assert.equal(code(again.post("me", { session: first.session })), "login");
+  assert.equal(code(again.login({ sub: "100", email: MINE })), "no");
+  assert.ok(again.login({ sub: "300", email: "other@gmail.com" }).me.owner);
+});
+check("an owner whose Google account is not a Gmail address confirms the first sign-in in the editor", () => {
+  const w = world(HOME, { given: { home: HOME, owner: "me@example.kr", clientId: CLIENT }, account: "server-only@gmail.com" });
+  w.setup(); w.openGate();
+  const me = { sub: "77", email: "me@example.kr" };
+  assert.equal(code(w.login(me)), "wait"); w.setup(); assert.ok(w.login(me).me.owner);
 });
 check("the address shared with the other apps is refused even if somebody enters it", () => {
   const w = world(SHARED);
@@ -107,7 +138,7 @@ check("every kind of account at every request", () => {
   assert.deepEqual([save(who.b, op(13, "ev-of-a-01", { act: "edit", base: 1 })), save(who.a, op(14, "ev-of-b-01", { act: "drop", base: 1 }))], ["own", "own"]);
   assert.deepEqual([save(who.admin, op(15, "ev-of-a-01", { act: "edit", base: 1, title: "가상 관리자 수정" })), save(who.stopped, op(16, "ev-of-c-01")), save(who.none, op(17, "ev-of-d-01"))], ["ok", "login", "login"]);
   // Nobody's answer carries an account number of Google's, a sheet's address or another person's address.
-  const seen = JSON.stringify([who.a, who.b].flatMap(session => ["me", "status", "asked", "planRead"].map(act => w.post(act, { session }))));
+  const seen = JSON.stringify([who.a, who.b].flatMap(session => ["me", "status", "board", "asked", "planRead"].map(act => w.post(act, { session }))));
   for (const secret of [REQUESTS, PLANS, "BOOK", "SYNTHETIC-LEDGER", "owner@gmail.com", "admin@gmail.com", '"sub"', "가명"]) assert.ok(!seen.includes(secret), secret);
 });
 check("the owner's rights are used for the three sheets and one address of Google's only", () => {

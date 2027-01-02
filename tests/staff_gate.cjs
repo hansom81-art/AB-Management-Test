@@ -8,7 +8,7 @@ const DAY = 864e5, code = a => a.code ?? "ok", mail = "@company.example";
   const w = world();
   assert.equal(code(w.post("hello")), "closed");
   assert.throws(() => w.setupAsVisitor(), /소유자가/);
-  assert.deepEqual(w.props, {});
+  assert.deepEqual(w.props, { home: HOME });
   w.setup(); w.props.access = "모든 사용자";
   assert.equal(code(w.post("hello")), "setup"); // no client id yet
   w.props.clientId = CLIENT;
