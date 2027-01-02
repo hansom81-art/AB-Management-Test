@@ -164,7 +164,7 @@
 | `systems.js` | 업무 시스템의 목록, 링크 검사와 저장, 화면 |
 | `schedule.js`, `planner.js` | 공동 일정의 규칙과 달력 화면. 비공개 웹 앱도 같은 파일을 쓴다 |
 | `links.js` | 통합관리의 링크 등록 |
-| `records.js`, `recordplan.js`, `recordview.js`, `recorddemo.js` | [날짜별 개인 업무자료](work-records.md)의 규칙, 달력 등록, 화면, 지어낸 예시 |
+| `records.js`, `recordplan.js`, `recordview.js`, `topicview.js`, `recorddemo.js` | [날짜별 개인 업무자료](work-records.md)의 규칙, 달력 등록, 화면, 지어낸 예시 |
 | `records/` | 비공개 개인 업무자료의 설치 안내와 코드 |
 | `plan/` | 비공개 공동 일정의 설치 안내와 코드 |
 | `staff/` | [직원 로그인](staff-login.md) 화면, 설치 안내, 서버 코드. 자료를 보내는 화면은 이 폴더뿐이다 |

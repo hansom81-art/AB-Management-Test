@@ -1,0 +1,19 @@
+
+/* The private work records only (#397). */
+.turns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 28px; background: var(--line); }
+.turns button { min-height: 48px; border: 0; color: var(--text); font-size: 1.0625rem; }
+.turns [aria-pressed=true] { background: var(--card); color: var(--go); box-shadow: var(--shadow); font-weight: 700; }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.picks [aria-pressed=true] { border-color: var(--go); box-shadow: inset 0 0 0 1px var(--go); color: var(--go); font-weight: 700; }
+.records h5 { margin: 0; font-size: var(--sub); }
+.side { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.by-topic > .panel { align-self: start; }
+.by-topic .steps button { margin-top: 8px; }
+.told { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid var(--line); }
+.day-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; justify-items: start; gap: 2px; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; text-align: left; }
+.links li:first-child .day-row { border-top: 0; }
+.day-row .gist { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--sub); font-weight: 400; }
+@media (min-width: 900px) {
+  .turns { justify-self: start; width: 360px; }
+  .by-topic { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+}

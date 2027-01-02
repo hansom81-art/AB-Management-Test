@@ -12,7 +12,7 @@ ROOT, TARGET = apps_script.ROOT, apps_script.APP / "records" / "code.js"
 
 def code():
     return apps_script.code(HERE, "개인 업무자료", ["schedule.js", "records.js", "recordplan.js"],
-                            ["ui.js", "model.js", "schedule.js", "records.js", "recordplan.js", "recordview.js"])
+                            ["ui.js", "model.js", "schedule.js", "records.js", "recordplan.js", "topicview.js", "recordview.js"])
 
 
 def module():

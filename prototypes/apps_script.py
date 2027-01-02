@@ -19,9 +19,10 @@ def plain(name):
 def page(here, modules):
     text = (here / "page.html").read_text()
     icon = APP / json.loads((APP / "manifest.webmanifest").read_text())["icons"][0]["src"]
+    own = here / "style.css"  # only for this app: a change of docs/workspace/style.css would be a new version of every private app
     script = "\n".join([*map(plain, modules), (here / "client.js").read_text()])
     assert "</script" not in script
-    for name, value in {"/*BASE*/": (ROOT / "design" / "base.css").read_text(), "/*STYLE*/": (APP / "style.css").read_text(),
+    for name, value in {"/*BASE*/": (ROOT / "design" / "base.css").read_text(), "/*STYLE*/": (APP / "style.css").read_text() + (own.read_text() if own.exists() else ""),
                         "/*ICON*/": "data:image/png;base64," + base64.b64encode(icon.read_bytes()).decode(), "/*CODE*/": script}.items():
         assert text.count(name) == 1, name
         text = text.replace(name, value)

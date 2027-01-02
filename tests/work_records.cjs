@@ -358,5 +358,38 @@ const fix = (n, body, more = {}) => ({ id: `fix-test-${n}`, day: "2026-12-21", h
   assert.equal(JSON.parse(t0.props.run_timer).end, "read");
   assert.match(P.runLine({}, Date.now()).text, /증거가 아닙니다/); assert.equal(P.runLine({ timer: { at: "2026-12-21T00:00:00Z", end: "same" } }, Date.parse("2026-12-21T01:00:00Z")).bad, true);
   assert.equal(P.runLine({ timer: { at: "2026-12-21T00:00:00Z", end: "same" } }, Date.parse("2026-12-21T00:09:00Z")).bad, false);
+  {
+  // By subject (#397): the same items, each once, and nothing that is not in them.
+  const demo = (await import("../docs/workspace/recorddemo.js")).default, sameItems = days => {
+    const ms = R.mattersOf(days), mine = ms.flatMap(m => m.items), byDay = R.searchDays(days, {});
+    assert.equal(mine.length, byDay.length); assert.deepEqual(new Set(mine), new Set(byDay));
+    assert.deepEqual(new Set(ms.flatMap(m => m.left)), new Set(R.searchDays(days, { left: "yes" })));
+    for (const words of ["방문", "가상 세면대", "없는 낱말"]) assert.ok(R.searchDays(days, { words }).every(x => R.searchMatters(days, ms, words).some(m => m.items.includes(x))));
+    assert.deepEqual(R.searchMatters(days, ms, "없는 낱말"), []);
+    return ms;
+  };
+  const seen0 = sameItems(R.replayDays(demo).days), visit0 = seen0.find(m => m.title === "수리 업체 방문");
+  assert.deepEqual([visit0.items.map(x => x.day), visit0.left.map(x => x.due), visit0.state], [["2026-12-21", "2026-12-22"], ["2026-12-30"], "plan"]);
+  assert.deepEqual(R.mattersOf(new Map()), []);
+  let turn = 0; const kindsOf = Object.keys(R.REC_TYPES);
+  const on = (d, ...items) => ({ id: `view-${String(++turn).padStart(4, "0")}`, day: `2026-12-${d}`, how: "chat", at: `2026-12-${d}T12:00:00Z`, body: JSON.stringify({ synthetic: true, result: "ok", summary: "", scope: reach(), excluded: {}, items: items.map(i => ({ type: "action", topic: "가상 시설", text: "", state: "doing", sure: "yes", from: "합성", due: "", ...i })) }) });
+  const views = (...ops) => sameItems(R.replayDays(ops).days), short = ms => ms.map(m => [m.title, m.items.length, m.state]);
+  // Another spacing or mark is the same matter; a title that is only alike, or another topic, is not, and is pointed out.
+  const four = views(on(10, { title: "가상 펌프 교체" }), on(11, { title: "가상펌프 교체.", topic: "가상시설", state: "done" }), on(12, { title: "가상 펌프 교체 견적" }), on(13, { title: "가상 펌프 교체", topic: "가상 구매" }));
+  assert.deepEqual(short(four), [["가상 펌프 교체", 1, "doing"], ["가상 펌프 교체 견적", 1, "doing"], ["가상펌프 교체.", 2, "done"]]);
+  assert.deepEqual(R.alike(four, four[2]).map(m => m.title), ["가상 펌프 교체", "가상 펌프 교체 견적"]);
+  // A guess does not finish what was confirmed, and a task that is open keeps the matter open.
+  assert.deepEqual(short(views(on(10, { title: "가상 배선" }), on(11, { title: "가상 배선", state: "done", sure: "no" }))), [["가상 배선", 2, "doing"]]);
+  assert.deepEqual(short(views(on(10, { title: "가상 배선", state: "done", sure: "no" }))), [["가상 배선", 1, "ask"]]);
+  assert.deepEqual(short(views(on(10, { title: "가상 배선", type: "todo", state: "plan" }), on(11, { title: "가상 배선", state: "done" }))), [["가상 배선", 2, "plan"]]);
+  assert.deepEqual(short(views(on(10, { title: "가상 배선", type: "todo", state: "plan" }), on(11, { title: "가상 배선", type: "todo", state: "done" }))), [["가상 배선", 2, "done"]]);
+  // What GPT wrote about the calls of a day is shown, once, and never with a private number.
+  const gpt = require("../prototypes/work-records/synthetic/gpt-rows.json"), calls = gpt.find(r => r[2] === "통화 요약"), told = (...rows) => R.replayDays(R.recOps([Object.values(R.REC_COLUMNS), ...rows])).days.get("2026-12-28").told.map(t => t.text);
+  assert.deepEqual(told(...gpt), ["가상 전기업체가 견적을 보내기로 함."]);
+  assert.deepEqual(told(...gpt, [...calls.slice(0, 1).map(id => `${id}-2`), ...calls.slice(1)]), ["가상 전기업체가 견적을 보내기로 함."]);
+  assert.deepEqual(told([...calls.slice(0, 4), calls[4].replace("견적을 보내기로 함", "010-1234-5678로 연락")]), []);
+  const many = new Map(); for (let i = 0; i < 3650; i++) { const d = new Date(Date.UTC(2017, 0, 1 + i)).toISOString().slice(0, 10); many.set(d, { day: d, items: new Map(Array.from({ length: 20 }, (_, n) => [n, { type: kindsOf[n % 6], title: `가상 일 ${i % 400} ${n}`, topic: `가상 ${n % 8}`, text: "", from: "", state: "plan", sure: "yes", due: "", day: d, history: [], notes: [] }])) }); }
+  const began = Date.now(), lots = R.mattersOf(many); assert.ok(lots.length >= 8000); console.log(`by subject, 73000 items: ${Date.now() - began} ms`); assert.ok(Date.now() - began < 5000);
+  }
   console.log("work records checks passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });
