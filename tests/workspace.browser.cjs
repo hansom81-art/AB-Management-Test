@@ -9,7 +9,7 @@ const { chromium } = require("playwright");
 const DOCS = path.join(__dirname, "..", "docs");
 const BASE = "/AB-Management-Test/";
 const AREAS = { work: "업무 현황", projects: "프로젝트", lab: "AI Lab", library: "자료실" };
-const HUBS = { work: ["status", "업무현황"], projects: ["status", "업무현황"], lab: ["manage", "통합관리"], library: ["manage", "통합관리"] };
+const HUBS = { work: "status", projects: "status", lab: "manage", library: "manage" };
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
   ".webmanifest": "application/manifest+json", ".json": "application/json" };
 const APPROVED = JSON.parse(fs.readFileSync(path.join(__dirname, "../design/approved.json")));
@@ -33,9 +33,10 @@ async function withExamples(browser, url, options = {}) {
   return open(browser, url, options, true);
 }
 async function open(browser, url, options = {}, fixtures = false) {
-  const context = await browser.newContext({ ...(fixtures ? { serviceWorkers: "block" } : {}), viewport: { width: 344, height: 882 }, locale: "ko-KR", ...options });
+  const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR", ...options });
 
   if (fixtures) {
+    await context.route("**/workspace/update.js", r => r.fulfill({ contentType: "text/javascript", body: "" }));
     await context.route("**/workspace/source.js", r => r.fulfill({ path: path.join(__dirname, "workspace-fixture.mjs"), contentType: "text/javascript" }));
     await context.route("**/workspace/app.js", r => r.fulfill({ contentType: "text/javascript",
       body: fs.readFileSync(path.join(DOCS, "workspace/app.js"), "utf8") + '\nimport {bind} from "./source.js"; bind(draw);' }));
@@ -748,7 +749,7 @@ async function main() {
     if (shots) await page.screenshot({ path: `${shots}/${name}-home.png` });
     for (const [id, title] of Object.entries(AREAS)) {
       await page.goto(`${url}#home`);
-      await page.click(`main a[href="#${HUBS[id][0]}"]`);
+      await page.click(`main a[href="#${HUBS[id]}"]`);
       await page.click(`main .list a[href="#${id}"]`);
       await page.waitForFunction(t => document.querySelector("h2.title").textContent === t, title);
     assert.deepEqual(await page.locator(".tabs a").allTextContents(), ["홈"]);
@@ -811,7 +812,7 @@ async function main() {
   await page.reload();
   for (const [id, title] of Object.entries(AREAS)) {
     await page.click(".tabs a");
-    await page.click(`main a[href='#${HUBS[id][0]}']`);
+    await page.click(`main a[href='#${HUBS[id]}']`);
     await page.click(`main .list a[href='#${id}']`);
     await page.waitForFunction(t => document.querySelector("h2.title").textContent === t, title);
   }

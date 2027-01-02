@@ -1,15 +1,15 @@
 import example, { incoming, schedule } from "./demo.js";
 import journal from "./journal.js";
-import { AREAS, HUBS, add, days, empty, open, place, take, when } from "./model.js";
-import { badge, el, soft } from "./ui.js";
+import { AREAS, add, empty, open, place, take } from "./model.js";
+import { el } from "./ui.js";
 import { judge, replay } from "./schedule.js";
 import collected from "./recorddemo.js";
 import { planSync } from "./recordplan.js";
 import { replayDays } from "./records.js";
 import { recorder } from "./recordview.js";
-import { boardApp, connect, handed, planApp, recordApp, requestApp, systems } from "./systems.js";
+import { recordApp } from "./systems.js";
 const unsaved = () => document.documentElement.setAttribute("data-unsaved", ""); // an example kept in memory only: update.js does not reload over it
-let data = take(example, journal).data, sample = true, offer = null;
+let data = take(example, journal).data, sample = true;
 // The public trial's schedule: made-up, in memory, gone after a reload. The real one is prototypes/shared-schedule.
 const plans = { ...replay(schedule), ops: [...schedule], me: { name: "팀원 A", role: "member" }, team: example.people.map(p => p.name),
   now: () => `${example.today} 09:00`,
@@ -53,10 +53,11 @@ function records({ day }) {
 export { plans, records };
 export const snapshot = () => sample ? open(data) : empty(open(data));
 export function bind(draw) {
+  const footer = document.querySelector("footer");
   const $ = id => document.getElementById(id);
   const box = document.createElement("div");
   for (const id of ["sample", "receive", "said"]) box.append(el(id === "said" ? "p" : "button", { id, hidden: "" }, id));
-  document.querySelector("footer").append(box);
+  footer.append(box);
   const refresh = () => {
     const now = place(location.hash).area;
   $("sample").hidden = !AREAS[now];
