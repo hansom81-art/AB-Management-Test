@@ -21,7 +21,7 @@ def ledger():
     spec = importlib.util.spec_from_file_location("live_ledger_build", HERE.parent / "live-ledger" / "build.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.join()
+    return module.join(site=re.search(r'(?m)^export const HOME = "([^"]*)";$', (ROOT / "docs/workspace/staff/origin.js").read_text())[1])
 
 
 def code():

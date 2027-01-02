@@ -1,4 +1,4 @@
-"""The sender knows the board. A new browser gets no other settings or privileges."""
+"""Links sent before #394 carry a Claude board. A new browser keeps it, and gets no other settings or privileges."""
 from pathlib import Path
 import subprocess
 import unittest
@@ -8,15 +8,12 @@ class Distribution(unittest.TestCase):
     def test_clean_device_and_restart(self):
         subprocess.run(["node", "--input-type=module", "-e", r"""
 import assert from "node:assert/strict";
-import { boardApp, distributionLink, receiveBoard } from "./docs/workspace/systems.js";
-const base = "https://example.org/workspace/?anything#status", key = "ab-workspace.links";
+import { boardApp, receiveBoard } from "./docs/workspace/systems.js";
+const key = "ab-workspace.links";
 const board = "https://claude.ai/artifact/SYNTHETIC123456";
 let db = new Map();
 globalThis.localStorage = { getItem: k => db.get(k) ?? null, setItem: (k,v) => db.set(k,v) };
-assert.equal(distributionLink("https://example.org/artifact/SYNTHETIC123456", base), null);
-const url = distributionLink(board + "?private=yes#hidden", base);
-assert.equal(url, "https://example.org/workspace/#board=artifact/SYNTHETIC123456");
-const hash = new URL(url).hash;
+const hash = "#board=artifact/SYNTHETIC123456";
 for (const storage of [new Map(), new Map()]) {
   db = storage;
   assert.equal(boardApp(), null);
@@ -35,7 +32,6 @@ for (const storage of [new Map(), new Map()]) {
   db.set("ab-workspace.other", "1");
   assert.equal(boardApp(), null);
   assert.ok(receiveBoard(hash));
-  assert.equal(distributionLink(board, base), null);
 }
 db = new Map([[key, JSON.stringify({more:[],requests:{sheet:"https://docs.google.com/spreadsheets/d/SYNTHETIC123456789012/edit"}})]]);
 assert.equal(receiveBoard(hash), "");

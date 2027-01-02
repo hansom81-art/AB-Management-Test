@@ -1,5 +1,6 @@
 // The ledger as the owner's Apps Script serves it (#269), in a real Chromium. Made-up requests only.
 const assert = require("node:assert"), path = require("node:path"), { chromium } = require("playwright"), { world } = require("./request_alert_world.cjs"), { month, ask } = require("./live_ledger_book.cjs");
+const { execFileSync } = require("node:child_process");
 const APP = "https://script.google.com/macros/s/TEST_id-1/exec", SHOTS = process.env.SHOTS;
 const HOME = "https://hansom81-art.github.io", APPS = "https://n-test-script.googleusercontent.com", DOCS = path.join(__dirname, "../docs");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
@@ -7,7 +8,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 /** AB WORKSPACE shows the ledger at the top of 업무현황 (#277). Google is played as it is: its page, a frame of another address in it, and its refusal to be framed. */
 async function inside(browser, w) {
   const start = async (size, how = {}) => {
-    const { login = false, site = HOME, scheme = "light", installed = false } = how; // `how.old` may change while the page is open
+    const { login = false, site = HOME, scheme = "light", installed = false, claude = false } = how; // `how.old` may change while the page is open
     const context = await browser.newContext({ viewport: size, locale: "ko-KR", timezoneId: "Asia/Seoul", colorScheme: scheme, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
     await context.exposeFunction("server", (name, args) => { try { return { ok: w.run(name, ...args) }; } catch (e) { return { no: e.message }; } });
     await context.addInitScript(origin => {
@@ -16,14 +17,15 @@ async function inside(browser, w) {
         : (...args) => { window.server(name, args).then(r => ("no" in r ? no(new Error(r.no)) : ok(r.ok))); } });
       window.google = { script: { run: runner() } };
     }, APPS);
-    await context.route("**/*", route => {
+    await context.route("**/*", async route => {
       const url = new URL(route.request().url()), html = (body, headers = {}) => route.fulfill({ contentType: "text/html; charset=utf-8", body, headers });
       if (url.origin === "https://script.google.com") {
         if (login) return route.fulfill({ status: 302, headers: { location: "https://accounts.google.com/signin" } });
         const out = w.code_("doGet")({ parameter: Object.fromEntries(url.searchParams) });
         return html(`<body style="margin:0"><iframe src="${APPS}/page${url.search}" style="position:absolute;border:0;width:100%;height:100%"></iframe>`, how.old || out.frames !== "all" ? { "X-Frame-Options": "SAMEORIGIN" } : {});
       }
-      if (url.origin === APPS) return html(w.code_("doGet")({ parameter: Object.fromEntries(url.searchParams) }).html);
+      if (url.origin === APPS) { if (how.slow) await how.slow; return html(how.page ?? w.code_("doGet")({ parameter: Object.fromEntries(url.searchParams) }).html); }
+      if (url.origin === "https://claude.ai") { how.asked = true; return html("claude"); }
       if (url.origin !== site) return route.abort();
       if (site !== HOME) return html(`<iframe src="${APP}?v=ledger" width="800" height="600"></iframe>`);
       const file = path.join(DOCS, url.pathname.replace("/AB-Management-Test/", "/").replace(/\/$/, "/index.html"));
@@ -37,6 +39,7 @@ async function inside(browser, w) {
     if (site !== HOME) { await page.goto(`${site}/`); return page; }
     await page.goto(`${HOME}/AB-Management-Test/workspace/`);
     await page.evaluate(a => self.requestDoor.set(a), APP); // as the alerts leave it on the phone: nothing to register
+    if (claude) { await page.evaluate(() => localStorage.setItem("ab-workspace.links", JSON.stringify({ requests: { dashboard: "https://claude.ai/artifact/SYNTHETICsynthetic1234" } }))); await page.reload(); }
     await page.click('main a[href="#status"]');
     return page;
   };
@@ -71,8 +74,8 @@ async function inside(browser, w) {
     await page.context().close();
   }
   // From the home screen the ledger is the whole window and the app is not left, so Google's own page is never the one on top (#360).
-  for (const [name, size] of [["phone", { width: 390, height: 844 }], ["cover", { width: 344, height: 882 }], ["fold", { width: 884, height: 1104 }], ["pc", { width: 1280, height: 800 }]]) {
-    const page = await start(size), tops = [];
+  for (const [name, size] of [["phone", { width: 390, height: 844 }], ["cover", { width: 344, height: 882 }], ["fold", { width: 884, height: 1104 }], ["pc", { width: 1280, height: 800 }]]) for (const claude of [false, true]) { // Claude's ledger registered as well changes nothing (#394)
+    const how = { claude }, page = await start(size, how), tops = [];
     page.on("framenavigated", f => { if (f === page.mainFrame()) tops.push(new URL(f.url()).origin); });
     await page.click(".tabs a[href='#home']");
     const alone = async () => {
@@ -101,8 +104,18 @@ async function inside(browser, w) {
       await page.waitForSelector(".planner .month");
       assert.ok(await page.locator("nav.tabs").isVisible());
     }
-    assert.ok(tops.every(o => o === HOME), `${name}: ${tops}`);
-    assert.equal(await page.evaluate(() => localStorage.length), 0);
+    assert.ok(tops.every(o => o === HOME) && !how.asked, `${name}: ${tops}`);
+    if (name === "fold") { // folded and opened again while the ledger is there
+      await page.click(".cards a:has-text('경영지원 업무현황')");
+      await alone();
+      for (const to of [{ width: 344, height: 882 }, size]) {
+        await page.setViewportSize(to);
+        await page.waitForFunction(w => document.querySelector("iframe").getBoundingClientRect().width === w, to.width);
+        assert.deepEqual(await page.locator("iframe").boundingBox(), { x: 0, y: 0, ...to });
+        assert.ok(await ledger(page).evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${to.width}`);
+      }
+    }
+    assert.equal(await page.evaluate(() => localStorage.length), claude ? 1 : 0);
     assert.deepEqual(page.wrong, [], name);
     await page.context().close();
   }
@@ -147,8 +160,8 @@ async function inside(browser, w) {
     assert.deepEqual(page.wrong, [], name);
     await page.context().close();
   }
-  // The code that may not be framed: the same press ends at Google's own address, as before, and back leads to where it was pressed. After two refusals 업무현황 still tries,
-  // so once the code is changed one look there ends the direct way.
+  // The code that may not be framed: the reason stands there, one more press leads to Google's own address, and back leads to where it was pressed. After two refusals 업무현황 still tries,
+  // and so does the full screen behind its reason.
   {
     const how = { old: true }, page = await start({ width: 390, height: 844 }, how);
     for (let i = 0; i < 3; i++) {
@@ -156,6 +169,7 @@ async function inside(browser, w) {
       await page.waitForSelector(".views");
       await page.click("main a:has-text('업무 대장에서 요청 보기')");
       if (i < 2) { await page.waitForSelector(".whole .waiting"); await new Promise(r => setTimeout(r, 300)); await page.clock.runFor(21000); }
+      await page.click("button:text-is('Google에서 로그인하고 열기')"); // never by itself (#394)
       await page.waitForURL(`${APP}?v=ledger`);
       await page.goBack();
       await page.waitForSelector(".views");
@@ -187,7 +201,22 @@ async function inside(browser, w) {
     await page.waitForSelector(".live.shown");
     await page.context().close();
   }
-  // The code that may not be framed yet: Google's own page fills the window, as before (#358).
+  // A ledger that comes late, after the reason was shown, still shows by itself.
+  {
+    let come; const how = {}, page = await start({ width: 390, height: 844 }, how);
+    await page.click(".tabs a[href='#home']");
+    how.slow = new Promise(r => { come = r; });
+    await page.click(".cards a:has-text('경영지원 업무현황')");
+    await page.waitForSelector(".whole .waiting");
+    await page.clock.runFor(31000);
+    await page.getByText("Google 로그인이 끝났거나").waitFor();
+    come();
+    await page.waitForSelector(".whole.shown");
+    assert.equal(await page.locator(".waiting").count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("ab-workspace.frame")), null);
+    await page.context().close();
+  }
+  // The code that may not be framed yet: one press from the reason, and Google's own page fills the window (#358).
   {
     const size = { width: 884, height: 1104 }, page = await start(size, { old: true });
     await page.click(".tabs a[href='#home']");
@@ -195,6 +224,7 @@ async function inside(browser, w) {
     await page.waitForSelector(".whole .waiting");
     await new Promise(r => setTimeout(r, 300));
     await page.clock.runFor(21000);
+    await page.click("button:text-is('Google에서 로그인하고 열기')");
     await page.waitForURL(`${APP}?v=ledger`);
     await ledger(page).getByText("닫은 동안 적은 요청").first().waitFor();
     assert.deepEqual(await page.locator("iframe").boundingBox(), { x: 0, y: 0, ...size });
@@ -203,11 +233,11 @@ async function inside(browser, w) {
     assert.deepEqual(page.wrong, []);
     await page.context().close();
   }
-  // The code before this one, or no login: no empty or broken frame, but one press and the reason.
+  // The code before this one, or no login: no empty or broken frame, but the reason, and the full screen has the way on.
   for (const how of [{ old: true }, { login: true }]) {
     const page = await start({ width: 390, height: 844 }, how), go = page.locator(".live > .button");
     await go.waitFor();
-    assert.equal(await go.getAttribute("href"), `${APP}?v=ledger`); // at once, before the wait is over
+    assert.equal(await go.getAttribute("href"), "#ledger");
     await new Promise(r => setTimeout(r, 300));
     await page.clock.runFor(16000);
     await page.getByText("이 화면 안에 업무 대장을 표시하지 못했습니다").waitFor();
@@ -218,6 +248,15 @@ async function inside(browser, w) {
     await page.evaluate(() => postMessage({ ledger: "shown" }, "*"));
     await new Promise(r => setTimeout(r, 100));
     assert.equal(await page.locator(".live.shown").count(), 0);
+    await page.context().close();
+  }
+  // The staff screen's own address, once one is approved (#394): a ledger built for it is shown there. The one in use now is not, and neither is it on a third site.
+  const STAFF = "https://staff-home.example", made = execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'prototypes/live-ledger'); import build; print(build.join(site=sys.argv[1]))", STAFF], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
+  for (const [site, page_, shown] of [[STAFF, made, true], [STAFF, undefined, false], ["https://example.com", made, false]]) {
+    const page = await start({ width: 900, height: 700 }, { site, page: page_ });
+    await page.evaluate(() => { self.told = []; addEventListener("message", e => self.told.push(e.data)); });
+    for (let i = 0; i < 50 && !ledger(page); i++) await new Promise(r => setTimeout(r, 100));
+    await ledger(page).getByText(shown ? "닫은 동안 적은 요청" : "다른 사이트 안에서는 업무 대장을 보여 주지 않습니다").first().waitFor();
     await page.context().close();
   }
   // Another site that frames the ledger gets no work data.

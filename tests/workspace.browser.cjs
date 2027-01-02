@@ -58,7 +58,7 @@ const cacheNames = page => page.evaluate(async () => (await caches.keys()).sort(
 async function fits(page, name) {
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(wide <= 0, `${name}: ${wide}px too wide`);
-  const small = await page.$$eval("button, a, summary, select", all => all.filter(b => b.offsetParent || b.closest(".tabs"))
+  const small = await page.$$eval("button, a, summary, select", all => all.filter(b => b.offsetParent || (b.closest(".tabs") && !document.querySelector(".whole"))) // the ledger hides the tabs
     .filter(b => !b.hidden && (b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44)).map(b => b.textContent));
   assert.deepEqual(small, [], name);
   const cut = await page.$$eval(".tabs a, .item, .row, .views a, .button, .stages li, summary", all => all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent));
@@ -148,160 +148,178 @@ async function works(browser, url) {
   await page.context().close();
 }
 
-/** One press on the home screen opens the registered artifact itself, in the same window (#377). Without one, Google's ledger alone (#358). Made-up addresses only. */
+/** One press anywhere opens the ledger alone inside this app (#358, #360, #394). claude.ai, which shows its chat beside it, is never asked. Made-up addresses only. */
 async function alone(browser, url) {
   const BOARD = "https://claude.ai/artifact/SYNTHETICsynthetic1234", SHEET = `https://docs.google.com/spreadsheets/d/${"SYNTHETIC".repeat(4)}/edit`, APP = "https://script.google.com/macros/s/SYNTHETIC/exec", LEDGER = `${APP}?v=ledger`;
   const CARD = ".cards a:has-text('경영지원 업무현황')", both = { dashboard: BOARD, sheet: SHEET };
-  for (const [name, width] of [["phone", 390], ["cover", 344], ["fold", 884], ["pc", 1280]]) {
-    const start = async (links, door, login = false) => {
+  const one = async (name, width) => {
+    const start = async (links, door, { login = false, at = url } = {}) => {
       const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1 });
       await page.context().route("https://script.google.com/**", route => login ? route.fulfill({ status: 302, headers: { location: `https://accounts.google.com/signin?continue=${encodeURIComponent(route.request().url())}` } })
         : route.fulfill({ contentType: "text/html", body: "<title>ledger</title>" }));
       await page.clock.install();
-      await page.context().route("https://claude.ai/**", route => route.fulfill({ contentType: "text/html", body: "<title>artifact</title><link rel=icon href=data:,>" }));
       await page.context().route("https://accounts.google.com/**", route => route.fulfill({ contentType: "text/html", body: "<title>login</title>" }));
-      await page.evaluate(([l, d]) => { localStorage.setItem("ab-workspace.links", JSON.stringify({ requests: l, more: [{ name: "가상 링크", url: "https://example.com/" }] })); return self.requestDoor.set(d); }, [links, door]);
+      await page.evaluate(([l, d]) => { if (l) localStorage.setItem("ab-workspace.links", JSON.stringify({ requests: l, more: [{ name: "가상 링크", url: "https://example.com/" }] })); return self.requestDoor.set(d); }, [links, door]);
       await page.goto("about:blank");
-      await page.goto(url);
+      await page.goto(at);
       await page.waitForSelector(CARD);
       return page;
     };
-    // Google does not let itself be shown inside here (hosted_ledger.browser.cjs has the case where it does), so its own page opens after the wait.
-    const lands = async (page, want = u => u.href === LEDGER, waits = true) => {
-      if (waits) {
-        await page.waitForSelector(".whole .waiting button");
-        const press = await page.locator(".waiting button").boundingBox();
-        assert.ok(press.height >= 44 && press.x >= 0 && press.x + press.width <= width, `${name}: ${JSON.stringify(press)}`);
-        assert.equal(await page.locator("header, nav, footer").filter({ visible: true }).count(), 0, `${name}: nothing but the ledger`);
-        await page.waitForTimeout(300);
-        await page.clock.runFor(21000);
-      }
-      await page.waitForURL(want);
+    const kept = page => page.evaluate(() => JSON.parse(localStorage.getItem("ab-workspace.links")));
+    const end = async page => {
+      assert.deepEqual(page.asked.filter(a => a.includes("claude.ai")), [], `${name}: Claude is never asked`);
       assert.equal(page.context().pages().length, 1, `${name}: no other window`);
-      assert.deepEqual(page.asked.filter(a => a.includes("claude.ai")), [], name);
+      await page.context().close();
+    };
+    // Google does not let itself be shown inside here; hosted_ledger.browser.cjs has the case where it does.
+    const waiting = async page => {
+      await page.waitForSelector(".whole .waiting >> text=불러오는 중입니다");
+      assert.equal(await page.locator("header, nav, footer").filter({ visible: true }).count(), 0, `${name}: nothing but the ledger`);
+      assert.match(page.url(), /#ledger$/);
+    };
+    const refused = async page => {
+      await waiting(page);
+      await page.waitForTimeout(300);
+      await page.clock.runFor(21000);
+      await page.waitForSelector(".whole >> text=Google 로그인이 끝났거나");
+      assert.match(page.url(), /#ledger$/, `${name}: nobody is sent to Google without a press`);
+      await fits(page, `${name} refused`);
     };
     const home = async page => { await page.goBack(); await page.waitForSelector(CARD); assert.match(page.url(), /workspace\/(#home)?$/, name); };
+    const google = async (page, want = u => u.href === LEDGER) => { await page.click("button:text-is('Google에서 로그인하고 열기')"); await page.waitForURL(want); };
 
-    // The artifact is registered: with Google's ledger, with the address the alerts keep, and alone. The first time and again, nothing in between.
-    const artifact = async page => {
-      await page.waitForURL(BOARD);
-      assert.equal(page.context().pages().length, 1, `${name}: no other window`);
-      assert.deepEqual(page.asked.filter(a => a.includes("google.com")), [], `${name}: Google is not asked`);
-    };
-    // Brand new recipient, then a cold start without the deployment fragment.
-    {
-      const fresh = await open(browser, url + "#board=artifact/SYNTHETICsynthetic1234", { viewport: { width, height: 882 } });
-      assert.equal(await fresh.getAttribute(CARD, "href"), BOARD);
-      assert.equal(new URL(fresh.url()).hash, "#home");
-      await fresh.goto("about:blank");
-      await fresh.goto(url);
-      await fresh.waitForSelector(CARD);
-      assert.equal(await fresh.getAttribute(CARD, "href"), BOARD);
-      assert.equal(await fresh.locator(".connect textarea").count(), 0);
-      await fresh.context().close();
-    }
-    let page;
-    for (const [links, door] of [[{ ledger: LEDGER, ...both }, ""], [both, APP], [both, ""]]) {
-      page = await start(links, door);
-      assert.equal(await page.getAttribute(CARD, "href"), BOARD);
-      assert.equal(await page.locator(".artifact-door").isVisible(), false);
-      await fits(page, `${name} home with the artifact`);
-      for (let i = 0; i < 2; i++) { await page.click(CARD); await artifact(page); await home(page); }
-      await page.context().setOffline(true); // no error page of the browser, and nothing is lost
-      await page.click(CARD);
-      await page.waitForSelector("[role=status]:has-text('인터넷에 연결되어 있지 않아')");
-      assert.match(page.url(), /workspace\/(#home)?$/);
-      await page.context().setOffline(false);
-      await page.click(CARD); await artifact(page); await home(page);
-      await page.click("main a[href='#status']"); // the management screen keeps its own way to each
-      await page.waitForFunction(n => document.querySelectorAll(".launch a").length === n, links.ledger || door ? 3 : 2);
-      await page.context().close();
-    }
-    // Taken away in another window meanwhile: the press goes by what is registered now.
-    page = await start(both, "");
-    await page.evaluate(() => localStorage.clear());
-    await page.click(CARD);
-    await page.waitForSelector(".connect form");
-    await page.context().close();
-    // A broken address is not opened. The place to connect takes the artifact's or Google's.
-    page = await start({ dashboard: "https://claude.ai.example.com/artifact/SYNTHETIC123", sheet: SHEET }, "");
-    await page.click(CARD);
-    await page.waitForSelector(".connect form");
-    await fits(page, `${name} connect`);
-    if (shots) await page.screenshot({ path: `${shots}/${name}-connect.png`, fullPage: true });
-    await page.fill(".connect textarea", SHEET.replace("docs.", "docs.example."));
-    await page.click(".connect button[type=submit]");
-    assert.match(await page.textContent(".connect [role=status]"), /찾지 못했습니다/);
-    await page.fill(".connect textarea", `가상 주소: ${BOARD}`);
-    await page.click(".connect button[type=submit]");
-    await artifact(page);
-    await home(page);
-    await page.click(CARD); await artifact(page); await home(page);
-    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("ab-workspace.links"))), { more: [{ name: "가상 링크", url: "https://example.com/" }], requests: { sheet: SHEET, dashboard: BOARD } });
-    await page.context().close();
-    // Google's ledger alone goes on, and the way to the artifact is in sight.
-    page = await start({ ledger: LEDGER, sheet: SHEET }, "");
-    await page.waitForSelector(".artifact-door", { state: "visible" });
-    await fits(page, `${name} home without the artifact`);
-    if (shots) await page.screenshot({ path: `${shots}/${name}-door.png` });
-    await page.click(".artifact-door");
-    await page.fill(".connect textarea", BOARD);
-    await page.click(".connect button[type=submit]");
-    await artifact(page);
-    await home(page);
-    assert.equal(await page.getAttribute(CARD, "href"), BOARD);
-    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("ab-workspace.links")).requests), { ledger: LEDGER, sheet: SHEET, dashboard: BOARD });
-    await page.context().close();
-    // Nothing but the sheet: Google's address, once, and its ledger opens.
-    page = await start({ sheet: SHEET }, "");
-    await page.click(CARD);
-    await page.fill(".connect textarea", `가상 주소: ${APP}`);
-    await page.click(".connect button[type=submit]");
-    await lands(page);
-    await home(page);
-    await page.click(CARD); await lands(page); await home(page); // again, without registering
-    await page.click(CARD); await lands(page, undefined, false); await home(page); // refused twice in a row: no more waiting
-    await page.clock.runFor(25 * 3600000); // a day later it is tried again
-    await page.click(CARD);
-    await page.click(".waiting button"); // and nobody has to wait
-    await lands(page, undefined, false);
-    await home(page);
-    await page.click("main a[href='#status']");
-    await page.waitForSelector(".launch a");
-    assert.equal(await page.locator(".launch a").count(), 2);
-    await page.context().close();
-
-    // Google's ledger alone, registered or kept by the alerts: nothing in between.
-    for (const [links, door] of [[{}, APP], [{ ledger: LEDGER }, ""]]) {
-      page = await start(links, door);
-      await page.click(CARD);
-      await lands(page);
+    // Google's ledger is known: registered or kept by the alerts, with Claude's beside it or without.
+    for (const [links, door] of [[{ ledger: LEDGER, ...both }, ""], [both, APP], [{}, APP], [{ ledger: LEDGER }, ""]]) {
+      const page = await start(links, door), before = await kept(page);
+      assert.equal(await page.getAttribute(CARD, "href"), "#ledger");
+      await fits(page, `${name} home`);
+      await page.click(CARD); await waiting(page); await home(page);
+      await page.click(CARD); await refused(page);
+      if (shots && links.ledger && links.dashboard) await page.screenshot({ path: `${shots}/${name}-refused.png` });
+      await page.click("button:text-is('다시 시도')"); await waiting(page);
+      await page.reload(); await waiting(page); await home(page);
+      await page.click(CARD); await refused(page); // the second time in a row
       await home(page);
-      await page.context().close();
+      await page.click(CARD); // from now on the next step is there at once, and the ledger is still tried
+      await page.waitForSelector(".whole >> text=Google 로그인이 끝났거나");
+      assert.equal(await page.getAttribute(".whole iframe", "src"), LEDGER);
+      await google(page); await home(page);
+      await page.clock.runFor(25 * 3600000); // a day later it waits again
+      await page.click(CARD); await waiting(page); await home(page);
+      assert.deepEqual(await kept(page), before, `${name}: what was registered stays`);
+      await end(page);
     }
-    // Pressed before the address was looked up, or opened from a bookmark: the way through #ledger leaves no stop on the way back.
-    page = await start(both, APP);
-    await page.evaluate(() => { location.hash = "ledger"; });
-    await lands(page);
-    await home(page);
-    await page.context().close();
-    // Nothing registered, and a login that ran out: Google asks for it in the same window.
-    page = await start({}, "");
-    await page.click(CARD);
-    await page.waitForSelector(".connect form");
-    assert.equal(await page.locator(".connect a.button").count(), 0);
-    await home(page);
-    await page.context().close();
-    page = await start({ ledger: LEDGER }, "", true);
-    await page.click(CARD);
-    await lands(page, u => u.hostname === "accounts.google.com" && u.searchParams.get("continue") === LEDGER);
-    await home(page);
-    await page.context().close();
-  }
+    // No connection: the reason at once, and the ledger by itself when the connection is back.
+    {
+      const page = await start({ ledger: LEDGER, ...both }, "");
+      await page.context().setOffline(true);
+      await page.click(CARD);
+      await page.waitForSelector(".whole >> text=인터넷에 연결되어 있지 않아");
+      assert.equal(await page.locator("button:text-is('Google에서 로그인하고 열기')").count(), 0);
+      await fits(page, `${name} offline`);
+      await page.context().setOffline(false);
+      await waiting(page);
+      assert.equal(await page.evaluate(() => localStorage.getItem("ab-workspace.frame")), null); // not a refusal
+      await home(page);
+      await end(page);
+    }
+    // A login that ran out: the login in this window, and back to where the ledger was opened.
+    {
+      const page = await start({ ledger: LEDGER }, "", { login: true });
+      await page.click(CARD); await refused(page);
+      await google(page, u => u.hostname === "accounts.google.com" && u.searchParams.get("continue") === LEDGER);
+      await home(page);
+      await end(page);
+    }
+    // Only Claude's is known, by hand or by a link sent before (#393), nothing at all, or something broken. This device CANNOT open the ledger yet: it says why and how the address gets here. Claude's address stays and is not opened.
+    for (const [links, at] of [[both, url], [null, `${url}#board=artifact/SYNTHETICsynthetic1234`], [null, url], [{ dashboard: "https://claude.ai.example.com/artifact/SYNTHETIC123", sheet: SHEET }, url]]) {
+      const page = await start(links, "", { at }), board = links === both || at !== url;
+      assert.equal(await page.locator(".share-ledger").isVisible(), false);
+      await page.click(CARD);
+      await page.waitForSelector("text=이 기기에서는 아직 업무 대장을 열 수 없습니다");
+      assert.equal(await page.locator(".connect textarea").isVisible(), false); // no field in the way
+      assert.equal(await page.locator(".connect a[href*='claude.ai']").count(), 0);
+      assert.equal(/Claude 대장의 주소만 있습니다/.test(await page.textContent(".connect")), board);
+      await fits(page, `${name} connect`);
+      if (shots && links === both) await page.screenshot({ path: `${shots}/${name}-connect.png`, fullPage: true });
+      await page.click(".connect summary");
+      await page.fill(".connect textarea", SHEET.replace("docs.", "docs.example."));
+      await page.click(".connect button[type=submit]");
+      assert.match(await page.textContent(".connect [role=status]"), /찾지 못했습니다/);
+      const before = await kept(page);
+      await page.fill(".connect textarea", BOARD);
+      await page.click(".connect button[type=submit]");
+      assert.match(await page.textContent(".connect [role=status]"), /대화창과 함께 열려/);
+      assert.deepEqual(await kept(page), before);
+      await page.fill(".connect textarea", `가상 주소: ${APP}`);
+      await page.click(".connect button[type=submit]");
+      await waiting(page); await home(page);
+      await page.click(CARD); await waiting(page); await home(page); // again, without registering
+      const now = (await kept(page)).requests;
+      assert.equal(now.ledger, LEDGER);
+      if (board) assert.equal(now.dashboard, BOARD);
+      await end(page);
+    }
+    // One link for the owner's other device: one press there keeps the ledger, and opens it. Nothing to paste, and no second way through the home screen.
+    {
+      const page = await start({ ...both }, APP);
+      await page.evaluate(() => { Object.defineProperty(navigator, "share", { configurable: true, value: async d => { self.sent = d.url; } }); });
+      await page.click("text=내 다른 기기로 대장 보내기");
+      await page.waitForSelector("text=본인에게만 보내세요");
+      await fits(page, `${name} sent`);
+      const link = await page.evaluate(() => self.sent);
+      assert.equal(link, `${url}#ledger=${encodeURIComponent(LEDGER)}`, "the ledger and no other address");
+      await end(page);
+      const give = async (page, to) => { await page.goto("about:blank"); await page.goto(to); };
+      for (const links of [null, both]) { // a new device, and one that has only other addresses: those stay as they are
+        const other = await start(links, ""), before = await kept(other);
+        await give(other, link);
+        await other.waitForSelector("text=이 기기에서 업무 대장 열기");
+        assert.equal(other.url(), `${url}#ledger`); // the address does not stay in the address bar
+        assert.deepEqual(await kept(other), before, "nothing before the press");
+        assert.equal(await other.locator("textarea, input, iframe").count(), 0);
+        await fits(other, `${name} received`);
+        if (shots && !links) await other.screenshot({ path: `${shots}/${name}-received.png` });
+        await other.click("button:text-is('저장하고 대장 열기')"); await waiting(other);
+        assert.deepEqual((await kept(other)).requests, { ...links, ledger: LEDGER });
+        await give(other, link); await waiting(other); // the same link again: no press at all
+        await give(other, url); await other.click(CARD); await waiting(other); await home(other);
+        // Another ledger does not quietly take its place.
+        await give(other, `${url}#ledger=${encodeURIComponent(LEDGER.replace("SYNTHETIC", "SYNTHETIC-2"))}`);
+        await other.click("text=쓰던 대장 열기"); await waiting(other);
+        assert.equal(await other.getAttribute(".whole iframe", "src"), LEDGER);
+        assert.equal((await kept(other)).requests.ledger, LEDGER);
+        await end(other);
+      }
+      for (const bad of [encodeURIComponent("https://example.com/macros/s/SYNTHETIC/exec"), encodeURIComponent(BOARD), "%E0%A4%A", ""]) {
+        const other = await start(null, "");
+        await give(other, `${url}#ledger=${bad}`);
+        await other.waitForSelector("text=주소를 찾지 못했습니다. 보낸 기기에서");
+        assert.equal(await kept(other), null);
+        await end(other);
+      }
+    }
+    // Somebody else signed in on this device: the owner's ledger is neither shown nor sent.
+    {
+      const page = await start({ ledger: LEDGER, ...both }, APP);
+      await page.evaluate(() => localStorage.setItem("ab-workspace.other", "1"));
+      await page.reload();
+      await page.click(CARD);
+      await page.waitForSelector("text=주인이 등록한 링크를 숨겼습니다");
+      assert.equal(await page.locator("iframe, .share-ledger:visible").count(), 0);
+      const before = await kept(page);
+      await page.goto("about:blank"); await page.goto(`${url}#ledger=${encodeURIComponent(LEDGER.replace("SYNTHETIC", "SYNTHETIC-2"))}`); // nor replaced
+      await page.waitForSelector("text=주인이 등록한 링크를 숨겼습니다");
+      assert.deepEqual(await kept(page), before);
+      await end(page);
+    }
+  };
+  await Promise.all([["phone", 390], ["cover", 344], ["fold", 884], ["pc", 1280]].map(([name, width]) => one(name, width)));
   // The address of another of the owner's web apps has the same shape and is refused.
   const page = await open(browser, url);
   await page.evaluate(a => localStorage.setItem("ab-workspace.links", JSON.stringify({ schedule: { plan: a } })), APP);
   await page.click(CARD);
+  await page.click(".connect summary");
   await page.fill(".connect textarea", APP);
   await page.click(".connect button[type=submit]");
   assert.match(await page.textContent(".connect [role=status]"), /공동 일정이나 개인 업무자료/);
@@ -324,8 +342,8 @@ async function opens(browser, url) {
     assert.deepEqual(await page.locator(".tabs a").allTextContents(), ["홈"]);
     assert.ok((await page.locator(".system").boundingBox()).y < (await page.locator('main a[href="#work"]').boundingBox()).y, "the ledger, the dashboard and the sheet come first");
     assert.equal(await page.locator("#sample, #receive").count(), 0);
-    assert.equal(await page.locator(".launch button:disabled").count(), 3);
-    assert.match(await page.textContent(".notice"), /등록하지 않은 링크: 업무 대장 \(자동 확인\), 관리 대시보드 \(Claude\), 원본 업무 시트/);
+    assert.equal(await page.locator(".launch button:disabled").count(), 2);
+    assert.match(await page.textContent(".notice"), /등록하지 않은 링크: 업무 대장 \(자동 확인\), 원본 업무 시트/);
     await shot("unset");
     if (width < 900) { // the tabs never cover the end of the page
       await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
@@ -348,36 +366,38 @@ async function opens(browser, url) {
     await page.fill("textarea", `원본: ${SHEET}\n대시보드(${BOARD}).\n${APP}`);
     assert.match(await page.textContent(".system [role=status]"), /찾은 주소: 업무 대장 \(자동 확인\), 관리 대시보드 \(Claude\), 원본 업무 시트/);
     await page.click("button[type=submit]");
-    assert.equal(await ready.count(), 3);
+    assert.equal(await ready.count(), 2); // Claude's address is kept, and no button opens it (#394)
+    assert.equal(JSON.parse(await kept()).requests.dashboard, BOARD);
+    assert.match(await page.textContent(".system"), /Claude 대장의 주소도 이 기기에 그대로 보관/);
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "링크 수정·삭제");
     await page.reload();
     await page.waitForSelector(".launch a");
     assert.deepEqual(await ready.evaluateAll(all => all.map(a => [a.textContent, a.href, a.target, a.rel])),
-      [["업무 대장 (자동 확인)", `${url}#ledger`, "", ""], ["관리 대시보드 (Claude)", BOARD, "_blank", "noopener noreferrer"], ["원본 업무 시트 (Google Sheets)", SHEET, "_blank", "noopener noreferrer"]]);
+      [["업무 대장 (자동 확인)", `${url}#ledger`, "", ""], ["원본 업무 시트 (Google Sheets)", SHEET, "_blank", "noopener noreferrer"]]);
     await shot("set");
 
-    // The dashboard and the sheet open their own new tab, without telling where it came from. The services are played here.
+    // The sheet opens its own new tab, without telling where it came from. The services are played here.
     const asked = [];
     await page.context().route(/^https:\/\/(docs\.google\.com|script\.google\.com|claude\.ai)\//, route => { asked.push(route.request()); return route.fulfill({ contentType: "text/html", body: "<title>played</title>" }); });
-    for (const [i, address] of [BOARD, SHEET].entries()) {
+    for (const [i, address] of [SHEET].entries()) {
       const [tab] = await Promise.all([page.context().waitForEvent("page"), ready.nth(i + 1).click()]);
       await tab.waitForLoadState();
       assert.equal(tab.url(), address);
       assert.equal(await tab.evaluate(() => window.opener), null);
       await tab.close();
     }
-    assert.deepEqual(asked.filter(r => r.isNavigationRequest() && r.headers()["sec-fetch-dest"] !== "iframe").map(r => r.headers().referer), [undefined, undefined]);
+    assert.deepEqual(asked.filter(r => r.isNavigationRequest() && r.headers()["sec-fetch-dest"] !== "iframe").map(r => r.headers().referer), [undefined]);
     assert.match(page.url(), /#status$/);
 
     // Change one, cancel, delete one, delete both.
     await page.click("text=링크 수정·삭제");
     await page.fill("[data-link=dashboard]", `${BOARD}9`);
     await page.click("text=취소");
-    assert.equal(await ready.nth(1).getAttribute("href"), BOARD);
+    assert.equal(JSON.parse(await kept()).requests.dashboard, BOARD);
     await page.click("text=링크 수정·삭제");
     await page.fill("[data-link=dashboard]", `${BOARD}9`);
     await page.click("button[type=submit]");
-    assert.equal(await ready.nth(1).getAttribute("href"), `${BOARD}9`);
+    assert.equal(JSON.parse(await kept()).requests.dashboard, `${BOARD}9`);
     await page.click("text=링크 수정·삭제");
     await page.click('[aria-label="관리 대시보드 (Claude) 주소 지우기"]');
     await page.click("button[type=submit]");
@@ -386,7 +406,7 @@ async function opens(browser, url) {
     await page.fill("[data-link=sheet]", "");
     await page.fill("[data-link=ledger]", "");
     await page.keyboard.press("Enter");
-    assert.equal(await page.locator(".launch button:disabled").count(), 3);
+    assert.equal(await page.locator(".launch button:disabled").count(), 2);
     assert.equal(await kept(), null);
 
     // What another app on this address wrote there is not trusted.
@@ -407,7 +427,7 @@ async function opens(browser, url) {
       assert.deepEqual(await ready.evaluateAll(all => all.map(a => [a.textContent, a.href])), links);
       assert.equal(await kept(), null);
     }
-    assert.match(await page.textContent(".notice"), /등록하지 않은 링크: 관리 대시보드 \(Claude\), 원본/);
+    assert.match(await page.textContent(".notice"), /등록하지 않은 링크: 원본/);
     await shot("phone");
     // The phone hands its address to the PC, where one paste is enough. No installation page on the way.
     const real = async () => { await page.goto(`${url}#work/requests`); await page.waitForSelector("text=실제 업무 요청 열기"); await page.evaluate(() => self.requestDoor.get()); return page.getAttribute("text=실제 업무 요청 열기", "href"); };
@@ -441,7 +461,7 @@ async function opens(browser, url) {
     assert.doesNotMatch(await kept(), /SYNTHETICsynthetic1234/);
     await shot("given");
     await page.click("button[type=submit]");
-    assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [`${url}#ledger`, BOARD, SHEET]);
+    assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [`${url}#ledger`, SHEET]);
     assert.equal(JSON.parse(await kept()).requests.ledger, LEDGER);
     await page.waitForSelector(".system");
     await give(encodeURIComponent(BOARD));
@@ -449,11 +469,11 @@ async function opens(browser, url) {
     await give(encodeURIComponent(`${BOARD}9`)); // a different one says what it replaces, and can be refused
     assert.match(await page.textContent(".system [role=status]"), /있던 관리 대시보드 \(Claude\) 주소가 바뀝니다/);
     await page.click("text=취소");
-    assert.equal(await ready.nth(1).getAttribute("href"), BOARD);
+    assert.equal(JSON.parse(await kept()).requests.dashboard, BOARD);
     for (const bad of [encodeURIComponent("https://example.com/artifact/SYNTHETIC123"), "%E0%A4%A", ""]) {
       await give(bad);
       assert.match(await page.textContent(".system [role=status]"), /쓸 수 있는 주소를 찾지 못했습니다/, bad);
-      assert.equal(await ready.count(), 3);
+      assert.equal(await ready.count(), 2);
     }
     assert.deepEqual(seen.filter(u => u.startsWith(url) && u.includes("SYNTHETIC")), []);
     await page.goto(`${url}#systems`);

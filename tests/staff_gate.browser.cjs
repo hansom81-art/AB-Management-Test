@@ -35,7 +35,7 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
     await context.route("https://script.google.com/**", async route => {
       if (d.offline) return route.abort();
       const q = route.request();
-      if (q.url().includes("SYNTHETIC-LEDGER")) return route.fulfill({ contentType: "text/html", body: "" }); // the owner's ledger inside the first screen
+      if (q.url().includes("SYNTHETIC-LEDGER")) { d.ledger = (d.ledger ?? 0) + 1; return d.refuse ? route.fulfill({ contentType: "text/html", body: "" }) : route.fulfill({ contentType: "text/html", body: "<title>played</title>가상 대장 화면<script>top.postMessage({ ledger: 'shown' }, '*')</script>" }); } // tests/hosted_ledger.browser.cjs has the real one
       assert.equal(q.method(), "POST"); assert.equal(q.url(), `https://script.google.com/macros/s/${GATE}/exec`); assert.equal(q.headers().cookie, undefined);
       const body = w.raw(q.postData());
       if (d.slow) { const s = d.slow; d.slow = null; await s; }
@@ -69,6 +69,8 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
     assert.deepEqual(await page.$$eval("button, a, summary, select", all => all.filter(b => b.offsetParent && (b.getBoundingClientRect().height < 43.5 || b.getBoundingClientRect().width < 43.5)).map(b => b.textContent)), [], name);
   };
   const p = w.people, pages = [];
+  /** The owner's ledger comes first, over the whole window, and its way back leads to the menu (#394). */
+  const passed = async page => { await page.waitForSelector(".whole.shown"); await page.click(".whole > .up"); await page.waitForSelector(".whole", { state: "detached" }); };
 
   // The same start address on every device: a sign-in, and the work is there. Nothing to paste, nothing to install.
   const phone = await device(390), a = await phone.open(); pages.push(a);
@@ -90,8 +92,14 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   await tab(a2, "업무 요청"); await a2.fill("form input >> nth=0", "가상 콘센트 점검"); await a2.click("text=요청 등록"); await has(a2, "등록했습니다."); await shot(a2, "request");
   const laptop = await device(1280), o = await laptop.open(); pages.push(o);
   await laptop.login(o, p.owner, true);
+  // A new device, the same start address, the approved account: the ledger alone, at once. Nothing to paste or register, and Claude is not asked.
+  await o.waitForSelector(".whole.shown"); await shot(o, "ledger");
+  assert.deepEqual(await o.locator(".whole iframe").evaluate(f => [f.src, f.getBoundingClientRect().width]), ["https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec?v=ledger", 1280]);
+  assert.equal(await o.locator("header, nav, input, textarea").filter({ visible: true }).count(), 0);
+  await o.reload(); await passed(o);
+  await tab(o, "업무 대장"); await o.waitForSelector(".whole.shown"); await o.goBack(); // the device's own way back
   await has(o, "가상 콘센트 점검"); await has(o, "내 비공개 바로가기"); await has(o, "가상 전구 교체"); await shot(o, "owner");
-  assert.equal(await o.getAttribute(".launch a:has-text('업무 대장')", "href"), "https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec?v=ledger");
+  assert.equal(await o.locator("a[href*='claude.ai']").count(), 0);
   assert.ok(!(await laptop.kept(o)).includes("SYNTHETIC-LEDGER"), "the owner's addresses are shown, not kept on the device");
   // The other apps, at the shared address, cannot see the sign-in. The same page there refuses: no button, no question to the server, and what an earlier version kept is gone.
   const front = await laptop.open(`${home}#status`); await front.waitForSelector("main");
@@ -186,7 +194,7 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   // The whole service stopped by the owner: an open screen empties at the next look and says so. Open again: a new sign-in is needed.
   await tab(o, "업무현황"); await has(o, "가상 콘센트 점검"); w.halt(); await seen(o); await has(o, "잠시 멈췄습니다"); await shot(o, "halted");
   assert.ok(!/가상 |gmail/.test(await screen(o))); assert.ok(!(await laptop.kept(o)).includes("session"));
-  w.props.access = "모든 사용자"; await o.click("text=다시 시도"); await laptop.login(o, p.owner, true); await has(o, "가상 콘센트 점검"); w.owner = await o.evaluate(() => localStorage.getItem("ab-workspace.session"));
+  w.props.access = "모든 사용자"; await o.click("text=다시 시도"); await laptop.login(o, p.owner, true); await passed(o); await has(o, "가상 콘센트 점검"); w.owner = await o.evaluate(() => localStorage.getItem("ab-workspace.session"));
 
   await out(o);
   // Another start address does not quietly replace the known one. No address: no field to paste one either.
@@ -198,7 +206,9 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   for (const [name, width, extra] of [["344", 344], ["690", 690], ["960", 960], ["dark", 390, { colorScheme: "dark" }], ["large", 344]]) {
     const d = await device(width, extra), page = await d.open(); pages.push(page);
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    await d.login(page, p.owner); await has(page, "내 비공개 바로가기");
+    d.refuse = name === "344"; await d.login(page, p.owner);
+    if (d.refuse) { await page.waitForSelector(".whole .waiting"); await fits(page, "ledger waiting"); await page.click(".whole > .up"); } else await passed(page);
+    await has(page, "내 비공개 바로가기");
     for (const t of ["업무현황", "업무 요청", "공동 일정", "내 일지", "관리"]) { await tab(page, t); await page.waitForSelector(".head"); await page.waitForTimeout(60); await fits(page, `${name} ${t}`); }
     await shot(page, `admin-${name}`);
     await page.goto(`${home}staff/setup.html`); await fits(page, `${name} setup`); if (name === "344") await shot(page, "setup");

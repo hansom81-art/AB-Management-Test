@@ -58,6 +58,8 @@ async function main() {
     await page.close();
     return start(context, url);
   };
+  /** A place to type: a device that knows no ledger asks for its address. */
+  const connecting = page => page.evaluate(async () => { localStorage.removeItem("ab-workspace.links"); await self.requestDoor.set(""); location.hash = "ledger"; }).then(() => page.click(".connect summary"));
   const fine = page => assert.deepEqual(page.wrong, []);
 
   // From the version before this one, on a phone, a folded and an open foldable. The first opening downloads and touches nothing; the next one is new.
@@ -82,7 +84,8 @@ async function main() {
     await quiet();
     assert.equal(page.loads, 1);
     await page.click(CARD); // the address registered long ago, one press
-    await page.waitForURL(BOARD);
+    await page.waitForSelector(".whole .waiting");
+    assert.equal(await page.getAttribute(".whole iframe", "src"), `${APP}?v=ledger`); // and not Claude's, which is registered too (#394)
     assert.equal(context.pages().length, 1);
     await page.goBack();
     await page.waitForSelector(CARD);
@@ -92,7 +95,7 @@ async function main() {
     await page.waitForSelector(CARD);
     assert.equal(await version(page), NOW);
     await page.click(CARD);
-    await page.waitForSelector("[role=status]:has-text('인터넷에 연결되어 있지 않아')");
+    await page.waitForSelector(".whole [role=status]:has-text('인터넷에 연결되어 있지 않아')");
     fine(page);
     await context.close();
   };
@@ -141,7 +144,7 @@ async function main() {
   };
   // Words typed, the ledger in its frame, and an example that is only in memory are not taken away. The new version waits for the next screen.
   const held = [
-    ["typing", async p => { await p.evaluate(() => { location.hash = "connect"; }); await p.fill(".connect textarea", "쓰던 글"); }, p => p.click(".tabs a[href='#home']")],
+    ["typing", async p => { await connecting(p); await p.fill(".connect textarea", "쓰던 글"); }, p => p.click(".tabs a[href='#home']")],
     ["frame", async p => { await p.evaluate(() => { location.hash = "ledger"; }); await p.waitForSelector("iframe", { state: "attached" }); }, p => p.goBack()],
     ["memory", async p => { await p.evaluate(() => { location.hash = "work"; }); await p.evaluate(() => document.documentElement.setAttribute("data-unsaved", "")); }, null],
   ].map(([name, enter, leave]) => async () => {
@@ -163,7 +166,7 @@ async function main() {
   // Two windows: the one with typed words keeps its screen while the other moves on, and follows afterwards.
   const both = async () => {
     const { url, put } = await site(), context = await device(), one = await installed(context, url), two = await start(context, url);
-    await one.evaluate(() => { location.hash = "connect"; });
+    await connecting(one);
     await one.fill(".connect textarea", "쓰던 글");
     put(stamp(NEXT));
     await come(two);
@@ -199,7 +202,7 @@ async function main() {
     await until(async () => (await state(page)).waiting, "waiting");
     if (typed) {
       await new Promise(r => setTimeout(r, 1000)); // asked, not yet given up
-      await page.evaluate(() => { location.hash = "connect"; });
+      await connecting(page);
       await page.fill(".connect textarea", "쓰던 글");
     }
     await new Promise(r => setTimeout(r, 5000));

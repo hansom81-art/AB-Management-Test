@@ -8,7 +8,7 @@ import sys
 import build
 
 # Other apps, their settings and the installation page stay out: whatever runs on that address could read a sign-in.
-FILES = ("base.css", "style.css", "model.js", "planner.js", "schedule.js", "ui.js", "icons/ab-3-48.png", "icons/ab-3-192.png",
+FILES = ("base.css", "style.css", "ledger.css", "ledgerview.js", "model.js", "planner.js", "schedule.js", "ui.js", "icons/ab-3-48.png", "icons/ab-3-192.png",
          "staff/index.html", "staff/staff.css", "staff/staff.js", "staff/drive.js", "staff/qr.js", "staff/origin.js")
 
 
