@@ -67,11 +67,16 @@ function load(system) {
   try { all = lent() ? {} : JSON.parse(localStorage.getItem(KEEP))?.[system.id] ?? {}; } catch { /* unreadable: shown as not set */ }
   return Object.fromEntries(system.links.map(l => [l.id, check(l, all[l.id] ?? "")]));
 }
-/** The owner's request app, as registered here or as this phone's alerts remember it. Null when this device knows neither. */
+/**
+ * The owner's request app for every device, so a new one needs no registering (#402). Anybody can read it here, and Google still opens it to the owner's account only.
+ * Empty until the owner agrees to that and gives it.
+ */
+const OWNER_APP = "";
+/** The owner's request app: as registered here, as this phone's alerts remember it, or as the app itself knows it. Null when none does. */
 export async function requestApp() {
   if (lent()) return null;
   const [system] = SYSTEMS, link = system.links.find(l => l.door);
-  const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null));
+  const found = load(system)[link.id] ?? check(link, await self.requestDoor?.get().catch(() => null)) ?? check(link, OWNER_APP);
   return found && found.slice(0, -link.page.length);
 }
 /** The owner's Claude artifact, exactly as registered. Kept, never opened from here: claude.ai shows its chat beside it, and no official address without that is known (#394). */
@@ -222,8 +227,8 @@ export function connect(up = { href: "#home", name: "홈" }, given = null) {
 
 /** One link that hands addresses to another device. What follows the # is never sent to a server, and nothing is kept there until the person presses save (#334). */
 const handover = (system, links) => `${new URL(system.to ?? "#add=", import.meta.url.replace(/[^/]*$/, ""))}${encodeURIComponent(Object.values(links).filter(Boolean).join("\n"))}`;
-/** The ledger for the owner's other devices (#394): its address and no other. Opened there, it leads straight to the ledger. Null where this device does not know it. */
-export async function ledgerLink() { const ledger = await ledgerApp(); return ledger && handover({ to: "#ledger=" }, { ledger }); }
+/** The ledger for the owner's other devices (#394): its address and no other. Opened there, it leads straight to the ledger. Null where this device does not know it, or where every device does. */
+export async function ledgerLink() { const ledger = OWNER_APP ? null : await ledgerApp(); return ledger && handover({ to: "#ledger=" }, { ledger }); }
 /** The text of such a link, or null for any other place in the app. */
 export function handed(hash, key = "add") {
   if (!hash.startsWith(`#${key}=`)) return null;
@@ -234,7 +239,7 @@ export function card(system, tell = () => {}, given = null) {
   if (lent()) return lentCard(system.name);
   const box = el("section", { class: "panel system", "aria-label": system.name });
   const said = el("p", { class: "soft", role: "status" });
-  let known = {}; // what this phone's alerts remember
+  let known = {}; // what this phone's alerts remember, or the app itself
 
   function show(message = "", focus = false) {
     const saved = load(system), links = Object.fromEntries(system.links.map(l => [l.id, saved[l.id] ?? known[l.id] ?? null])), open = system.links.filter(l => !l.stored), missing = open.filter(l => !links[l.id]);
@@ -315,10 +320,10 @@ export function card(system, tell = () => {}, given = null) {
     if (fresh.length) edit({ ...saved, ...found }, `받은 주소: ${names(fresh)}.${over.length ? ` 이 기기에 있던 ${names(over)} 주소가 바뀝니다.` : ""} 본인이 연 링크가 맞으면 저장을 누르세요. 아니면 취소를 누르세요.`);
     else show(some.length ? "받은 주소는 이 기기에 이미 등록되어 있습니다." : "받은 링크에서 쓸 수 있는 주소를 찾지 못했습니다.", true);
   }
-  self.requestDoor?.get().then(app => {
-    known = Object.fromEntries(system.links.filter(l => l.door).map(l => [l.id, check(l, app)]));
+  Promise.resolve(self.requestDoor?.get()).catch(() => null).then(app => {
+    known = Object.fromEntries(system.links.filter(l => l.door).map(l => [l.id, check(l, app) ?? check(l, OWNER_APP)]));
     if (Object.values(known).some(Boolean) && !box.querySelector("form")) show(said.textContent);
-  }).catch(() => {}); // unreadable: it can still be registered by hand
+  }); // unreadable: it can still be registered by hand
   return box;
 }
 
