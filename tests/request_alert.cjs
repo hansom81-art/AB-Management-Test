@@ -890,6 +890,14 @@ test("only the ledger may be shown inside AB WORKSPACE (#277)", () => {
   for (const parameter of [{}, { r: "1" }, { v: "Ledger" }, { s: "x" }]) assert.equal(page({ parameter }).frames, undefined);
 });
 
+test("the list of 070 numbers is kept whole or not at all, and no sheet is needed for it (#402)", () => {
+  const w = world("2026-12-30T01:00:00Z");
+  assert.equal(w.run("savePhones", "1000 070-0000-0001\r\n200 - 070 0000 0002"), 2);
+  assert.deepEqual(w.run("ledger").phones, { 1000: "070-0000-0001", 200: "070-0000-0002" });
+  for (const bad of ["", "1000", "1000 010-0000-0000", "1000 070-0000-0001\n<b>", "10000 070-0000-0001"]) assert.throws(() => w.run("savePhones", bad), /저장할 번호가 없습니다|줄을 읽지 못해/, bad);
+  assert.equal(Object.keys(w.run("ledger").phones).length, 2);
+});
+
 test("a phone that does not answer does not hold up the ledger", () => {
   const w = monthly({ newAnytime: true }, "2026-12-30T08:59:00Z");
   w.values.push(ask(3, "2026-12-30", "누수"));
