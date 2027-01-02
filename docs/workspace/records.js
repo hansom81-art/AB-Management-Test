@@ -182,9 +182,11 @@ function collect(days, op, body, odd) {
   if (found.length) { run.held.push({ n: 0, why: `요약에 민감정보 의심: ${found.join(", ")}` }); summary = ""; }
   run.unfinished = seoul(Date.parse(op.at)).slice(0, 10) === op.day;
   run.result = room.missing ? "fail" : resultOf(body.result, scope, good.length, run.held.length || run.doubts.length, run.unfinished, call);
-  const day = days.get(op.day) || { day: op.day, result: null, calls: null, room: "", summary: "", items: new Map(), runs: [] };
+  const day = days.get(op.day) || { day: op.day, result: null, calls: null, room: "", summary: "", told: [], items: new Map(), runs: [] };
   const before = [...day.items.values()].filter(x => !x.dropped).length;
   for (const r of good) mergeItem(day, r, op, run);
+  // What the calls of the day came to. A day may have several rows of calls, and each has its own words.
+  if (call && summary && run.result !== "fail" && !day.told.some(t => squeeze(t.text) === squeeze(summary))) day.told.push({ at: op.at, text: summary });
   if (call) { day.calls = dayResult(day.calls, run.result, before + good.length); day.runs.push(run); days.set(op.day, day); return; } // calls say nothing about how far the chat was read
   if (op.how !== "chat" && !run.doubts.length && body.result !== "fail") day.room = body.room.ref;
   if (summary && run.result !== "fail" && !(day.result === "ok" && run.result === "part")) day.summary = summary;
@@ -266,12 +268,14 @@ export function laterOf(days) {
 }
 /** Days that are over but were not read to their end, or failed: something said later that day may be missing. */
 export const looseDays = (days, today) => [...days.values()].filter(d => d.day < today && (d.result === "part" || d.result === "fail")).map(d => d.day).sort();
+/** Still to do. The one rule for it, in the view by day and in the view by subject. */
+const isLeft = (x, later) => !later.has(x) && (x.type === "todo" || x.type === "next") && (x.state !== "done" || x.sure === "no") && x.state !== "off" && x.state !== "info";
 /** Every word has to be in the item. Newest day first. */
 export function searchDays(days, { words = "", topic = "", type = "", state = "", sure = "", left = "" }) {
   const all = words.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean), later = left ? laterOf(days) : new Map();
   return [...days.values()].sort((a, b) => b.day.localeCompare(a.day)).flatMap(itemsOf).filter(x => (!topic || x.topic === topic) && (!type || x.type === type)
     && (!state || x.state === state) && (!sure || x.sure === sure)
-    && (!left || (!later.has(x) && (x.type === "todo" || x.type === "next") && (x.state !== "done" || x.sure === "no") && x.state !== "off" && x.state !== "info")) && all.every(w => `${x.title}\n${x.topic}\n${x.text}\n${x.from}`.normalize("NFKC").toLowerCase().includes(w)));
+    && (!left || isLeft(x, later)) && all.every(w => `${x.title}\n${x.topic}\n${x.text}\n${x.from}`.normalize("NFKC").toLowerCase().includes(w)));
 }
 /** Days from `since` to yesterday that nobody collected. This is how a schedule that stopped is noticed. */
 export function missedDays(days, since, today) {
@@ -282,4 +286,43 @@ export function missedDays(days, since, today) {
     if (!(days.get(d) || {}).result) out.push(d);
   }
   return out;
+}
+
+export const fromCall = item => item.history.some(h => h.how === "call");
+/** Every source an item was collected from, the latest first. One that a person corrected is not among them. */
+export const sourcesOf = item => [...new Set([item.from, ...item.history.filter(h => h.how !== "fix").flatMap(h => h.changes.filter(c => c[0] === "from").map(c => c[1])).reverse()])].filter(Boolean);
+/** The source names a photo or a file. Only its name is kept: the original is neither stored nor opened here. */
+export const namesFile = item => sourcesOf(item).some(s => /사진|이미지|첨부|파일|스캔/.test(s));
+
+/**
+ * The same items by subject (#397): one matter is one title within one topic, told on any number of days. Nothing is stored for it and no item is copied.
+ * Spaces, marks and capitals do not make another matter. Titles that are only alike are never joined: alike() names them.
+ * → [{ id, topic, title, items (oldest first), now (the item that tells how it stands), state, left }], the latest told first.
+ */
+export function mattersOf(days) {
+  const later = laterOf(days), all = new Map(), names = new Map(), last = list => list[list.length - 1];
+  for (const day of [...days.values()].sort((a, b) => a.day.localeCompare(b.day))) for (const x of itemsOf(day)) {
+    const topic = squeeze(x.topic), id = `${topic}|${squeeze(x.title)}`;
+    names.set(topic, x.topic);
+    if (all.has(id)) all.get(id).push(x); else all.set(id, [x]);
+  }
+  return [...all].map(([id, items]) => {
+    const left = items.filter(x => isLeft(x, later)), told = items.filter(x => x.state !== "info");
+    let now = last(told.filter(x => x.sure === "yes")) || last(told) || last(items); // a guess does not stand for what was confirmed
+    if (left.length && (now.state === "done" || now.state === "off") && now.sure === "yes") now = last(left); // one part is over, another is not
+    return { id, topic: names.get(squeeze(items[0].topic)), title: last(items).title, items, now, state: now.state === "done" && now.sure === "no" ? "ask" : now.state, left };
+  }).sort((a, b) => last(b.items).day.localeCompare(last(a.items).day) || a.title.localeCompare(b.title, "ko"));
+}
+export const MATTER_STATES = { left: "할 일 남음", doing: "진행 중", plan: "예정", ask: "완료 여부 미확인", done: "완료", info: "참고", off: "취소" };
+export const matterIs = (m, state) => !state || (state === "left" ? m.left.length > 0 : m.state === state);
+/** Words are looked for as in searchDays, so both views find the same items. A matter is found by any of its items. */
+export function searchMatters(days, matters, words) {
+  if (!words.trim()) return matters;
+  const found = new Set(searchDays(days, { words }));
+  return matters.filter(m => m.items.some(x => found.has(x)));
+}
+/** Other matters that may be the same one: a person decides. */
+export function alike(matters, m) {
+  const [topic, title] = m.id.split("|");
+  return matters.filter(o => { const [t, n] = o.id.split("|"); return o !== m && (n === title || (t === topic && Math.min(n.length, title.length) > 3 && (n.includes(title) || title.includes(n)))); });
 }
