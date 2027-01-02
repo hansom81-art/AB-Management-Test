@@ -3,7 +3,7 @@ import { AREAS, HUBS, days, place, when } from "./model.js";
 import { badge, el, soft } from "./ui.js";
 import { links } from "./links.js";
 import { planner } from "./planner.js";
-import { boardApp, connect, handed, planApp, requestApp, systems } from "./systems.js";
+import { boardApp, connect, distributionLink, receiveBoard, handed, planApp, requestApp, systems } from "./systems.js";
 import * as work from "./work.js";
 
 const $ = id => document.getElementById(id);
@@ -53,6 +53,26 @@ function artifactDoor() {
   if (!boardApp()) requestApp().then(app => { door.hidden = !app; });
   return door;
 }
+function shareBoard() {
+  if (!boardApp()) return null;
+  const button = el("button", { type: "button" }, "앱 배포 링크 복사");
+  const result = el("div", { role: "status", class: "soft" });
+  button.addEventListener("click", async () => {
+    const url = distributionLink(boardApp(), location.href);
+    if (!url) { result.textContent = "이 주소로는 배포할 수 없습니다."; return; }
+    try {
+      await navigator.clipboard.writeText(url);
+      result.textContent = "복사했습니다. 업무 대장 열람 권한이 있는 팀원에게만 보내세요.";
+    } catch {
+      const field = el("input", { type: "text", readonly: "", "aria-label": "앱 배포 링크" });
+      field.value = url;
+      result.replaceChildren("복사해서 권한이 있는 팀원에게만 보내세요.", field);
+      field.select();
+    }
+  });
+  return el("div", { class: "bar" }, button, result);
+}
+
 function home() {
   const shown = snapshot(), all = days(shown.cases), real = planApp(), said = el("p", { class: "notice", role: "status", hidden: "" });
   const others = month => [...all].filter(([d]) => d.startsWith(month)).flatMap(([d, list]) => list.filter(e => e.plan && e.case.stage !== "done")
@@ -67,6 +87,7 @@ function home() {
       el("a", { class: "button", href: "#records" }, "내 업무 통화·채팅 기록"),
       el("a", { class: "button", href: "#status" }, "업무일지·프로젝트"),
       real ? el("a", { class: "button", href: real, target: "_blank", rel: "noopener noreferrer" }, "실제 공동 일정 열기") : el("a", { class: "button", href: "plan/" }, "실제 공동 일정 준비하기")),
+    shareBoard(),
     el("a", { class: "button staff-door", href: "staff/" }, "직원 로그인 (Google)"))];
 }
 const menu = list => el("ul", { class: "list" }, list.map(([href, name, text]) => el("li", {}, el("a", { class: "row", href }, el("span", { class: "words" }, el("strong", {}, name), soft(text))))));
@@ -101,11 +122,14 @@ function area(where) {
 
 let given = null, before = { href: "#home", name: "홈" }; // where the ledger was opened from
 function draw() {
+  const distribution = receiveBoard(location.hash);
+  if (distribution !== null) history.replaceState(history.state, "", "#home");
   given = handed(location.hash);
   if (given !== null) history.replaceState(null, "", "#status"); // the addresses do not stay in the address bar
   const where = ["#ledger", "#connect"].includes(location.hash) ? { area: "ledger" } : place(location.hash), now = where.area; // not in model.js: the private apps carry a copy of it
   $("tabs").replaceChildren(el("a", { href: "#home", ...(now === "home" ? { "aria-current": "page" } : {}) }, "홈"));
   $("view").replaceChildren(...(now === "home" ? home() : now === "records" ? records(where) : now === "ledger" ? [connect(before, location.hash === "#connect")] : HUBS[now] ? hub(now) : area(where)));
+  if (distribution) $("view").prepend(el("p", { class: "notice", role: "alert" }, distribution));
   if (now !== "ledger") before = { href: location.hash || "#home", name: AREAS[now]?.name ?? HUBS[now]?.tab ?? (now === "records" ? "개인 업무자료" : "홈") };
   document.title = now === "home" ? "AB WORKSPACE" : `${(AREAS[now] ?? HUBS[now])?.name ?? (now === "ledger" ? "업무 대장" : "날짜별 개인 업무자료")} · AB WORKSPACE`;
 }
