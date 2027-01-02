@@ -1,7 +1,7 @@
 {
   "name": "AB WORKSPACE",
   "short_name": "AB WORKSPACE",
-  "description": "경영지원팀의 업무 현황, 프로젝트, AI Lab, 자료실 (공개 시험판, 지어낸 예시)",
+  "description": "경영지원팀의 업무 현황, 프로젝트, AI Lab, 자료실",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
