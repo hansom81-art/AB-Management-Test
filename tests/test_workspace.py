@@ -248,7 +248,9 @@ class Workspace(unittest.TestCase):
         listed = re.findall(r'"([\w./-]+\.\w+)"', (APP / "sw.js").read_text())
         for name in listed + [i["src"] for i in manifest["icons"]]:
             self.assertTrue((APP / name).is_file(), name)
-        self.assertLessEqual({p.name for p in APP.glob("*.js")} - {"sw.js"} | {"base.css", "style.css"}, set(listed))
+        fixtures = {"demo.js", "journal.js", "recorddemo.js"}
+        self.assertTrue(fixtures.isdisjoint(listed))
+        self.assertLessEqual({p.name for p in APP.glob("*.js")} - fixtures - {"sw.js"} | {"base.css", "style.css"}, set(listed))
 
     def test_browser(self):
         if subprocess.run(["node", "-e", "require('playwright')"], cwd=ROOT, capture_output=True).returncode:

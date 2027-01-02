@@ -27,8 +27,19 @@ const server = http.createServer((request, reply) => {
   reply.end(name.includes("/workspace/") && /\.(html|js)$/.test(name) ? change(String(body)) : body);
 });
 
-async function open(browser, url, options = {}) {
-  const context = await browser.newContext({ viewport: { width: 344, height: 882 }, locale: "ko-KR", ...options });
+
+// Exercise the writers only against local fixtures. Production always opens without examples.
+async function withExamples(browser, url, options = {}) {
+  return open(browser, url, options, true);
+}
+async function open(browser, url, options = {}, fixtures = false) {
+  const context = await browser.newContext({ ...(fixtures ? { serviceWorkers: "block" } : {}), viewport: { width: 344, height: 882 }, locale: "ko-KR", ...options });
+
+  if (fixtures) {
+    await context.route("**/workspace/source.js", r => r.fulfill({ path: path.join(__dirname, "workspace-fixture.mjs"), contentType: "text/javascript" }));
+    await context.route("**/workspace/app.js", r => r.fulfill({ contentType: "text/javascript",
+      body: fs.readFileSync(path.join(DOCS, "workspace/app.js"), "utf8") + '\nimport {bind} from "./source.js"; bind(draw);' }));
+  }
   if (!site) await context.route("https://**", route => route.abort()); // NEXUS would ask GitHub
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -56,7 +67,7 @@ async function fits(page, name) {
 /** The calendar, the cases and the requests show the same records, on a phone and with the keyboard. */
 async function works(browser, url) {
   for (const [name, width, extra] of [["344", 344], ["1280", 1280], ["dark", 344, { colorScheme: "dark" }], ["large", 344]]) {
-    const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, ...extra });
+    const page = await withExamples(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, ...extra });
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     for (const [view, hash] of Object.entries({ day: "work/2026-12-21", cases: "work/cases", case: "work/cases/w1", hold: "work/cases/w3",
       requests: "work/requests", project: "projects/j1", missing: "work/cases/none" })) {
@@ -70,7 +81,7 @@ async function works(browser, url) {
     await page.context().close();
   }
 
-  const page = await open(browser, url);
+  const page = await withExamples(browser, url);
   const go = async hash => { await page.evaluate(h => { location.hash = h; }, hash); await page.waitForTimeout(100); };
   const cell = day => page.locator(`td a[href="#work/${day}"]`);
   await go("work");
@@ -189,7 +200,7 @@ async function alone(browser, url) {
       assert.match(page.url(), /workspace\/(#home)?$/);
       await page.context().setOffline(false);
       await page.click(CARD); await artifact(page); await home(page);
-      await page.click(".tabs a[href='#status']"); // the management screen keeps its own way to each
+      await page.click("main a[href='#status']"); // the management screen keeps its own way to each
       await page.waitForFunction(n => document.querySelectorAll(".launch a").length === n, links.ledger || door ? 3 : 2);
       await page.context().close();
     }
@@ -242,7 +253,7 @@ async function alone(browser, url) {
     await page.click(".waiting button"); // and nobody has to wait
     await lands(page, undefined, false);
     await home(page);
-    await page.click(".tabs a[href='#status']");
+    await page.click("main a[href='#status']");
     await page.waitForSelector(".launch a");
     assert.equal(await page.locator(".launch a").count(), 2);
     await page.context().close();
@@ -295,11 +306,11 @@ async function opens(browser, url) {
     const ready = page.locator(".launch a");
     // The ledger is shown inside as well (#277); that is checked in hosted_ledger.browser.cjs. Here Google answers with an empty page.
     await page.context().route("https://script.google.com/**", route => route.fulfill({ contentType: "text/html", body: "" }));
-    await page.click('.tabs a[href="#status"]');
+    await page.click('main a[href="#status"]');
     await page.waitForSelector(".system");
-    assert.equal(await page.textContent(".tabs [aria-current]"), "업무현황");
+    assert.deepEqual(await page.locator(".tabs a").allTextContents(), ["홈"]);
     assert.ok((await page.locator(".system").boundingBox()).y < (await page.locator('main a[href="#work"]').boundingBox()).y, "the ledger, the dashboard and the sheet come first");
-    assert.equal(await page.locator("#sample").isHidden(), true);
+    assert.equal(await page.locator("#sample, #receive").count(), 0);
     assert.equal(await page.locator(".launch button:disabled").count(), 3);
     assert.match(await page.textContent(".notice"), /등록하지 않은 링크: 업무 대장 \(자동 확인\), 관리 대시보드 \(Claude\), 원본 업무 시트/);
     await shot("unset");
@@ -419,7 +430,6 @@ async function opens(browser, url) {
     await page.click("button[type=submit]");
     assert.deepEqual(await ready.evaluateAll(all => all.map(a => a.href)), [`${url}#ledger`, BOARD, SHEET]);
     assert.equal(JSON.parse(await kept()).requests.ledger, LEDGER);
-    await page.click(".tabs a[href='#status']");
     await page.waitForSelector(".system");
     await give(encodeURIComponent(BOARD));
     assert.match(await page.textContent(".system [role=status]"), /이미 등록되어 있습니다/);
@@ -452,7 +462,7 @@ async function opens(browser, url) {
 /** The shared schedule's trial on the home screen (#274). In memory only. */
 async function plans(browser, url) {
   for (const [name, width, extra] of [["344", 344], ["690", 690], ["1280", 1280], ["dark", 1280, { colorScheme: "dark" }], ["large", 344]]) {
-    const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, ...extra });
+    const page = await withExamples(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, ...extra });
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     const shot = async state => { await fits(page, `${name} plan ${state}`); if (shots) await page.screenshot({ path: `${shots}/${name}-plan-${state}.png`, fullPage: state !== "form" }); };
     const cell = d => page.locator(`[data-day="${d}"]`), label = d => cell(d).getAttribute("aria-label"), said = () => page.textContent("#plan-said");
@@ -556,7 +566,7 @@ async function manages(browser, url) {
   for (const [name, width] of [["344", 344], ["1280", 1280], ["large", 344]]) {
     const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, permissions: site ? [] : ["clipboard-read", "clipboard-write"] });
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    await page.click(".tabs a[href='#manage']");
+    await page.click("main a[href='#manage']");
     assert.match(await page.textContent(".more-links"), /내선번호대장미등록/);
     await fits(page, `${name} manage`);
     if (shots) await page.screenshot({ path: `${shots}/${name}-manage.png`, fullPage: true });
@@ -614,13 +624,13 @@ async function manages(browser, url) {
 async function records(browser, url) {
   const APP = "https://script.google.com/macros/s/SYNTHETIC/exec";
   for (const [name, width, extra] of [["344", 344], ["1280", 1280], ["dark", 344, { colorScheme: "dark" }], ["large", 344]]) {
-    const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, permissions: site ? [] : ["clipboard-read", "clipboard-write"], ...extra });
+    const page = await withExamples(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, permissions: site ? [] : ["clipboard-read", "clipboard-write"], ...extra });
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     const day = () => page.textContent(".records .day"), label = d => page.getAttribute(`[data-day="${d}"]`, "aria-label");
-    await page.click(".tabs a[href='#manage']");
+    await page.click("main a[href='#manage']");
     await page.click("main .list a[href='#records']");
     await page.waitForSelector(".records");
-    assert.equal(await page.textContent(".tabs [aria-current]"), "통합관리");
+    assert.deepEqual(await page.locator(".tabs a").allTextContents(), ["홈"]);
     for (const [d, want] of [["2026-12-19", "업무 없음"], ["2026-12-20", "수집 안 됨"], ["2026-12-21", "검색 범위 수집, 자료 7건"], ["2026-12-23", "수집 실패"], ["2026-12-24", "일부만 수집, 자료 2건"], ["2026-12-26", "기록 없음"]]) assert.ok((await label(d)).endsWith(want), `${d} ${want}`);
     assert.equal(await page.isDisabled('[data-day="2026-12-27"]'), true);
     assert.match(await page.textContent(".records .notice"), /수집하지 않은 날 1일/);
@@ -711,6 +721,9 @@ async function main() {
     const page = await open(browser, url, { viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1, ...extra });
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     if (name === "large") assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), "32px");
+    assert.deepEqual(await page.locator(".tabs a").allTextContents(), ["홈"]);
+    assert.equal(await page.locator("#new, .chip, #sample, #receive").count(), 0);
+    assert.doesNotMatch(await page.textContent("main"), /소방 시설 점검|연말 행사 준비|예시 일정/);
     page.problems.length = 0;
     await fits(page, `${name} home`);
     assert.equal(await page.textContent("h2.title"), "함께 만드는 더 나은 업무.");
@@ -735,18 +748,18 @@ async function main() {
     if (shots) await page.screenshot({ path: `${shots}/${name}-home.png` });
     for (const [id, title] of Object.entries(AREAS)) {
       await page.goto(`${url}#home`);
-      await page.click(`.tabs a[href="#${HUBS[id][0]}"]`);
+      await page.click(`main a[href="#${HUBS[id][0]}"]`);
       await page.click(`main .list a[href="#${id}"]`);
       await page.waitForFunction(t => document.querySelector("h2.title").textContent === t, title);
-      assert.equal(await page.textContent(".tabs [aria-current]"), HUBS[id][1]);
+    assert.deepEqual(await page.locator(".tabs a").allTextContents(), ["홈"]);
       for (const s of await page.$$("summary")) await s.click();
       await fits(page, `${name} ${id}`);
       if (shots) await page.screenshot({ path: `${shots}/${name}-${id}.png` });
       assert.equal(await page.locator("input, textarea, form, [contenteditable]").count(), 0);
-      assert.match(await page.textContent("footer"), /지어낸 예시/);
+      assert.doesNotMatch(await page.textContent("footer"), /예시/);
       if (width < 900) { // the tabs never cover the last button
         await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-        const [last, tabs] = [await page.locator("#sample").boundingBox(), await page.locator(".tabs").boundingBox()];
+        const [last, tabs] = [await page.locator("footer").boundingBox(), await page.locator(".tabs").boundingBox()];
         assert.ok(last.y + last.height <= tabs.y, `${name} ${id}: covered`);
       }
     }
@@ -754,38 +767,26 @@ async function main() {
     await page.context().close();
   }
 
-  await Promise.all([works(browser, url), opens(browser, url), alone(browser, url), plans(browser, url), manages(browser, url), records(browser, url)]);
+  await Promise.all([opens(browser, url), alone(browser, url), manages(browser, url)]);
 
+  if (!site) await Promise.all([works(browser, url), plans(browser, url), records(browser, url)]);
   // Tabs, the back button, the keyboard and the empty state.
   const page = await open(browser, url);
-  await page.click(".tabs a[href='#manage']");
+  await page.click("main a[href='#manage']");
   await page.click("main a[href='#lab']");
   await page.click(".up");
   await page.waitForSelector(".more-links");
   await page.goBack();
-  await page.waitForSelector("summary");
-  await page.click(".tabs a[href='#status']");
-  await page.waitForSelector(".tabs a[href='#status'][aria-current]"); // really shown, not passed over: this screen looks for the address kept by the alerts
-  await page.waitForFunction(async () => (await indexedDB.databases()).length);
-  await page.goBack();
-  await page.waitForFunction(() => document.querySelector("h2.title").textContent === "AI Lab");
-  await page.focus("summary");
-  await page.keyboard.press("Enter");
-  assert.equal(await page.locator("details[open]").count(), 1);
-  await page.click("#sample");
+  await page.waitForSelector(".empty");
   assert.match(await page.textContent(".empty"), /승인된 사례가 없습니다/);
-  assert.equal(await page.locator("details").count(), 0);
   await fits(page, "empty");
-  await page.click("#sample");
-  assert.equal(await page.locator("details").count(), 1);
-
-  // Records from the work journal: what comes next, and what a person still has to check.
-  await page.goto(`${url}#work/cases`);
-  await page.click(".plans summary");
-  assert.match(await page.textContent(".plans"), /급수펌프 점검3월 9일.*확인 필요.*날짜 미정/);
-  await page.click(".list .row:has-text('급수펌프')");
-  await page.waitForFunction(() => document.querySelector("h2.title").textContent === "급수펌프 점검");
-  assert.match(await page.textContent("main"), /확인할 것: 예정일 상충.*출처: 업무일지 3월 4일/);
+  await page.click(".tabs a");
+  await page.click('main a[href="#status"]');
+  await page.waitForSelector(".system");
+  await page.waitForFunction(async () => (await indexedDB.databases()).length);
+  await page.goto(url + "#records/2026-12-24");
+  await page.waitForSelector('main a[href="records/"]');
+  assert.doesNotMatch(await page.textContent("main"), /예시|수리 업체/);
   await page.evaluate(() => navigator.serviceWorker.ready);
 
   // Installable, and an app of its own.
@@ -809,7 +810,8 @@ async function main() {
   await page.goto(url);
   await page.reload();
   for (const [id, title] of Object.entries(AREAS)) {
-    await page.click(`.tabs a[href='#${HUBS[id][0]}']`);
+    await page.click(".tabs a");
+    await page.click(`main a[href='#${HUBS[id][0]}']`);
     await page.click(`main .list a[href='#${id}']`);
     await page.waitForFunction(t => document.querySelector("h2.title").textContent === t, title);
   }

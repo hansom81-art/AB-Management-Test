@@ -141,9 +141,9 @@ async function main() {
   };
   // Words typed, the ledger in its frame, and an example that is only in memory are not taken away. The new version waits for the next screen.
   const held = [
-    ["typing", async p => { await p.evaluate(() => { location.hash = "connect"; }); await p.fill(".connect textarea", "쓰던 글"); }, p => p.click(".tabs a[href='#manage']")],
+    ["typing", async p => { await p.evaluate(() => { location.hash = "connect"; }); await p.fill(".connect textarea", "쓰던 글"); }, p => p.click(".tabs a[href='#home']")],
     ["frame", async p => { await p.evaluate(() => { location.hash = "ledger"; }); await p.waitForSelector("iframe", { state: "attached" }); }, p => p.goBack()],
-    ["memory", async p => { await p.evaluate(() => { location.hash = "work"; }); await p.click("#receive"); }, null],
+    ["memory", async p => { await p.evaluate(() => { location.hash = "work"; }); await p.evaluate(() => document.documentElement.setAttribute("data-unsaved", "")); }, null],
   ].map(([name, enter, leave]) => async () => {
     const { url, put } = await site(), context = await device(), page = await installed(context, url);
     await enter(page);
