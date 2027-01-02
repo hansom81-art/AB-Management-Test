@@ -15,7 +15,7 @@ const press = (text, does, more = {}) => { const b = el("button", { type: "butto
 const input = (value = "", more = {}) => { const i = el("input", { type: "text", autocomplete: "off", ...more }); i.value = value; return i; };
 const key = () => crypto.randomUUID();
 
-let gate = null, session = null, me = null, links = {}, screen = "", turn = 0, clientId = "", beat = 0, misses = 0;
+let gate = null, session = null, me = null, links = {}, mods = [], screen = "", turn = 0, clientId = "", beat = 0, misses = 0;
 /** Grows with every change of account and of screen. An answer to an earlier one is thrown away. */
 const still = mine => mine === turn;
 
@@ -46,7 +46,7 @@ async function fetchFor(mine, what, more) {
 
 // ---- Signing in ----
 function wipe() {
-  turn++; session = null; me = null; links = {}; screen = ""; misses = 0;
+  turn++; session = null; me = null; links = {}; mods = []; screen = ""; misses = 0;
   clearInterval(beat);
   view.replaceChildren(); view.hidden = false;
   $("tabs").replaceChildren(); $("tabs").hidden = true; $("out").hidden = true; $("who").textContent = "";
@@ -65,6 +65,7 @@ const library = () => google ??= new Promise((done, fail) => {
 async function signIn(why = "") {
   const mine = ++turn, said = el("p", { class: why ? "notice" : "soft", role: "status" }, why || "로그인 화면을 준비하는 중입니다."), place = el("div", { class: "google" });
   const stay = el("input", { type: "checkbox" });
+  stay.checked = matchMedia("(display-mode: standalone)").matches; // installed: the person's own device, unless they say otherwise
   view.replaceChildren(el("section", { class: "panel signin", "aria-label": "로그인" }, el("h2", {}, "직원 로그인"),
     el("p", {}, "관리자가 승인한 Google 계정으로 로그인하면 바로 쓸 수 있습니다."), place,
     el("label", { class: "check" }, stay, "내 기기에서 로그인 유지 (30일)"), soft("여럿이 쓰는 PC에서는 켜지 마세요. 켜지 않으면 이 창을 닫을 때 로그아웃됩니다."), said));
@@ -94,14 +95,11 @@ async function signIn(why = "") {
 }
 function enter(answer) {
   if (answer.session) session = answer.session;
-  me = answer.me; links = answer.links ?? {};
+  me = answer.me; links = answer.links ?? {}; mods = answer.mods ?? [];
   $("who").textContent = `${me.name} · ${me.email}${me.role === "admin" ? " · 관리자" : ""}`;
   $("out").hidden = false;
-  const first = screens()[0]?.[0], next = screens()[1]?.[0];
-  // The ledger has the whole window (#394), so the screen with the menu is put behind it, once: going back leads there and not out of the app.
-  if (first !== "ledger") history.replaceState({ screen: first }, "");
-  else if (history.state?.screen !== "ledger") { history.replaceState({ screen: next }, ""); history.pushState({ screen: "ledger" }, ""); }
-  show(first);
+  history.replaceState({ screen: "home" }, "");
+  show("home");
   clearInterval(beat);
   beat = setInterval(() => { if (!document.hidden) renew(); }, 60000);
 }
@@ -112,10 +110,10 @@ async function renew() {
   try {
     const answer = await ask("me");
     if (session !== mine) return;
-    const changed = JSON.stringify([answer.me, answer.links ?? {}]) !== JSON.stringify([me, links]);
+    const now = answer.mods ?? [], menu = JSON.stringify(now) !== JSON.stringify(mods), changed = JSON.stringify([answer.me, answer.links ?? {}]) !== JSON.stringify([me, links]);
     misses = 0; view.hidden = false;
-    if (!changed) return;
-    me = answer.me; links = answer.links ?? {};
+    me = answer.me; links = answer.links ?? {}; mods = now;
+    if (!changed && !(menu && (screen === "home" || screen.startsWith("g.")))) return; // a new menu does not take away what somebody is typing
     show(screens().some(([id]) => id === screen) ? screen : screens()[0]?.[0]);
   } catch (error) {
     if (session !== mine) return;
@@ -144,18 +142,18 @@ addEventListener("pageshow", event => { if (event.persisted) start(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renew(); });
 
 // ---- The screens ----
-const ALL = { ledger: ["업무 대장", ledger], status: ["업무현황", status], request: ["업무 요청", request], plan: ["공동 일정", plan], journal: ["내 일지", diary], admin: ["관리", admin] };
-const screens = () => Object.entries(ALL).filter(([id]) => (id === "ledger" ? links.ledger : id === "admin" ? me.role === "admin" : me.can.includes(id)));
+const ALL = { home: ["홈", home], ledger: ["업무 대장", ledger], status: ["업무현황", status], request: ["업무 요청", request], plan: ["공동 일정", plan], journal: ["내 일지", diary], admin: ["관리", admin] };
+const screens = () => [...Object.entries(ALL).filter(([id]) => (id === "home" ? true : id === "ledger" ? links.ledger : id === "admin" ? me.role === "admin" : me.can.includes(id))),
+  ...mods.filter(g => g.kind === "table").map(g => [`g.${g.id}`, [g.name, mine => table(mine, g)]])];
+const TABS = new Set(["home", "status", "request", "plan", "journal", "admin"]); // the others are opened from the home screen
+const go = id => { if (id !== screen) history.pushState({ screen: id }, ""); show(id); };
+/** A way to another screen of this page. */
+const way = (id, more, ...inside) => { const a = el("a", { href: location.hash || "#", ...more }, ...inside); a.addEventListener("click", event => { event.preventDefault(); go(id); }); return a; };
 function show(id) {
   const mine = ++turn, found = screens().find(([k]) => k === id);
   screen = id;
   $("tabs").hidden = false;
-  $("tabs").replaceChildren(...screens().map(([k, [name]]) => {
-    const a = el("a", { href: location.hash || "#", ...(k === id ? { "aria-current": "page" } : {}) }, name);
-    a.addEventListener("click", event => { event.preventDefault(); if (k !== screen) history.pushState({ screen: k }, ""); show(k); });
-    return a;
-  }));
-  if (!found) return view.replaceChildren(el("p", { class: "panel" }, "아직 쓸 수 있는 기능이 없습니다. 관리자에게 권한을 요청해 주세요."));
+  $("tabs").replaceChildren(...screens().filter(([k]) => TABS.has(k)).map(([k, [name]]) => way(k, k === (TABS.has(id) ? id : "home") ? { "aria-current": "page" } : {}, name)));
   document.title = `${found[1][0]} · AB WORKSPACE`;
   view.replaceChildren(el("p", { class: "soft", role: "status" }, "불러오는 중입니다."));
   found[1][1](mine).catch(error => { if (still(mine)) view.replaceChildren(head(found[1][0]), el("p", { class: "notice", role: "alert" }, error.message), press("다시 시도", () => show(id))); });
@@ -175,11 +173,39 @@ const facts = r => el("dl", { class: "facts" }, [["부서", r.dept], ["요청일
 const askLine = a => el("li", {}, el("details", {}, el("summary", {}, el("span", { class: "words" }, badge([{ 완료: "원본 등록됨", 대기: "원본 등록 대기", "쓰는 중": "원본 등록 확인 중" }[a.sent] ?? "접수", a.sent === "완료" ? "ok" : a.sent ? "ask" : "go"]), el("strong", {}, a.title),
   soft([a.dept, a.person, seoul(Date.parse(a.at))].filter(Boolean).join(" · ")))), el("div", { class: "body" }, facts({ place: a.place, due: a.due, detail: a.detail }))));
 
+/** Everything this account may open, one press each (#398). What the owner adds or takes away for all appears here by itself. */
+const TEXTS = { status: "부서별 업무 요청과 처리 상태", request: "시설·구매 등 협조 요청 등록", plan: "함께 쓰는 달력", journal: "내 Google Drive에만 저장" };
+async function home() {
+  const words = (name, text) => el("span", { class: "words" }, el("strong", {}, name), text ? soft(text) : null);
+  const out = (url, name, text) => el("a", { class: "item", href: url, target: "_blank", rel: "noopener noreferrer" }, words(name, text));
+  const part = (title, text, items) => (items.length ? [el("section", { class: "menu", "aria-label": title }, el("h3", {}, title), text ? soft(text) : null, el("div", { class: "menu-items" }, items))] : []);
+  const shared = [...me.can.filter(id => id !== "journal").map(id => way(id, { class: "item" }, words(ALL[id][0], TEXTS[id]))),
+    ...mods.map(g => (g.kind === "table" ? way(`g.${g.id}`, { class: "item" }, words(g.name, g.text)) : out(g.url, g.name, g.text)))];
+  const own = [...(links.ledger ? [way("ledger", { class: "item" }, words("업무 대장", "전체 화면 대장"))] : []), ...(links.days ? [out(links.days, "이과장", "날짜별 업무·통화 기록")] : []),
+    ...(me.can.includes("journal") ? [way("journal", { class: "item" }, words("내 일지", TEXTS.journal))] : []),
+    ...(links.sheet ? [out(links.sheet, "원본 업무 시트", "Google 시트")] : []), ...(links.plan ? [out(links.plan, "공동 일정 웹 앱", "별도 화면")] : [])];
+  view.replaceChildren(head("홈"), ...(shared.length + own.length ? [] : [el("p", { class: "panel" }, "아직 쓸 수 있는 기능이 없습니다. 관리자에게 권한을 요청해 주세요.")]),
+    ...part("공용 업무", "", shared), ...part("나만 보는 자료", me.owner ? "이 계정에만 나옵니다. 다른 관리자와 직원에게는 주소도 가지 않습니다." : "본인만 볼 수 있습니다.", own), installer());
+}
+/** Some columns of a sheet that the owner chose for everybody. Only to read: there is nothing here that could change it. */
+async function table(mine, g) {
+  const got = await fetchFor(mine, "table", { id: g.id });
+  if (!got) return;
+  const find = input("", { type: "search" }), count = el("p", { class: "soft", role: "status" }), list = el("ul", { class: "list" });
+  const draw = () => {
+    const words = find.value.trim().toLowerCase(), rows = got.rows.filter(r => !words || r.join(" ").toLowerCase().includes(words));
+    count.textContent = `${rows.length}건${rows.length > 200 ? " 중 200건을 보여 줍니다. 찾기로 좁혀 주세요." : ""}${got.total > got.rows.length ? ` 시트의 ${got.total}줄 중 앞의 ${got.rows.length}줄에서 찾았습니다.` : ""}`;
+    list.replaceChildren(...rows.slice(0, 200).map(r => el("li", { class: "panel" }, el("strong", {}, r[0] || "(비어 있음)"), r.length > 1 ? el("dl", { class: "facts" }, got.cols.slice(1).map((c, i) => [c, r[i + 1]]).filter(([, v]) => v).map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v)))) : null)));
+  };
+  find.addEventListener("input", draw); draw();
+  view.replaceChildren(head(g.name, `${g.text ? `${g.text} · ` : ""}보기 전용, ${seoul(got.now).slice(11, 16)} 기준`), el("label", {}, "찾기", find), count, list, press("새로 고침", () => show(screen)));
+}
+
 /** The owner's ledger over the whole window, on every device with nothing to register (#394). Its address comes from the server, for the owner's account only, and is not kept here. */
 async function ledger() {
   const box = el("section");
   view.replaceChildren(box);
-  fill(box, `${links.ledger}?v=ledger`, { href: location.hash, name: "직원 화면", go: () => { history.pushState({ screen: "status" }, ""); show("status"); } });
+  fill(box, `${links.ledger}?v=ledger`, { href: location.hash, name: "홈", go: () => go("home") });
 }
 async function status(mine) {
   const got = await fetchFor(mine, "status");
@@ -195,19 +221,11 @@ async function status(mine) {
   draw();
   const scope = got.scope === "all" ? "전체 부서" : got.scope.length ? got.scope.join(", ") : "본인이 등록한 요청";
   const mineOnly = got.asks ?? got.mine;
-  view.replaceChildren(head("업무현황", `볼 수 있는 범위: ${scope}`), ...owned(),
+  view.replaceChildren(head("업무현황", `볼 수 있는 범위: ${scope}`),
     ...(!got.set ? [el("p", { class: "notice" }, "업무 협조 시트가 아직 연결되지 않았습니다. 이 화면에서 등록한 요청만 나옵니다.")] : got.scope.length ? [el("section", { class: "panel" }, el("h3", {}, "업무 협조 요청"), el("div", { class: "filters" }, el("label", {}, "찾기", pick.words), el("label", {}, "부서", pick.dept), el("label", {}, "상태", pick.open)), count), list] : []),
     el("h3", {}, got.asks ? "직원 화면으로 들어온 요청" : "내가 등록한 요청"), mineOnly.length ? el("ul", { class: "list" }, [...mineOnly].reverse().slice(0, 200).map(askLine)) : el("p", { class: "panel soft" }, "아직 없습니다."),
     press("새로 고침", () => show("status")));
 }
-/** The owner's own private apps, sent by the server to the owner's account only. */
-function owned() {
-  const names = { sheet: "원본 업무 시트", plan: "공동 일정 웹 앱", days: "개인 업무자료" }; // the ledger has its own tab, and Claude's shows its chat beside it (#394)
-  const list = Object.entries(names).filter(([id]) => links[id]);
-  return list.length ? [el("section", { class: "panel system", "aria-label": "내 비공개 바로가기" }, el("h3", {}, "내 비공개 바로가기"), soft("소유자 계정에만 나옵니다."),
-    el("div", { class: "launch" }, list.map(([id, name]) => el("a", { class: "button", href: links[id], target: "_blank", rel: "noopener noreferrer" }, name))))] : [];
-}
-
 async function request(mine) {
   const got = await fetchFor(mine, "asked");
   if (!got) return;
@@ -318,8 +336,8 @@ async function diary(mine) {
 
 // ---- Administration ----
 async function admin(mine) {
-  const got = await fetchFor(mine, "members"), set = got && me.owner ? await fetchFor(mine, "settings") : null;
-  if (!got || (me.owner && !set)) return;
+  const got = await fetchFor(mine, "members"), set = got && me.owner ? await fetchFor(mine, "settings") : null, menu = set && await fetchFor(mine, "mods");
+  if (!got || (me.owner && !menu)) return;
   const said = el("p", { class: "soft", role: "status" }), list = el("ul", { class: "list" }), form = el("div"), address = `${location.origin}${location.pathname}#${gate}`;
   const draw = all => { got.list = all; list.replaceChildren(...all.map(m => el("li", {}, el("div", { class: "panel" }, el("span", { class: "words" }, badge(m.wait ? ["본인 확인 필요", "ask"] : !m.on ? ["정지", "bad"] : m.joined ? ["사용 중", "ok"] : ["승인됨, 첫 로그인 전", "go"]), el("strong", {}, m.name),
     soft([m.email, m.dept, m.owner ? "소유자" : m.role === "admin" ? "관리자" : m.can.map(c => got.cans[c]).join("·") || "권한 없음"].filter(Boolean).join(" · "))),
@@ -332,7 +350,7 @@ async function admin(mine) {
     const f = { email: input(m?.email, { type: "email", inputmode: "email", maxlength: "120" }), name: input(m?.name, { maxlength: "40" }), dept: input(m?.dept, { maxlength: "40" }),
       role: el("select", {}, el("option", { value: "member" }, "직원"), el("option", { value: "admin" }, "관리자")), on: el("select", {}, el("option", { value: "1" }, "승인"), el("option", { value: "" }, "정지 (모든 기기에서 바로 로그아웃)")),
       all: el("select", {}, el("option", { value: "" }, "적은 부서만"), el("option", { value: "all" }, "모든 부서")), depts: input(Array.isArray(m?.scope) ? m.scope.join(", ") : "", { placeholder: "비우면 본인이 등록한 요청만" }) };
-    f.role.value = m?.role ?? "member"; f.on.value = !m || m.on ? "1" : ""; f.all.value = m?.scope === "all" ? "all" : "";
+    f.role.value = m?.role ?? "member"; f.on.value = !m || m.on ? "1" : ""; f.all.value = !m || m.scope === "all" ? "all" : ""; // a new colleague sees the shared ledger of all departments, without names and details (#398)
     if (m?.owner) for (const k of ["email", "role", "on"]) f[k].disabled = true;
     if (!me.owner) f.role.disabled = true;
     const cans = Object.entries(got.cans).map(([id, name]) => { const box = el("input", { type: "checkbox", value: id }); box.checked = m ? m.can.includes(id) : true; return { id, box, row: el("label", { class: "check" }, box, name) }; });
@@ -353,7 +371,37 @@ async function admin(mine) {
   draw(got.list);
   const copy = press("시작 주소 복사", async () => { try { await navigator.clipboard.writeText(address); said.textContent = "복사했습니다."; } catch { said.textContent = "복사하지 못했습니다. 주소를 길게 눌러 복사해 주세요."; } });
   view.replaceChildren(head("관리"), el("section", { class: "panel", "aria-label": "시작 주소" }, el("h3", {}, "모든 직원과 기기에서 쓰는 시작 주소"), soft("새 기기에서 이 QR을 찍거나 주소를 열고 Google로 로그인하면 끝납니다. 승인된 계정이 아니면 자료가 나오지 않습니다."), picture(address, "직원 시작 주소 QR"), el("p", { class: "soft start" }, address), copy),
-    el("h3", {}, "계정"), press("직원 등록", () => edit(), { class: "main" }), said, form, list, ...(set ? [connections(mine, set)] : []));
+    el("h3", {}, "계정"), press("직원 등록", () => edit(), { class: "main" }), said, form, list, ...(set ? [menus(mine, menu.list), connections(mine, set)] : []));
+}
+/** The shared menu, set by the owner for every approved account (#398). */
+function menus(mine, all) {
+  const said = el("p", { class: "soft", role: "status" }), list = el("ul", { class: "list" }), form = el("div");
+  const sent = async (more, text) => { const done = await fetchFor(mine, "mod", more); if (!done) return; form.replaceChildren(); draw(done.list); said.className = "soft"; said.textContent = text; };
+  const draw = now => { all = now; list.replaceChildren(...all.map(g => el("li", {}, el("div", { class: "panel" }, el("span", { class: "words" }, badge(g.on ? ["보임", "ok"] : ["숨김", "ask"]), el("strong", {}, g.name), soft([g.kind === "table" ? `표: ${g.cols.join("·")}` : "바로가기", g.who === "all" ? "모든 직원" : g.who.join("·")].join(" · "))),
+    el("div", { class: "bar" }, press("고치기", () => edit(g), { "aria-label": `${g.name} 메뉴 고치기` })))))); };
+  function edit(g = null) {
+    const plain = { autocapitalize: "off", spellcheck: "false" }, split = i => i.value.split(",").map(d => d.trim()).filter(Boolean);
+    const f = { name: input(g?.name, { maxlength: "40" }), text: input(g?.text, { maxlength: "100" }), kind: el("select", {}, el("option", { value: "table" }, "시트의 열을 이 앱에서 보기"), el("option", { value: "link" }, "바로가기")),
+      url: input(g?.url, { ...plain, inputmode: "url", placeholder: g?.sheet ? "연결됨. 바꿀 때만 새 주소" : "https://" }), tab: input(g?.tab, { placeholder: "비우면 첫 번째 탭" }), cols: input(g?.cols?.join(", ")),
+      all: el("select", {}, el("option", { value: "all" }, "모든 직원"), el("option", { value: "" }, "적은 부서만")), who: input(Array.isArray(g?.who) ? g.who.join(", ") : ""), on: el("input", { type: "checkbox" }) };
+    f.kind.value = g?.kind ?? "table"; f.all.value = !g || g.who === "all" ? "all" : ""; f.on.checked = g?.on ?? true;
+    const sheet = el("div", { class: "staff-form" }, el("label", {}, "탭 이름", f.tab), el("label", {}, "보여 줄 열 (쉼표로 구분, 첫 열이 제목)", f.cols), soft("적은 열만 직원에게 갑니다. 시트를 공유할 필요가 없고, 나중에 더한 열도 나오지 않습니다. 환자 정보나 개인정보가 있는 열은 적지 마세요."));
+    const link = soft("여는 사람의 Google 권한이 그대로 적용됩니다. 공유하지 않은 문서는 메뉴에 나와도 열리지 않습니다."), depts = el("label", {}, "볼 수 있는 부서 (쉼표로 구분)", f.who);
+    const fit = () => { sheet.hidden = f.kind.value !== "table"; link.hidden = !sheet.hidden; depts.hidden = f.all.value === "all"; };
+    f.kind.addEventListener("change", fit); f.all.addEventListener("change", fit); fit();
+    const note = el("p", { class: "soft", role: "status" }), save = el("button", { type: "submit", class: "main" }, "메뉴 저장");
+    const drop = g && press("메뉴에서 빼기", () => { if (drop.dataset.sure !== "1") { drop.dataset.sure = "1"; drop.textContent = "정말 빼기 (원본은 그대로)"; return; } saving(drop, note, () => sent({ id: g.id, drop: true }, "뺐습니다. 모든 직원의 화면에서 사라집니다.")); }, { class: "danger" });
+    const panel = el("form", { class: "panel staff-form", novalidate: "" }, el("h3", { tabindex: "-1" }, g ? `${g.name} 고치기` : "공용 메뉴 추가"), el("label", {}, "메뉴 이름", f.name), el("label", {}, "짧은 설명", f.text), el("label", {}, "종류", f.kind), el("label", {}, "주소", f.url), sheet, link,
+      el("label", {}, "볼 수 있는 사람", f.all), depts, el("label", { class: "check" }, f.on, "직원에게 보이기"), note, el("div", { class: "bar" }, save, press("취소", () => form.replaceChildren()), drop));
+    panel.addEventListener("submit", event => {
+      event.preventDefault();
+      saving(save, note, () => sent({ id: g?.id, mod: { name: f.name.value, text: f.text.value, kind: f.kind.value, url: f.url.value, tab: f.tab.value, cols: split(f.cols), who: f.all.value || split(f.who), on: f.on.checked } }, "저장했습니다. 직원이 따로 할 일 없이 1분 안에 나옵니다."));
+    });
+    form.replaceChildren(panel);
+    panel.querySelector("h3").focus();
+  }
+  draw(all);
+  return el("section", { class: "shared-menu", "aria-label": "공용 메뉴" }, el("h3", {}, "공용 메뉴"), soft("한 번 넣으면 승인된 직원의 모든 기기에 나옵니다."), press("공용 메뉴 추가", () => edit(), { class: "main" }), said, form, list);
 }
 function connections(mine, set) {
   const plain = { inputmode: "url", autocapitalize: "off", spellcheck: "false" }, box = el("section", { class: "panel", "aria-label": "공통 연동" });
@@ -380,6 +428,18 @@ function connections(mine, set) {
   return box;
 }
 
+// ---- As an app of its own ----
+const APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let offer = null;
+addEventListener("beforeinstallprompt", event => { event.preventDefault(); offer = event; document.querySelector(".install")?.replaceWith(installer()); });
+addEventListener("appinstalled", () => { offer = null; document.querySelector(".install")?.replaceWith(installer()); });
+/** No file of it is kept on the device, so an installed app is never older than the address. */
+function installer() {
+  const box = el("div", { class: "install", ...(offer ? {} : { hidden: "" }) });
+  if (offer) box.append(press("이 기기에 앱으로 설치", () => { const now = offer; offer = null; now.prompt(); box.hidden = true; }));
+  return box;
+}
+
 // ---- Start ----
 /** On an address shared with other apps, or before one is approved: no sign-in, no question to the server, and nothing left in the storage. */
 function shut() {
@@ -398,6 +458,8 @@ async function start() {
   if (kept && SHAPE.test(kept) && kept !== gate) return view.replaceChildren(el("section", { class: "panel signin" }, el("h2", {}, "시작 주소가 바뀌었습니다"), el("p", { class: "notice" }, "이 기기에서 쓰던 주소와 다릅니다. 관리자가 주소를 바꿨다고 직접 알린 경우에만 새 주소를 쓰세요."),
     el("div", { class: "bar" }, press("쓰던 주소로 열기", () => { history.replaceState(null, "", `#${kept}`); start(); }, { class: "main" }), press("새 주소 쓰기", () => { forget(); store(localStorage, GATE, gate); start(); }))));
   store(localStorage, GATE, gate);
+  // Only on the approved address. An iPhone gives a home screen app a storage of its own: without a manifest its shortcut keeps the whole start address.
+  if (!APPLE && !document.querySelector("link[rel=manifest]")) document.head.append(el("link", { rel: "manifest", href: "app.webmanifest" }));
   if (location.hash !== `#${gate}`) history.replaceState(null, "", `#${gate}`); // a shortcut made now holds the whole address
   session = store(sessionStorage, SESSION) ?? store(localStorage, SESSION);
   if (!session) return signIn();

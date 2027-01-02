@@ -2,7 +2,7 @@
 // Made-up accounts, stand-ins for Google. Run by tests/test_staff_gate.py.
 const assert = require("node:assert/strict");
 const { world, HOME, GATE, CLIENT, REQUESTS, PLANS } = require("./staff_gate_world.cjs");
-const code = a => a.code ?? "ok", ACTS = ["hello", "login", "me", "out", "status", "asked", "ask", "planRead", "planSave", "planTie", "members", "member", "settings", "connect"];
+const code = a => a.code ?? "ok", ACTS = ["hello", "login", "me", "out", "status", "asked", "ask", "planRead", "planSave", "planTie", "members", "member", "settings", "connect", "table", "mods", "mod"];
 const SHARED = "https://hansom81-art.github.io", failed = [];
 const check = (name, work) => { try { work(); } catch (error) { failed.push(`${name}: ${error.message}`); } };
 const sessions = w => Object.keys(w.props).filter(k => k.startsWith("s.")).length;
@@ -93,7 +93,7 @@ check("every kind of account at every request", () => {
   const who = { owner: w.owner, admin: w.login(admin).session, a: w.login(w.people.a).session, b: w.login(w.people.b).session, stopped: old, none: w.login(w.people.stranger).session };
   assert.equal(code(w.login(stopped)), "no");
   const table = { me: "ok ok ok ok login login", status: "ok ok ok ok login login", asked: "ok ok ok ok login login", planRead: "ok ok ok ok login login", planTie: "gone gone denied denied login login",
-    members: "ok ok denied denied login login", member: "bad bad denied denied login login", settings: "ok denied denied denied login login" };
+    members: "ok ok denied denied login login", member: "bad bad denied denied login login", settings: "ok denied denied denied login login", mods: "ok denied denied denied login login", mod: "bad denied denied denied login login", table: "denied denied denied denied login login" };
   for (const [act, want] of Object.entries(table)) assert.equal(Object.values(who).map(session => code(w.post(act, { session }))).join(" "), want, act);
   // Departments: each their own, in both directions, and the numbers of nobody.
   const rows = s => w.post("status", { session: s }).rows.map(r => r.title);

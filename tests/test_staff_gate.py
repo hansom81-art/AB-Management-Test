@@ -58,6 +58,10 @@ class StaffGate(unittest.TestCase):
         done = node("tests/staff_gate.cjs")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_shared_menu(self):
+        done = node("tests/staff_menu.cjs")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
     def test_closed_stopped_and_every_account(self):
         done = node("tests/staff_launch.cjs")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

@@ -8,3 +8,8 @@
 .staff-form fieldset { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
 .staff-form legend { margin-bottom: 4px; }
 main > button, .panel > button { justify-self: start; }
+.menu, .shared-menu { display: grid; gap: 12px; }
+.menu-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 12px; }
+.menu .words { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.shared-menu > button { justify-self: start; }
+.list .panel dd, .list .panel > strong { overflow-wrap: anywhere; }

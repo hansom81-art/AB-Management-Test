@@ -93,6 +93,7 @@ const ACTS = {
   planRead: { can: "plan", run: planRead_ }, planSave: { can: "plan", run: planSave_ }, planTie: { admin: true, run: planTie_ },
   members: { admin: true, run: () => ({ list: members_().map(card_), cans: CANS }) }, member: { admin: true, run: member_ },
   settings: { owner: true, run: settings_ }, connect: { owner: true, run: connect_ },
+  table: { run: table_ }, mods: { owner: true, run: () => ({ list: mods_() }) }, mod: { owner: true, run: mod_ },
 };
 function doPost(e) {
   let out;
@@ -160,7 +161,7 @@ function login_(sent) {
 function out_(who) { props_().deleteProperty(who.session); return {}; }
 function view_(m) {
   const set = get_("set", {});
-  return { me: { id: m.id, name: m.name, email: m.seen || m.email, role: m.role, owner: Boolean(m.owner), can: Object.keys(CANS).filter(c => can_(m, c)) }, ...(m.owner ? { links: set.links || {} } : {}) };
+  return { me: { id: m.id, name: m.name, email: m.seen || m.email, role: m.role, owner: Boolean(m.owner), can: Object.keys(CANS).filter(c => can_(m, c)) }, mods: mods_().filter(g => sees_(m, g)).map(({ id, rev, name, text, kind, url }) => ({ id, rev, name, text, kind, ...(kind === "link" ? { url } : {}) })), ...(m.owner ? { links: set.links || {} } : {}) };
 }
 
 // ---- Accounts ----
@@ -226,11 +227,72 @@ function connect_(first, sent) {
       if (text && !shape.test(text)) stop_("bad", "바로가기 주소를 확인해 주세요.", k);
       if (text) next.links[k] = text;
     }
+    const own = owned_(next);
+    if (mods_().some(g => own.has(where_(g.url || g.sheet)))) stop_("bad", "공용 메뉴에 이미 들어 있는 주소입니다. 개인 자료이면 공용 메뉴에서 먼저 지워 주세요.");
     if (next.requests && next.requests === next.plan) stop_("bad", "업무 협조 시트와 공동 일정 시트에 같은 주소를 넣었습니다.", "requests");
     if (next.forward && !next.requests) stop_("bad", "원본 시트에 함께 등록하려면 업무 협조 시트를 먼저 연결해 주세요.", "requests");
     put_("set", next);
     note_(who, "연동", "공통 연동 변경");
     return settings_();
+  });
+}
+
+// ---- The shared menu (#398). The owner sets it once; every approved account has it from its next request on, on every device. One property each. ----
+// link: opens where it is, and that service still decides who may see or change it. table: named columns of one sheet, read here and only read, so the sheet itself is shared with nobody.
+const SHOWS = /^https:\/\/(?:(?:docs|drive|script|sites)\.google\.com|forms\.gle|hansom81-art\.github\.io\/AB-Management-Test)\/[^\s"'<>\\]+$/;
+// rev grows with every change, so that an open table notices one that its name and text do not show.
+const mods_ = () => Object.entries(props_().getProperties()).filter(([k]) => k.startsWith("g.")).map(([, v]) => JSON.parse(v)).sort((a, b) => a.made - b.made);
+const sees_ = (m, g) => g.on && (m.role === "admin" || g.who === "all" || g.who.some(d => squash(d) === squash(m.dept)));
+/** What an address leads to, however it is written: the number of the file or of the web app. */
+const where_ = text => (/\/(?:d|s|folders)\/(?:e\/)?([\w-]{8,})/.exec(String(text)) || [, String(text)])[1];
+/** What is the owner's alone, or has rules of its own here. It never goes into the shared menu, not even by mistake. */
+const owned_ = set => new Set([...Object.values(set.links || {}).map(where_), set.requests, set.plan, props_().getProperty("book")].filter(Boolean));
+function grid_(g, max) {
+  const tabs = Sheets.Spreadsheets.get(g.sheet, { fields: "sheets.properties(sheetId,title,gridProperties)" }).sheets.map(s => s.properties).filter(t => t.gridProperties), tab = g.tab ? tabs.find(t => t.title === g.tab) : tabs[0];
+  if (!tab) stop_("bad", "시트에서 그 이름의 탭을 찾지 못했습니다.", "tab");
+  const values = Sheets.Spreadsheets.Values.batchGet(g.sheet, { ranges: [`'${tab.title.replace(/'/g, "''")}'`] }).valueRanges[0].values || [];
+  // Every named column has to be there. Otherwise nothing is shown, rather than the wrong one.
+  const head = values.slice(0, 20).findIndex(row => g.cols.every(c => row.filter(v => squash(v) === squash(c)).length === 1));
+  if (head < 0) stop_("bad", "시트에서 정한 열을 모두 찾지 못했습니다. 열 이름이 바뀌었거나 같은 이름이 둘인지 확인해 주세요.", "cols");
+  const at = g.cols.map(c => values[head].findIndex(v => squash(v) === squash(c))), rows = values.slice(head + 1).map(r => at.map(i => line_(r[i], 300))).filter(r => r.some(Boolean));
+  return { cols: g.cols, rows: rows.slice(0, max), total: rows.length, now: Date.now() };
+}
+function table_(who, sent) {
+  const g = mods_().find(x => x.id === sent.id && x.kind === "table");
+  if (!g || !sees_(who, g)) stop_("denied", "이 메뉴의 권한이 없습니다.");
+  try { return grid_(g, 1000); } catch (error) { stop_("setup", `${g.name}을(를) 지금 읽지 못했습니다. 관리자에게 알려 주세요.`); }
+}
+function mod_(first, sent) {
+  return locked_(() => {
+    const who = allowed_(sent, ACTS.mod), all = mods_(), old = sent.id ? all.find(g => g.id === sent.id) : null, given = sent.mod || {};
+    if (sent.id && !old) stop_("bad", "메뉴를 찾지 못했습니다. 목록을 새로 열어 주세요.");
+    if (sent.drop === true && old) {
+      props_().deleteProperty(`g.${old.id}`);
+      note_(who, old.name, "공용 메뉴에서 뺌");
+      return { list: mods_() };
+    }
+    const list = (v, max) => (Array.isArray(v) ? v : []).map(x => line_(x, 40)).filter(Boolean).slice(0, max), url = line_(given.url, 400);
+    const next = { id: old ? old.id : secret_().slice(0, 12), rev: old ? (old.rev || 0) + 1 : 1, made: old ? old.made : Date.now(), name: line_(given.name, 40), text: line_(given.text, 100), kind: given.kind === "table" ? "table" : "link", on: given.on === true, who: given.who === "all" ? "all" : list(given.who, 20) };
+    if (!next.name) stop_("bad", "메뉴 이름을 넣어 주세요.", "name");
+    if (all.some(g => g.id !== next.id && squeeze(g.name) === squeeze(next.name))) stop_("bad", "같은 이름의 메뉴가 있습니다.", "name");
+    if (!old && all.length >= 30) stop_("bad", "공용 메뉴는 30개까지 넣을 수 있습니다.");
+    if (next.who !== "all" && !next.who.length) stop_("bad", "볼 수 있는 부서를 적거나 ‘모든 직원’을 골라 주세요.", "who");
+    if (next.kind === "table") {
+      Object.assign(next, { sheet: sheetId_(url) || (!url && old && old.sheet), tab: line_(given.tab, 100), cols: list(given.cols, 12) });
+      if (!next.sheet) stop_("bad", "Google 시트의 주소를 확인해 주세요.", "url");
+      if (!next.cols.length) stop_("bad", "직원에게 보여 줄 열의 이름을 적어 주세요.", "cols");
+    } else {
+      if (/^https:\/\/claude\.ai\//.test(url)) stop_("bad", "claude.ai의 주소는 직원마다 Claude 로그인이 필요하고 대화창이 함께 나와 넣지 않습니다.", "url");
+      if (!SHOWS.test(url)) stop_("bad", "Google 문서, 시트, 드라이브, 웹 앱이나 이 앱과 같은 주소의 화면만 넣을 수 있습니다.", "url");
+      next.url = url;
+    }
+    if (owned_(get_("set", {})).has(where_(next.url || next.sheet))) stop_("bad", "소유자 전용이거나 따로 권한을 정하는 자료입니다. 공용 메뉴에 넣지 않았습니다.", "url");
+    if (next.kind === "table") {
+      try { grid_(next, 1); } catch (error) { if (error && error.told) throw error; stop_("bad", "시트를 읽지 못했습니다. 본인 계정으로 열리는 시트인지 확인해 주세요.", "url"); }
+    }
+    put_(`g.${next.id}`, next);
+    note_(who, next.name, [`공용 메뉴 ${old ? "수정" : "추가"}`, next.kind === "table" ? `표: ${next.cols.join("·")}` : "바로가기", next.on ? "보임" : "숨김", next.who === "all" ? "모든 직원" : next.who.join("·")].join(", "));
+    return { list: mods_() };
   });
 }
 
