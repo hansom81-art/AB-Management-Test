@@ -153,8 +153,9 @@ async function alone(browser, url) {
   const BOARD = "https://claude.ai/artifact/SYNTHETICsynthetic1234", SHEET = `https://docs.google.com/spreadsheets/d/${"SYNTHETIC".repeat(4)}/edit`, APP = "https://script.google.com/macros/s/SYNTHETIC/exec", LEDGER = `${APP}?v=ledger`;
   const CARD = ".cards a:has-text('경영지원 업무현황')", both = { dashboard: BOARD, sheet: SHEET };
   const one = async (name, width) => {
-    const start = async (links, door, { login = false, at = url } = {}) => {
-      const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1 });
+    const start = async (links, door, { login = false, at = url, known = false } = {}) => {
+      const page = await open(browser, url, { viewport: { width, height: 882 }, deviceScaleFactor: shots ? 2 : 1, ...(known ? { serviceWorkers: "block" } : {}) });
+      if (known) await page.context().route("**/workspace/systems.js", route => route.fulfill({ contentType: "text/javascript", body: fs.readFileSync(path.join(DOCS, "workspace/systems.js"), "utf8").replace('const OWNER_APP = "";', `const OWNER_APP = "${APP}";`) }));
       await page.context().route("https://script.google.com/**", route => login ? route.fulfill({ status: 302, headers: { location: `https://accounts.google.com/signin?continue=${encodeURIComponent(route.request().url())}` } })
         : route.fulfill({ contentType: "text/html", body: "<title>ledger</title>" }));
       await page.clock.install();
@@ -187,6 +188,20 @@ async function alone(browser, url) {
     };
     const home = async page => { await page.goBack(); await page.waitForSelector(CARD); assert.match(page.url(), /workspace\/(#home)?$/, name); };
     const google = async (page, want = u => u.href === LEDGER) => { await page.click("button:text-is('Google에서 로그인하고 열기')"); await page.waitForURL(want); };
+
+    // The app itself knows it: a new device opens it with one press, registers nothing and is not asked to send it on. Another employee's device still does not show it.
+    {
+      const page = await start(null, "", { known: true });
+      await page.click(CARD); await waiting(page); await home(page);
+      assert.equal(await page.locator(".share-ledger").isVisible(), false);
+      assert.equal(await kept(page), null);
+      await page.evaluate(() => { location.hash = "#status"; });
+      await page.waitForSelector(`.live iframe[src="${LEDGER}"]`, { state: "attached" });
+      await page.evaluate(() => { localStorage.setItem("ab-workspace.other", "1"); location.hash = "#ledger"; });
+      await page.getByText("다른 직원 계정이 로그인해서").first().waitFor();
+      assert.equal(await page.locator("iframe").count(), 0);
+      await end(page);
+    }
 
     // Google's ledger is known: registered or kept by the alerts, with Claude's beside it or without.
     for (const [links, door] of [[{ ledger: LEDGER, ...both }, ""], [both, APP], [{}, APP], [{ ledger: LEDGER }, ""]]) {

@@ -23,7 +23,7 @@ const closed = r => /^(완료|반려)$/.test(r.status);
 
 /** Every request once, newest first. `open` are those still to be handled, `stale` the number left unmarked in older months. */
 function board(tabs, today) {
-  const seen = new Map(), odd = [], months = tabs.map(t => t.month).sort((a, b) => b - a);
+  const seen = new Map(), odd = [], months = [...new Set(tabs.map(t => t.month))].sort((a, b) => b - a);
   for (const tab of [...tabs].sort((a, b) => b.month - a.month)) {
     const rows = readTab(tab), count = new Map();
     if (!rows) { odd.push(tab.name); continue; }

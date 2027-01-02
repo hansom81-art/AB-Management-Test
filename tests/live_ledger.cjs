@@ -72,5 +72,7 @@ test("the board: open requests, the same ones before, and what solved them (#402
   assert.deepEqual(tipsOf(pastOf(d.open[0], d.all)), [["연락처", "업체 031-000-0000", "2026-12-01"]]);
   const two = board([{ name: "a", month: 2, rows: month(ask(1, "2026-12-31", "프린터", { who: "직원 A" })) }, { name: "b", month: 1, rows: month(ask(1, "2026-12-31", "프린터", { who: "직원 B", done: "완료" })) }], "2027-01-02");
   assert.deepEqual(two.open.map(r => r.who), ["직원 A"]); // another person's finished request does not hide it
+  const twice = board([["27년 1월", "2027-01-02", "전구"], ["27월 1월", "2027-01-01", "의자"], ["26년 12월", "2026-12-20", "누수"]].map(([name, date, title]) => ({ name, month: core.monthOf(name), rows: month(ask(1, date, title)) })), "2027-01-02");
+  assert.deepEqual([twice.open.length, twice.stale], [3, 0]); // two tabs of one month are one month
   assert.deepEqual(["증정품 전달", "정품 인증 요청", "락커 번호판 교체"].map(topicOf), ["", "윈도우 인증", ""]);
 });
