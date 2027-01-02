@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>업무협조 현황판</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&family=Noto+Sans+KR:wght@400;600;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:60px}
+body{color-scheme:light;margin:0;background:#f5f5f7;color:#1d1d1f;font:17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro KR",Inter,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+p,h1,h2,h3,ul{margin:0;padding:0}ul{list-style:none}
+a{color:#06c;text-decoration:none}a:hover{text-decoration:underline}
+a:focus-visible{outline:2px solid #0071e3;outline-offset:3px;border-radius:6px}
+.wrap{max-width:1020px;margin:auto;padding-inline:20px}
+nav{position:sticky;top:0;z-index:1;background:rgba(255,255,255,.82);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.08)}
+nav .wrap{display:flex;align-items:center;gap:24px;min-height:52px;font-size:14px}
+nav b{margin-right:auto;font-size:19px;font-weight:600}
+nav a{color:#1d1d1f;line-height:44px}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px}
+h1,.head h2{font-size:clamp(34px,5vw,48px);font-weight:600;line-height:1.19;letter-spacing:-.01em}
+.now{padding-block:56px 80px}
+#open{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:32px}
+.card{display:flex;flex-direction:column;border-radius:32px;overflow:hidden;background:#fff}
+.card:first-child,.card:last-child:nth-child(even){grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);min-height:340px}
+.face{color:#fff;padding:32px;display:flex;flex-direction:column;justify-content:space-between;gap:36px;min-height:250px;background:var(--g)}
+.s-new{--c:#0071e3;--g:radial-gradient(120% 90% at 85% 110%,#3d9bff 0,#0a6fd8 42%,transparent 80%),linear-gradient(160deg,#003a7d,#0058b8)}
+.s-wait{--c:#55555a;--g:radial-gradient(120% 90% at 85% 110%,#77777d 0,#4a4a4f 42%,transparent 80%),linear-gradient(160deg,#1d1d1f,#38383c)}
+.s-late{--c:#c9201a;--g:radial-gradient(120% 90% at 85% 110%,#f0574a 0,#c9201a 42%,transparent 80%),linear-gradient(160deg,#6d0d0d,#a31712)}
+.face h3{font-size:clamp(30px,3.6vw,40px);font-weight:600;line-height:1.15}
+.face .who{font-size:17px;margin-top:4px}
+.call{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
+.ext{font-size:clamp(76px,9vw,104px);font-weight:600;line-height:.9;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.card:not(:first-child) .ext{font-size:clamp(76px,8vw,88px)}
+.lab{font-size:15px;display:block;margin-bottom:10px}
+.tel{font-size:15px;color:#fff}
+a.tel{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:980px;background:#fff;color:#1d1d1f;font-weight:600;white-space:nowrap;align-self:center}
+a.tel:hover{text-decoration:none;background:#e8e8ed}a.tel:focus-visible{outline-color:#fff;border-radius:980px}
+a.tel svg{width:17px;height:17px;fill:currentColor}
+.body{padding:32px;display:flex;flex-direction:column;flex:1}
+.kind{font-size:14px;font-weight:600;color:#6e6e73}
+.what{font-size:24px;font-weight:600;line-height:1.35;margin-top:8px}
+.card:not(:first-child) .what{font-size:21px}
+.memo{margin-top:12px}
+.again{margin-top:20px;font-size:17px;font-weight:600}
+.again.none{font-size:15px;font-weight:400;color:#6e6e73}
+.tips{margin:10px 0 0;padding:16px 18px;border-radius:18px;background:#f5f5f7;font-size:15px;line-height:1.45;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px}
+.tips dt{color:#6e6e73}.tips dd{margin:0}
+.tips a{font-weight:600;padding:10px 0;margin:-10px 0;white-space:nowrap}.tips b{font-weight:600;font-size:17px}
+summary:focus-visible{outline:2px solid #0071e3;outline-offset:3px;border-radius:6px}
+.tips small{display:inline;color:#6e6e73;font-size:13px;white-space:nowrap}details a{white-space:nowrap}
+#say{margin-top:14px;font-size:14px;color:#6e6e73}#say.bad{color:#b3160f;font-weight:600}
+.act{display:flex;flex-wrap:wrap;gap:0 20px;align-items:center}.act a{line-height:44px}
+button{font:inherit;color:#06c;background:none;border:0;padding:0;min-height:44px;cursor:pointer}button:disabled{color:#6e6e73}button:focus-visible{outline:2px solid #0071e3;outline-offset:3px;border-radius:6px}
+.call+.call{margin-top:16px}[hidden]{display:none!important}
+#book textarea{display:block;width:100%;margin:4px 0;padding:12px;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #86868b;border-radius:12px}
+#full{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;background:#fff}#full button{align-self:flex-start;padding:0 20px;font-size:16px}#full iframe{flex:1;width:100%;border:0}body.full{overflow:hidden}
+details{margin-top:4px;font-size:15px}summary{color:#06c;cursor:pointer;line-height:44px}
+details li{padding:10px 0;border-top:1px solid #e8e8ed;line-height:1.45}details small{display:block;font-size:14px;color:#6e6e73}
+.date{margin-top:auto;padding-top:24px;color:#6e6e73;font-weight:600;font-size:15px}
+.tag{background:var(--c);color:#fff;font-size:13px;border-radius:980px;padding:2px 10px;margin-right:8px}
+#legend{display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:12px;font-size:15px;color:#6e6e73}
+#legend b{color:#1d1d1f;font-weight:600}
+#legend li::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--c);margin-right:8px}
+.past{background:#fff;padding-block:80px}
+#done{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:32px}
+#done li{background:#f5f5f7;border-radius:28px;padding:28px;display:flex;flex-direction:column}
+#done h3{font-size:21px;font-weight:600;line-height:1.3;margin-top:4px}
+#done .t{margin-top:10px;font-size:15px}#done .memo{margin-top:6px;font-size:14px;color:#6e6e73}
+#done .date{font-weight:400;font-size:14px}
+footer{color:#6e6e73;font-size:13px;padding-block:20px}
+@media(max-width:734px){.now{padding-block:36px 56px}.past{padding-block:56px}#open,#done{grid-template-columns:minmax(0,1fr);gap:16px}.card:first-child,.card:last-child:nth-child(even){display:flex;min-height:0}.card{border-radius:28px}.face,.body{padding:24px}.face{min-height:230px}.card .ext,.card:not(:first-child) .ext{font-size:70px}.call{column-gap:12px}a.tel{width:100%;min-height:52px;font-size:18px;margin-top:14px}.card .what{font-size:21px}nav .wrap{gap:16px}nav b{font-size:17px}}
+</style></head><body>
+<nav aria-label="바로가기"><div class="wrap"><b>업무협조</b><a href="#now" id="count"></a><button type="button" id="all">전체 대장</button></div></nav>
+<main>
+<section class="now wrap" id="now"><div class="head"><h1>지금 전화할 곳.</h1><div class="act"><button type="button" id="again">새로고침</button><a id="sheet" target="_blank" rel="noopener noreferrer" hidden>시트 열기</a></div></div>
+<p id="say" role="status">시트를 읽는 중입니다.</p><ul id="legend" aria-label="카드 색의 뜻"></ul><ul id="open"></ul></section>
+<section class="past" id="past" hidden><div class="wrap"><div class="head"><h2>최근 처리한 의뢰.</h2></div><ul id="done"></ul></div></section>
+</main>
+<footer class="wrap"><p id="foot"></p>
+<details id="book" hidden><summary id="bookName"></summary><form id="bookForm"><label>한 줄에 내선번호와 070 번호를 하나씩 적습니다. 저장하면 전에 넣은 목록을 대신하고, 이 목록은 본인의 Google에만 남습니다.<textarea id="bookText" rows="6" autocomplete="off" spellcheck="false" placeholder="1000 070-0000-0000"></textarea></label><button type="submit">070 번호 저장</button> <span id="bookSaid" role="status"></span></form></details></footer>
+<div id="full" hidden><button type="button" id="back">‹ 현황판</button></div>
+<script>
+{
+/*CORE*/
+/*BOARD*/
+// The whole ledger (page.html), opened on top of the board as a page of its own: its words, styles and timers stay apart.
+const LEDGER_PAGE = "/*LEDGER*/";
+const $ = id => document.getElementById(id), esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+const call = (name, ...args) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
+// The same rule as in page.html: another site that frames this gets no work data.
+const HOME = "https://hansom81-art.github.io", TOP = [...(location.ancestorOrigins ?? [])].pop(), INSIDE = TOP === HOME;
+const STRANGER = Boolean(TOP) && !INSIDE && TOP !== "https://script.google.com" && !/^https:\/\/[\w-]+\.googleusercontent\.com$/.test(TOP);
+const NEW_DAYS = 2, LATE_DAYS = 7;
+const todayKR = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+const clock = ms => new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" }).format(ms);
+const md = d => (/^\d{4}-\d\d-\d\d$/.test(d) ? `${+d.slice(5, 7)}/${+d.slice(8)}` : d);
+const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.400 11.400 0 0 0 3.600.55 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.500a1 1 0 0 1 1 1c0 1.250.2 2.450.57 3.570a1 1 0 0 1-.25 1.020z"/></svg>';
+const AGES = { new: ["새 의뢰", `${NEW_DAYS}일 이내`], wait: ["대기 중", `${NEW_DAYS + 1}~${LATE_DAYS - 1}일`], late: ["오래 밀림", `${LATE_DAYS}일 이상`] };
+let data = null, book = {}, drawn = "", read = 0, checked = 0, busy = false, timer = 0, stuck = false;
+
+const line = ext => `<div class="call"><span class="ext">${esc(ext)}</span>${book[ext] ? `<a class="tel" href="tel:${esc(book[ext])}" target="_top" aria-label="${esc(book[ext])}로 전화 걸기">${ICON}${esc(book[ext])}</a>` : '<span class="tel">070 번호 미등록</span>'}</div>`;
+/** Escaped words of the sheet, with phone numbers to tap and passwords in bold (the owner asked to see them as they are). */
+const rich = s => esc(s).replace(PHONE, n => `<a href="tel:${n.replace(/\D/g, "")}" target="_top">${n}</a>`).replace(SECRET, (all, k, v) => all.slice(0, -v.length) + `<b>${v}</b>`);
+
+function draw(d, today) {
+  const age = r => Math.max(0, (Date.parse(today) - Date.parse(r.date)) / 864e5) || 0;
+  const state = r => (age(r) >= LATE_DAYS ? "late" : age(r) <= NEW_DAYS ? "new" : "wait");
+  const since = d.all.reduce((m, r) => (r.date < m ? r.date : m), today);
+  const help = r => {
+    const past = pastOf(r, d.all), tips = tipsOf(past);
+    if (!past.length) return `<p class="again none">지난 ${+since.slice(5, 7)}월 이후 처음 올라온 의뢰</p>`;
+    return `<p class="again">비슷한 의뢰 ${past.length + 1}번째</p>${tips.length ? `<dl class="tips">${tips.map(([k, v, at]) => `<dt>${k}</dt><dd>${rich(v)} <small>${md(at)}</small></dd>`).join("")}</dl>` : ""}<details><summary>지난 ${past.length}건 보기</summary><ul>${past.map(o => `<li>${md(o.date)} ${esc(o.dept)}, ${esc(o.title)}<small>${esc(o.status)}${o.note && o.note !== o.status ? `. ${rich(o.note)}` : ""}</small></li>`).join("")}</ul></details>`;
+  };
+  $("legend").innerHTML = Object.entries(AGES).map(([k, [n, t]]) => `<li class="s-${k}"><b>${n} ${d.open.filter(r => state(r) === k).length}건</b> ${t}</li>`).join("");
+  $("count").textContent = `미처리 ${d.open.length}건`;
+  $("open").innerHTML = d.open.map(r => `<li class="card s-${state(r)}"><div class="face"><div><h3>${esc(r.dept || "부서 미기재")}</h3><p class="who">${esc(r.who)}</p></div><div><span class="lab">내선번호</span>${(r.ext.match(/\d{3,4}/g) ?? ["없음"]).map(line).join("")}</div></div><div class="body"><p class="kind"><span class="tag">${AGES[state(r)][0]}</span>${esc(r.kind)}${/^(신청중|미기재)$/.test(r.status) ? "" : ` · ${esc(r.status)}`}</p><p class="what">${esc(r.title)}</p>${r.note ? `<p class="memo">${rich(r.note)}</p>` : ""}${help(r)}<p class="date">${esc(md(r.date))} 신청, ${age(r) ? `${age(r)}일 전` : "오늘"}</p></div></li>`).join("") || '<li class="card"><div class="body"><p class="what">처리할 의뢰가 없습니다.</p></div></li>';
+  const done = d.all.filter(r => closed(r) && age(r) <= 7).slice(0, 9);
+  $("done").innerHTML = done.map(r => `<li><p class="kind">${esc(r.kind)}</p><h3>${esc(r.dept)} ${esc(r.ext)}</h3><p class="t">${esc(r.title)}</p>${r.note ? `<p class="memo">${rich(r.note)}</p>` : ""}<p class="date">${esc(md(r.date))} ${esc(r.who)}, ${esc(r.status)}</p></li>`).join("") || "<li>최근 7일 안에 신청해 처리한 의뢰가 없습니다.</li>";
+  $("foot").textContent = `비슷한 의뢰는 신청내용의 낱말로 자동으로 묶으므로 틀릴 수 있습니다. 해결 메모는 시트 비고에 적힌 말 그대로입니다.${d.stale ? ` 두 달보다 오래된 탭에 ‘신청중’으로 남은 ${d.stale}건은 여기에 나오지 않고 전체 대장에 있습니다.` : ""}`;
+  $("past").hidden = false;
+}
+function clear() {
+  data = null; book = {}; drawn = "";
+  for (const id of ["open", "done", "legend", "count", "foot"]) $(id).replaceChildren();
+  $("past").hidden = $("book").hidden = true;
+}
+const say = (text, bad) => { $("say").textContent = text; $("say").className = bad ? "bad" : ""; };
+async function check() {
+  if (busy) return;
+  busy = true; $("again").disabled = true; clearTimeout(timer);
+  const rest = pause(Date.now()) * 60000;
+  try {
+    const got = await call("ledger");
+    if (got.link) { $("sheet").href = got.link; $("sheet").hidden = false; }
+    if (got.error) throw Object.assign(new Error(got.error), { gone: got.gone });
+    if (!got.tabs.length) throw new Error("이름이 ‘27년 1월’ 같은 탭이 없습니다");
+    const today = todayKR(), now = JSON.stringify([today, got.tabs, got.phones]);
+    if (now !== drawn) { // an unchanged sheet is not drawn again under the viewer's hand
+      const next = board(got.tabs, today);
+      if (!next.all.length) throw new Error("시트에서 의뢰를 찾지 못했습니다. 탭 이름과 제목 줄을 확인해 주세요");
+      data = next; book = got.phones ?? {}; drawn = now;
+      draw(data, today);
+      $("bookName").textContent = `070 번호 목록 (${Object.keys(book).length}개)`; $("book").hidden = false;
+    }
+    read = checked = Date.now(); stuck = false;
+    say(`${clock(checked)}에 시트를 확인했습니다. 열어 두면 ${rest / 60000}분마다 다시 확인합니다.${got.sync.on ? "" : " 새 요청 자동 확인은 꺼져 있습니다. ‘업무 요청’의 설정에서 켤 수 있습니다."}${data.odd.length ? ` 읽지 못한 탭: ${data.odd.join(", ")}` : ""}`, !got.sync.on || data.odd.length > 0);
+  } catch (error) {
+    stuck = !!error.gone;
+    if (stuck) clear();
+    say(`시트를 읽지 못했습니다. ${error.message ?? error}${data ? ` 아래는 ${clock(read)}에 읽은 내용입니다.` : ""}${stuck ? "" : ` ${rest / 60000}분 뒤 다시 확인합니다.`}`, true);
+  } finally {
+    busy = false; $("again").disabled = false;
+    if (INSIDE) window.top.postMessage({ ledger: "shown" }, HOME);
+    if (!stuck) timer = setTimeout(look, rest);
+  }
+}
+/** The ledger on top looks at the sheet by itself, so the board rests behind it. */
+function look() { if (!document.hidden && $("full").hidden) check(); }
+function whole(open) {
+  $("full").querySelector("iframe")?.remove();
+  $("full").hidden = !open; for (const part of document.querySelectorAll("nav, main, footer")) part.inert = open;
+  document.body.classList.toggle("full", open);
+  if (!open) { $("all").focus(); return look(); }
+  const frame = document.createElement("iframe");
+  frame.title = "전체 대장";
+  frame.srcdoc = LEDGER_PAGE.replace("<head>", "<head><script>var google = parent.google;</" + "script>");
+  $("full").append(frame);
+  $("back").focus();
+}
+$("bookForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.target.querySelector("button"), said = $("bookSaid");
+  button.disabled = true; said.textContent = "저장하는 중입니다.";
+  try { const n = await call("savePhones", $("bookText").value); $("bookText").value = ""; said.textContent = `${n}개를 저장했습니다.`; check(); } catch (error) { said.textContent = error.message ?? String(error); }
+  button.disabled = false;
+});
+$("again").addEventListener("click", () => check());
+$("all").addEventListener("click", () => whole(true));
+$("back").addEventListener("click", () => whole(false));
+document.addEventListener("visibilitychange", () => { if (!stuck && Date.now() - checked > 20000) look(); });
+if (STRANGER) { $("again").disabled = $("all").disabled = true; say("다른 사이트 안에서는 업무 현황을 보여 주지 않습니다.", true); } else check();
+}
+</script>
+</body></html>

@@ -5,6 +5,15 @@ const APP = "https://script.google.com/macros/s/TEST_id-1/exec", SHOTS = process
 const HOME = "https://hansom81-art.github.io", APPS = "https://n-test-script.googleusercontent.com", DOCS = path.join(__dirname, "../docs");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 
+/** Google's page opens with the board (#402). The whole ledger is a page inside it, behind one press. */
+async function whole(page, board = page.frames().find(f => f.url().startsWith(APPS)) ?? page.mainFrame()) {
+  await board.locator("#count").getByText("미처리").waitFor(); // it has read the sheet
+  if (await board.locator("#full").isHidden()) await board.click("#all");
+  await board.locator("#full iframe").waitFor();
+  const inner = page.frames().find(f => f.url() === "about:srcdoc");
+  await inner.waitForSelector("#kpi");
+  return inner;
+}
 /** AB WORKSPACE shows the ledger at the top of 업무현황 (#277). Google is played as it is: its page, a frame of another address in it, and its refusal to be framed. */
 async function inside(browser, w) {
   const start = async (size, how = {}) => {
@@ -48,7 +57,10 @@ async function inside(browser, w) {
   for (const [name, size, more] of [["pc", { width: 1280, height: 800 }], ["fold", { width: 344, height: 882 }], ["phone", { width: 390, height: 844 }], ["dark", { width: 390, height: 844 }, { scheme: "dark" }]]) {
     const page = await start(size, more);
     await page.waitForSelector(".live.shown");
-    const f = ledger(page), box = await page.locator(".live iframe").boundingBox();
+    await ledger(page).getByText("닫은 동안 적은 요청").first().waitFor(); // the board, without another press
+    assert.ok(await ledger(page).evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: the board`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `inside-board-${name}.png`) });
+    const f = await whole(page), box = await page.locator(".live iframe").boundingBox();
     await f.getByText("닫은 동안 적은 요청").first().waitFor(); // what the sheet holds now, without another press
     assert.ok(box.y < size.height / 2 && box.height > size.height / 2 && box.width > size.width * 0.8, `${name}: ${JSON.stringify(box)}`);
     assert.ok(box.y < (await page.locator(".system").boundingBox()).y, `${name}: above the links`);
@@ -80,7 +92,9 @@ async function inside(browser, w) {
     await page.click(".tabs a[href='#home']");
     const alone = async () => {
       await page.waitForSelector(".whole.shown");
-      const f = ledger(page);
+      await ledger(page).getByText("닫은 동안 적은 요청").first().waitFor();
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `board-${name}.png`) });
+      const f = await whole(page);
       await f.getByText("닫은 동안 적은 요청").first().waitFor();
       assert.deepEqual(await page.locator("iframe").boundingBox(), { x: 0, y: 0, ...size }, name);
       assert.equal(await page.locator("header, nav, footer, .waiting").filter({ visible: true }).count(), 0, name);
@@ -130,7 +144,7 @@ async function inside(browser, w) {
       await page.waitForSelector(back);
       await page.click(press);
       await page.waitForSelector(".whole.shown");
-      const f = ledger(page);
+      const f = await whole(page);
       await f.getByText("닫은 동안 적은 요청").first().waitFor();
       assert.deepEqual(await page.locator("iframe").boundingBox(), { x: 0, y: 0, ...size }, `${name} ${press}`);
       // The details: a department, a state, one request, the search. None of them leaves the page.
@@ -154,7 +168,7 @@ async function inside(browser, w) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
     await page.click("main a:has-text('업무 대장에서 요청 보기')");
     await page.waitForSelector(".whole.shown");
-    const [tab] = await Promise.all([page.context().waitForEvent("page"), ledger(page).locator("#requests").click()]);
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), (await whole(page)).locator("#requests").click()]);
     await tab.waitForURL(APP);
     assert.equal(await page.locator(".whole.shown").count(), 1); // the ledger stays behind it
     assert.deepEqual(page.wrong, [], name);
@@ -251,20 +265,77 @@ async function inside(browser, w) {
     await page.context().close();
   }
   // The staff screen's own address, once one is approved (#394): a ledger built for it is shown there. The one in use now is not, and neither is it on a third site.
-  const STAFF = "https://staff-home.example", made = execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'prototypes/live-ledger'); import build; print(build.join(site=sys.argv[1]))", STAFF], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
+  const STAFF = "https://staff-home.example", made = execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'prototypes/live-ledger'); import build; print(build.board(site=sys.argv[1]))", STAFF], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
   for (const [site, page_, shown] of [[STAFF, made, true], [STAFF, undefined, false], ["https://example.com", made, false]]) {
     const page = await start({ width: 900, height: 700 }, { site, page: page_ });
     await page.evaluate(() => { self.told = []; addEventListener("message", e => self.told.push(e.data)); });
     for (let i = 0; i < 50 && !ledger(page); i++) await new Promise(r => setTimeout(r, 100));
-    await ledger(page).getByText(shown ? "닫은 동안 적은 요청" : "다른 사이트 안에서는 업무 대장을 보여 주지 않습니다").first().waitFor();
+    await ledger(page).getByText(shown ? "닫은 동안 적은 요청" : "다른 사이트 안에서는 업무 현황을 보여 주지 않습니다").first().waitFor();
     await page.context().close();
   }
   // Another site that frames the ledger gets no work data.
   const page = await start({ width: 900, height: 700 }, { site: "https://example.com" });
   for (let i = 0; i < 50 && !ledger(page); i++) await new Promise(r => setTimeout(r, 100));
-  await ledger(page).getByText("다른 사이트 안에서는 업무 대장을 보여 주지 않습니다").waitFor();
+  await ledger(page).getByText("다른 사이트 안에서는 업무 현황을 보여 주지 않습니다").waitFor();
   assert.doesNotMatch(await ledger(page).evaluate(() => document.querySelector("main").innerHTML), /요청</);
   await page.context().close();
+}
+
+/** The board: who to call, how often the same came before, what solved it then, and the owner's list of 070 numbers (#402). */
+async function board(tab, w) {
+  const card = text => tab.locator("#open .card", { hasText: text }), again = async () => { await tab.click("#again"); await tab.waitForFunction(() => !document.getElementById("again").disabled); };
+  await card("닫은 동안 적은 요청").waitFor();
+  const [values, tabs, now] = [w.values, [...w.tabs], w.now];
+  w.tabs[0] = { ...w.tabs[0], title: "26월 12월" }; // the slip that left a month out of the ledger and the alerts
+  w.values = month(ask(1, "2026-12-03", "3층 락커 잠김", { done: "완료", note: "업체 031-000-0000\n비번: 0000\n<b>열쇠</b> 교체했습니다." }), ask(2, "2026-12-10", "락커 안 열림", { done: "완료" }),
+    ask(3, "2026-12-20", "에어컨 <img src=x onerror=alert(1)>", { dept: "부서 나" }), ask(4, "2026-12-28", "락커 고장", { dept: "부서 가" }), ask(5, "2026-12-24", "화분 옮기기", { dept: "부서 다" }));
+  await again();
+  await card("락커 고장").waitFor();
+  assert.deepEqual(await tab.$$eval("#open h3", all => all.map(x => x.textContent)), ["부서 가", "부서 다", "부서 나"]); // newest first, only what is open
+  assert.deepEqual(await tab.$$eval("#open .card", all => all.map(x => x.className)), ["card s-new", "card s-wait", "card s-late"]);
+  assert.match(await card("락커 고장").innerText(), /비슷한 의뢰 3번째[\s\S]*비밀번호[\s\S]*0000/);
+  assert.equal(await card("락커 고장").locator('a[href="tel:0310000000"]').first().innerText(), "031-000-0000");
+  assert.equal(await tab.locator("#open img, #open dd b b, #open dd > b:text-is('열쇠')").count(), 0); // the sheet's words stay words
+  assert.match(await card("화분").innerText(), /처음 올라온 의뢰/);
+  // The numbers are pasted once, kept by the script, and come with every reading.
+  assert.match(await card("락커 고장").innerText(), /070 번호 미등록/);
+  await tab.click("#bookName");
+  await tab.fill("#bookText", "1000 070-0000-0001\n부서");
+  await tab.click("#bookForm button");
+  await tab.getByText("2번째 줄을 읽지 못해").waitFor();
+  assert.equal(w.props.phones, undefined);
+  await tab.fill("#bookText", "1000 070-0000-0001\n\n2000\t07000000002");
+  await tab.click("#bookForm button");
+  await tab.getByText("2개를 저장했습니다").waitFor();
+  await card("락커 고장").locator('a[href="tel:070-0000-0001"]').waitFor();
+  assert.deepEqual(JSON.parse(w.props.phones), { 1000: "070-0000-0001", 2000: "070-0000-0002" });
+  for (const width of [344, 390, 734, 960, 1280]) {
+    await tab.setViewportSize({ width, height: 844 });
+    assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `board ${width}`);
+    if (SHOTS) await tab.screenshot({ path: path.join(SHOTS, `board-cards-${width}.png`), fullPage: true });
+  }
+  await tab.setViewportSize({ width: 1280, height: 900 });
+  // The whole ledger and back. The board rests behind it and looks again when it returns.
+  await (await whole(tab)).getByText("락커 고장").first().waitFor();
+  assert.ok(await tab.evaluate(() => document.querySelector("main").inert));
+  w.values.push(ask(6, "2026-12-28", "프린터 고장"));
+  await tab.clock.runFor(30000);
+  await tab.click("#back");
+  await card("프린터 고장").waitFor();
+  assert.equal(await tab.locator("iframe").count(), 0);
+  // A passing fault keeps the cards, a lost right removes every word.
+  w.broken = "Internal error";
+  await again();
+  await tab.getByText(/Internal error.*읽은 내용입니다/).waitFor();
+  assert.equal(await tab.locator("#open .card").count(), 4);
+  w.broken = "The caller does not have permission";
+  await again();
+  await tab.getByText(/시트를 읽지 못했습니다.*권한/).waitFor();
+  assert.doesNotMatch(await tab.evaluate(() => document.querySelector("main").innerHTML + document.querySelector("footer").innerHTML), /락커|직원 A|0000-0001/);
+  w.broken = null;
+  Object.assign(w, { values, now }); w.tabs.splice(0, w.tabs.length, ...tabs);
+  await again();
+  await card("닫은 동안 적은 요청").waitFor();
 }
 
 (async () => {
@@ -292,11 +363,12 @@ async function inside(browser, w) {
     return page;
   };
   const listed = page => page.$$eval("#list tbody tr", all => all.map(r => r.cells[4].innerText.trim()));
-  const pass = async (page, minutes) => { for (let i = 0; i < minutes; i++) { w.pass(1); await page.clock.runFor(60000); await new Promise(r => setTimeout(r, 120)); } };
+  const pass = async (frame, minutes) => { for (let i = 0; i < minutes; i++) { w.pass(1); await frame.page().clock.runFor(60000); await new Promise(r => setTimeout(r, 120)); } };
 
   let page = await open("");
   await page.getByRole("link", { name: "업무 대장" }).click();
   await page.waitForURL(`${APP}?v=ledger`);
+  page = await whole(page);
   await page.getByText("서버 자동 확인 마지막 성공").waitFor({ timeout: 5000 }).catch(async e => { throw new Error((await page.innerText("body")).slice(0, 500) + problems.join() + e.message); });
   assert.deepEqual(await listed(page), ["전구 교체", "프린터 고장"]);
   assert.equal(await page.locator("#requests").getAttribute("href"), APP);
@@ -311,7 +383,7 @@ async function inside(browser, w) {
   await page.evaluate(() => { document.querySelector("#list table").dataset.same = "1"; });
   await pass(page, 2);
   assert.equal(await page.locator("#list table[data-same]").count(), 1);
-  await page.close();
+  await page.page().close();
 
   // Closed, with nothing running but the script: it finds the change and says when.
   calls = 0;
@@ -321,18 +393,20 @@ async function inside(browser, w) {
   w.values.push(ask(4, "2026-12-28", "닫은 동안 적은 요청"));
   w.pass(10);
   assert.equal(calls, 0);
-  page = await open("?v=ledger");
+  let tab = await open("?v=ledger");
+  await board(tab, w);
+  page = await whole(tab);
   await page.getByText("닫은 동안 적은 요청").waitFor();
   const said = await page.locator("#say").innerText();
   assert.match(said, /마지막으로 찾은 변경 12\. ?28\.?.* 18:00:00: 새 요청 1건 \(적은 뒤 길어도 5분 안에 찾음\)/);
   assert.match(said, /18시 전체 점검 .*18:00:00: 4건 일치/);
   for (const width of [344, 430, 690, 960, 1280]) for (const size of ["100%", "200%"]) {
-    await page.setViewportSize({ width, height: 844 });
+    await tab.setViewportSize({ width, height: 844 });
     await page.evaluate(s => { document.documentElement.style.fontSize = s; document.body.style.fontSize = s === "100%" ? "" : "32px"; }, size);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width} ${size}`);
   }
   await page.evaluate(() => { document.documentElement.style.fontSize = document.body.style.fontSize = ""; });
-  if (SHOTS) { await page.setViewportSize({ width: 1280, height: 900 }); await page.screenshot({ path: path.join(SHOTS, "hosted-ledger.png") }); await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: path.join(SHOTS, "hosted-phone.png") }); }
+  if (SHOTS) { await tab.setViewportSize({ width: 1280, height: 900 }); await tab.screenshot({ path: path.join(SHOTS, "hosted-ledger.png") }); await tab.setViewportSize({ width: 390, height: 844 }); await tab.screenshot({ path: path.join(SHOTS, "hosted-phone.png") }); }
   // The checks stop: the page does not pass for current.
   w.run("stop");
   await page.getByRole("button", { name: "지금 확인" }).click();
@@ -351,7 +425,7 @@ async function inside(browser, w) {
   await page.getByRole("button", { name: "지금 확인" }).click();
   await page.getByText("닫은 동안 적은 요청").waitFor();
   assert.deepEqual(problems, []);
-  await page.close();
+  await tab.close();
   await inside(browser, w);
   await browser.close();
   console.log("ok");

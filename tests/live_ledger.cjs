@@ -59,3 +59,16 @@ test("the file is found wherever the connector's answer holds it; a cut or forei
 test("looks every minute at work and every five otherwise", () => {
   assert.deepEqual(["2026-12-28T00:00:00Z", "2026-12-28T08:29:00Z", "2026-12-28T08:30:00Z", "2026-12-27T01:00:00Z"].map(t => core.pause(Date.parse(t))), [1, 1, 5, 5]);
 });
+
+test("the board: open requests, the same ones before, and what solved them (#402)", () => {
+  const { board, topicOf, pastOf, tipsOf } = require("../prototypes/live-ledger/board.js");
+  const tabs = [{ name: "27월 1월", month: core.monthOf("27월 1월"), rows: month(ask(1, "2027-12-31", "프린터 고장"), ask(2, "2027-01-02", "락커 잠김"), ask(3, "2027-01-02", "락커 잠김"), ask(4, "2026-12-05", "전구 교체", { note: "12월 이월 (기존 No.4) · 내일 방문" })) },
+    { name: "26년 12월", month: core.monthOf("26년 12월"), rows: month(ask(1, "2026-12-01", "락커 안 열림", { done: "완료", note: "업체 031-000-0000" }), ask(4, "2026-12-05", "전구 교체", { done: "완료" })) },
+    { name: "26년 11월", month: core.monthOf("26년 11월"), rows: month(ask(1, "2026-11-01", "의자 수리")) }];
+  const d = board(tabs, "2027-01-02");
+  assert.equal(tabs[0].month, core.monthOf("27년 1월"));
+  assert.deepEqual(d.open.map(r => [r.date, r.title]), [["2027-01-02", "락커 잠김"], ["2027-01-02", "락커 잠김"], ["2026-12-31", "프린터 고장"]]); // two alike on one day are two
+  assert.deepEqual([d.stale, d.all.length], [1, 6]);
+  assert.deepEqual(tipsOf(pastOf(d.open[0], d.all)), [["연락처", "업체 031-000-0000", "2026-12-01"]]);
+  assert.deepEqual(["증정품 전달", "정품 인증 요청", "락커 번호판 교체"].map(topicOf), ["", "윈도우 인증", ""]);
+});
