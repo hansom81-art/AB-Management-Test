@@ -164,7 +164,25 @@ const server = http.createServer((request, reply) => {
   await second.goto(`${url}plan/#add=${encodeURIComponent(APP)}`);
   await second.click("button[type=submit]");
   assert.deepEqual(await second.evaluate(k => JSON.parse(localStorage.getItem(k)), KEEP), { records: { days: APP }, schedule: { plan: APP } });
-  assert.deepEqual([...first.problems, ...second.problems], []);
+  // The link that hands the board to the team (#393) and the owner's records keep apart, whichever comes first.
+  const BOARD = "artifact/SYNTHETICsynthetic1234", all = { records: { days: APP }, schedule: { plan: APP }, requests: { dashboard: `https://claude.ai/${BOARD}` } };
+  await second.goto("about:blank"); await second.goto(`${url}#board=${BOARD}`);
+  await second.waitForSelector(CARD);
+  assert.deepEqual(await second.evaluate(k => JSON.parse(localStorage.getItem(k)), KEEP), all);
+  assert.equal(await second.getAttribute(CARD, "href"), `${APP}?d=`);
+  assert.equal(await second.getAttribute(".cards .item", "href"), all.requests.dashboard);
+  await second.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await second.click("text=앱 배포 링크 복사");
+  await second.waitForSelector("text=복사했습니다");
+  assert.equal(await second.evaluate(() => navigator.clipboard.readText()), `${url}#board=${BOARD}`, "no address of the records");
+  const third = await open(OWNER, 1280);
+  await third.goto("about:blank"); await third.goto(`${url}#board=${BOARD}`);
+  await third.waitForSelector(CARD);
+  assert.equal(await third.getAttribute(CARD, "href"), "#mine", "a colleague gets the board only");
+  await third.goto(link);
+  await third.click("button[type=submit]");
+  assert.deepEqual(await third.evaluate(k => JSON.parse(localStorage.getItem(k)), KEEP), { requests: all.requests, records: all.records });
+  assert.deepEqual([...first.problems, ...second.problems, ...third.problems], []);
 
   // The sheet without any record: an empty archive says that nothing was collected.
   w.tabs["기록"].splice(1);

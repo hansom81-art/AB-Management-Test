@@ -188,6 +188,18 @@ async function alone(browser, url) {
       assert.equal(page.context().pages().length, 1, `${name}: no other window`);
       assert.deepEqual(page.asked.filter(a => a.includes("google.com")), [], `${name}: Google is not asked`);
     };
+    // Brand new recipient, then a cold start without the deployment fragment.
+    {
+      const fresh = await open(browser, url + "#board=artifact/SYNTHETICsynthetic1234", { viewport: { width, height: 882 } });
+      assert.equal(await fresh.getAttribute(CARD, "href"), BOARD);
+      assert.equal(new URL(fresh.url()).hash, "#home");
+      await fresh.goto("about:blank");
+      await fresh.goto(url);
+      await fresh.waitForSelector(CARD);
+      assert.equal(await fresh.getAttribute(CARD, "href"), BOARD);
+      assert.equal(await fresh.locator(".connect textarea").count(), 0);
+      await fresh.context().close();
+    }
     let page;
     for (const [links, door] of [[{ ledger: LEDGER, ...both }, ""], [both, APP], [both, ""]]) {
       page = await start(links, door);

@@ -74,6 +74,30 @@ export async function requestApp() {
 }
 /** The owner's Claude artifact, exactly as registered (#377). No official address without claude.ai's own frame or chat is known, so none is made up here. */
 export const boardApp = () => load(SYSTEMS[0]).dashboard;
+// Distribution carries only a Claude artifact path in the fragment. Never import account links,
+// spreadsheets, tokens or a user-supplied hostname. Manual choices and staff isolation win.
+const artifactPath = /^(?:(?:public|code)\/)?artifacts?\/[A-Za-z0-9_-]{8,128}\/?$/;
+export function distributionLink(url, base) {
+  const board = check(SYSTEMS[0].links.find(l => l.id === "dashboard"), url);
+  if (!board || lent()) return null;
+  const path = new URL(board).pathname.slice(1);
+  return artifactPath.test(path) ? new URL("./", base).href + "#board=" + path : null;
+}
+export function receiveBoard(hash) {
+  if (!hash.startsWith("#board=")) return null;
+  if (lent()) return "다른 직원이 로그인한 기기에서는 대장을 변경할 수 없습니다.";
+  const path = hash.slice(7);
+  if (!artifactPath.test(path)) return "배포 주소가 올바르지 않습니다. 보낸 사람에게 새 배포 링크를 요청하세요.";
+  const system = SYSTEMS[0], target = system.links.find(l => l.id === "dashboard");
+  const board = check(target, "https:" + "//" + target.host + "/" + path);
+  if (!board) return "아티팩트 주소를 확인해 주세요.";
+  const saved = load(system);
+  if (saved.dashboard) return new URL(saved.dashboard).pathname === "/" + path ? "" :
+    "기존 대장을 유지했습니다. 다른 대장으로 바꾸려면 업무일지·프로젝트에서 링크를 수정하세요.";
+  return save(system, { ...saved, dashboard: board }) && boardApp() === board
+    ? "" : "이 브라우저에서 연결을 저장할 수 없습니다. 일반 창에서 배포 링크를 열어 주세요.";
+}
+
 /** The ledger alone (#358): Google's page of it. */
 const ledgerApp = async () => { const app = await requestApp(); return app && app + SYSTEMS[0].links.find(l => l.door).page; };
 export const planApp = () => load(PLAN).plan;
