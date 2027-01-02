@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<!-- Where a registered screen runs (#402). staff.js puts this into a frame without an origin: it cannot read the sign-in, and by this policy it can send nothing. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<title>AB WORKSPACE</title>
+<script>
+addEventListener("message", function first(event) {
+  if (event.source !== parent || parent === self || typeof event.data?.html !== "string") return;
+  const { html, data } = event.data;
+  removeEventListener("message", first);
+  document.open(); // takes the listeners of this window away, so what follows comes after it
+  // What a screen can use: workspace.data is { cols, rows, now } or null, and a "workspace" event tells that it has changed.
+  window.workspace = { data };
+  addEventListener("message", next => { if (next.source === parent && next.data && "data" in next.data) { window.workspace.data = next.data.data; dispatchEvent(new Event("workspace")); } });
+  document.write(html);
+  document.close();
+});
+if (parent !== self) parent.postMessage({ page: "ready" }, "*");
+</script>
+</head>
+<body></body>
+</html>

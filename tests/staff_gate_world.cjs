@@ -6,11 +6,11 @@ const REQUESTS = "SYNTHETIC-REQUESTS-000001", PLANS = "SYNTHETIC-PLANS-000000000
 const signed = b => [...b].map(x => (x << 24) >> 24), url = v => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 /** The staff screen's own address, made up. The one in the repository stays empty until it is approved. */
 const HOME = "https://staff.example";
-const sources = {};
+let source;
 
-/** home null: the code as it is published. */
-function world(home = HOME) {
-  const source = sources[home] ??= execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'prototypes/staff-gate'); import build; sys.stdout.buffer.write(build.code(sys.argv[1] if len(sys.argv) > 1 else None).encode())", ...(home === null ? [] : [home])], { cwd: ROOT, maxBuffer: 1e8 }).toString();
+/** home null: nothing entered by the owner. given: what setup.js puts into the owner's copy of the code. account: whose account runs the script. */
+function world(home = HOME, { given, account = OWNER } = {}) {
+  source ??= execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'prototypes/staff-gate'); import build; sys.stdout.buffer.write(build.code().encode())"], { cwd: ROOT, maxBuffer: 1e8 }).toString();
   const pair = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }), bad = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
   const w = { props: {}, cache: new Map(), books: {}, ahead: 0, fetched: 0, reads: [], writes: [], busy: false, active: "", identity: null, breakAppend: null, calls: [] };
   const now = () => Date.now() + w.ahead;
@@ -22,7 +22,7 @@ function world(home = HOME) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => w.props[k] ?? null, setProperty: (k, v) => { w.props[k] = String(v); }, deleteProperty: k => { delete w.props[k]; }, getProperties: () => ({ ...w.props }) }) },
     CacheService: { getScriptCache: () => ({ get: k => { const c = w.cache.get(k); return c && c.until > now() ? c.v : null; }, put: (k, v, s) => w.cache.set(k, { v, until: now() + s * 1000 }) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => { const f = w.waiting; w.waiting = null; if (f) f(); return !w.busy; }, releaseLock() {} }) },
-    Session: { getActiveUser: () => ({ getEmail: () => w.active }), getEffectiveUser: () => ({ getEmail: () => OWNER }) },
+    Session: { getActiveUser: () => ({ getEmail: () => w.active }), getEffectiveUser: () => ({ getEmail: () => account }) },
     ScriptApp: { getService: () => ({ getUrl: () => `https://script.google.com/macros/s/${GATE}/exec` }), getIdentityToken: () => w.identity },
     ContentService: { MimeType: { JSON: 1, TEXT: 2 }, createTextOutput: output },
     UrlFetchApp: { fetch: url => { w.asked = [...(w.asked ?? []), url]; w.fetched++; return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ keys: [{ ...pair.publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256" }] }) }; } },
@@ -30,7 +30,7 @@ function world(home = HOME) {
       computeHmacSha256Signature: (t, k) => signed(crypto.createHmac("sha256", k).update(t).digest()), base64EncodeWebSafe: b => Buffer.from(b.map(x => x & 255)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_"),
       base64DecodeWebSafe: t => signed(Buffer.from(t, "base64url")), newBlob: b => ({ getDataAsString: () => Buffer.from(b.map(x => x & 255)).toString() }) },
     Sheets: { Spreadsheets: {
-      create: body => { w.books.BOOK = Object.fromEntries(body.sheets.map(s => [s.properties.title, []])); return { spreadsheetId: "BOOK" }; }, batchUpdate: ({ requests }, id) => { for (const r of requests) if (r.addSheet) { if (book(id)[r.addSheet.properties.title]) throw new Error("already exists"); book(id)[r.addSheet.properties.title] = []; } },
+      create: body => { const id = w.books.BOOK ? "SAMPLE-BOOK" : "BOOK"; w.books[id] = Object.fromEntries(body.sheets.map(s => [s.properties.title, []])); return { spreadsheetId: id }; }, batchUpdate: ({ requests }, id) => { for (const r of requests) if (r.addSheet) { if (book(id)[r.addSheet.properties.title]) throw new Error("already exists"); book(id)[r.addSheet.properties.title] = []; } },
       get: id => ({ sheets: Object.keys(book(id)).map((title, i) => ({ properties: { sheetId: i, title, gridProperties: {} } })) }),
       Values: {
         batchGet: (id, { ranges }) => { w.reads.push(id); return { valueRanges: ranges.map(r => ({ values: copy(book(id)[name(r)]) })) }; },
@@ -42,8 +42,11 @@ function world(home = HOME) {
           if (w.breakAppend === id) { w.breakAppend = null; throw new Error("answer lost"); }
         } } } } };
   vm.createContext(context);
-  vm.runInContext(source, context);
-  w.setup = () => { w.active = OWNER; try { return context.setup(); } finally { w.active = ""; } };
+  vm.runInContext(given ? source.replace("const GIVEN = {};", `const GIVEN = ${JSON.stringify(given)};`) : source, context);
+  if (home !== null && !given) w.props.home = home;
+  const byHand = name => () => { w.active = account; try { return context[name](); } finally { w.active = ""; } };
+  w.setup = byHand("setup"); w.openGate = byHand("openGate"); w.sample = byHand("sample");
+  w.asVisitor = name => context[name]();
   w.setupAsVisitor = () => context.setup();
   w.halt = () => { w.active = OWNER; try { return context.halt(); } finally { w.active = ""; } };
   w.haltAsVisitor = () => context.halt();

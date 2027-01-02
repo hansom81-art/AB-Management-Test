@@ -1,9 +1,10 @@
 // The one door for staff (docs/staff-login.md). Runs in the owner's account, so staff need no access to any sheet.
 // Anyone can reach the address. Every request is therefore checked here: who, whether still approved, what for, whose.
 // Names ending in _ cannot be called from outside. What people see is never decided on the screen.
-// Closed until its own address is approved (HOME in staff/origin.js) and the owner has written the approved access into the property `access`.
+// Closed until the owner has given it the screen's own address (`home`) and opened it (`access`). What setup.js was told is in GIVEN, in the owner's private copy only.
+const GIVEN = {};
 const ANYONE = "모든 사용자", CLOSED = "직원 로그인이 아직 열리지 않았거나 잠시 멈췄습니다. 관리자에게 알려 주세요.";
-const ASK = "업무 요청", LOGBOOK = "관리 이력", TIES = "일정 계정";
+const ASK = "업무 요청", LOGBOOK = "관리 이력", TIES = "일정 계정", SCREEN = "화면 ";
 const ASK_COLUMNS = ["요청 ID", "시각", "계정 번호", "요청자", "부서", "제목", "위치", "상세", "희망일", "긴급", "원본 등록"];
 const CANS = { request: "업무 요청", status: "업무현황", plan: "공동 일정", journal: "내 일지" };
 /** The owner's own addresses. Given to the owner's account only, never to another administrator or to staff. */
@@ -17,6 +18,8 @@ const put_ = (name, value) => props_().setProperty(name, JSON.stringify(value));
 function stop_(code, why, field) { throw Object.assign(new Error(why), { told: { ok: false, code, why, field } }); }
 const mine_ = (table, name) => Object.prototype.hasOwnProperty.call(table, name);
 const line_ = (value, max) => String(value === undefined || value === null ? "" : value).trim().slice(0, max);
+/** The one address the screen may run at. Empty: nobody gets an answer. */
+const home_ = () => (props_().getProperty("home") || "").trim();
 const open_ = () => { if (props_().getProperty("access") !== ANYONE) stop_("closed", CLOSED); };
 function locked_(work) {
   const lock = LockService.getScriptLock();
@@ -37,8 +40,9 @@ const ownerMail_ = () => Session.getEffectiveUser().getEmail().toLowerCase();
 /** Run in the editor by the owner. Running it again changes nothing, except that it confirms the owner's own first sign-in. */
 function setup() {
   if (Session.getActiveUser().getEmail().toLowerCase() !== ownerMail_()) throw new Error("소유자가 편집기에서만 실행할 수 있습니다.");
-  if (!here(HOME)) throw new Error("직원 화면의 전용 주소가 아직 승인되지 않았습니다. 아무것도 만들지 않았습니다.");
-  const store = props_();
+  const home = GIVEN.home || home_(), store = props_();
+  if (!here(home, home)) throw new Error("직원 화면의 전용 주소가 없습니다. 준비 화면에서 조직 이름을 적고 코드를 다시 복사해 주세요. 아무것도 만들지 않았습니다.");
+  for (const k of ["home", "owner", "clientId"]) if (GIVEN[k]) store.setProperty(k, GIVEN[k]);
   if (!store.getProperty("key")) store.setProperty("key", secret_() + secret_());
   if (!store.getProperty("book")) {
     const text = { userEnteredFormat: { numberFormat: { type: "TEXT" } } };
@@ -48,17 +52,51 @@ function setup() {
     Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: "RAW", data: [{ range: `'${ASK}'!A1`, values: [ASK_COLUMNS] }, { range: `'${LOGBOOK}'!A1`, values: [["시각", "한 사람", "대상", "내용"]] }] }, id);
     store.setProperty("book", id); // last: a setup that stopped half way is not used
   }
+  // The server may stand in an account of its own, which can open nothing else. Then `owner` names the person's own account (#402), and only this editor can say so.
+  const person = (store.getProperty("owner") || ownerMail_()).trim().toLowerCase(), apart = person !== ownerMail_();
+  if (members_().some(m => !m.owner && m.email === person)) throw new Error("소유자로 적은 계정이 이미 직원으로 등록되어 있습니다.");
   let owner = members_().find(m => m.owner);
-  if (!owner) owner = { id: secret_().slice(0, 12), owner: true, email: ownerMail_(), name: "관리자", dept: "", role: "admin", on: true, can: Object.keys(CANS), scope: "all", made: Date.now() };
+  if (owner && owner.email !== person) {
+    const { sub, seen, wait, ready, ...rest } = owner;
+    owner = { ...rest, email: person, turn: (owner.turn || 0) + 1, acct: secret_().slice(0, 12), ...(sub ? { was: { ...(owner.was || {}), [sub]: acct_(owner) } } : {}) };
+  }
+  if (!owner) owner = { id: secret_().slice(0, 12), owner: true, email: person, name: "관리자", dept: "", role: "admin", on: true, can: Object.keys(CANS), scope: "all", made: Date.now() };
   if (!owner.sub) {
     // The owner is the account that runs this editor, by Google's own word. Nobody becomes an administrator by signing in first.
     let own = null;
-    try { own = json_(ScriptApp.getIdentityToken().split(".")[1]).sub; } catch (error) { /* not offered here: the owner's sign-in is confirmed below */ }
+    if (!apart) try { own = json_(ScriptApp.getIdentityToken().split(".")[1]).sub; } catch (error) { /* not offered here: the owner's sign-in is confirmed below */ }
     if (own || owner.wait) owner.sub = own || owner.wait;
     delete owner.wait;
   }
   keep_(owner);
-  const text = store.getProperty("clientId") ? "준비했습니다. 배포한 주소를 열면 시작 주소가 나옵니다." : "시트와 관리자를 준비했습니다. 스크립트 속성 clientId에 Google 로그인 클라이언트 ID를 넣어 주세요.";
+  const text = store.getProperty("clientId") ? "준비했습니다. 웹 앱으로 배포한 뒤 함수 openGate를 실행하면 열립니다." : "시트와 관리자를 준비했습니다. 스크립트 속성 clientId에 Google 로그인 클라이언트 ID를 넣어 주세요.";
+  console.log(text);
+  return text;
+}
+
+/** Run in the editor by the owner, after setup and the deployment: from now on the server answers. */
+function openGate() {
+  if (Session.getActiveUser().getEmail().toLowerCase() !== ownerMail_()) throw new Error("소유자가 편집기에서만 실행할 수 있습니다.");
+  const store = props_(), home = home_();
+  if (!here(home, home) || !store.getProperty("key") || !store.getProperty("clientId") || !members_().some(m => m.owner)) throw new Error("먼저 함수 setup을 실행해 주세요. 열지 않았습니다.");
+  store.setProperty("access", ANYONE);
+  const text = "열었습니다. 배포한 웹 앱 주소를 새 탭에서 열면 시작 주소가 나옵니다. 멈출 때는 함수 halt를 실행합니다.";
+  console.log(text);
+  return text;
+}
+
+/** Run in the editor by the owner for the first try: a made-up request sheet, connected only where none is connected yet. */
+function sample() {
+  if (Session.getActiveUser().getEmail().toLowerCase() !== ownerMail_()) throw new Error("소유자가 편집기에서만 실행할 수 있습니다.");
+  if (!props_().getProperty("key")) throw new Error("먼저 함수 setup을 실행해 주세요.");
+  if (get_("set", {}).requests) throw new Error("업무 협조 시트가 이미 연결되어 있습니다. 아무것도 바꾸지 않았습니다.");
+  const now = monthAt(Date.now()), months = [now, now - 1].map(n => `${Math.floor((n - 1) / 12)}년 ${((n - 1) % 12) + 1}월`), day = back => korea_(new Date(Date.now() - back * 864e5).toISOString());
+  const head = ["No.", "신청날짜", "신청부서", "신청자", "신청내용", "카테고리", "처리여부", "비고"];
+  const rows = [[[1, 0, "시험 1부서", "[시험] 전구 교체", "시설", "신청중"], [2, 0, "시험 2부서", "[시험] 프린터 점검", "전산", "진행"]], [[1, 20, "시험 1부서", "[시험] 의자 수리", "시설", "완료"], [2, 25, "시험 3부서", "[시험] 용지 구매", "구매", "신청중"]]];
+  const id = Sheets.Spreadsheets.create({ properties: { title: "AB 웍스 시험 대장 (지어낸 자료)", timeZone: "Asia/Seoul", locale: "ko_KR" }, sheets: months.map((title, sheetId) => ({ properties: { sheetId, title } })) }).spreadsheetId;
+  Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: "RAW", data: months.map((title, i) => ({ range: `'${title}'!A1`, values: [head, ...rows[i].map(([no, back, dept, text, kind, state]) => [String(no), day(back), dept, "가명", text, kind, state, "직원에게 보이면 안 되는 칸"])] })) }, id);
+  locked_(() => put_("set", { ...get_("set", {}), requests: id }));
+  const text = "지어낸 자료로 시험 대장을 만들어 연결했습니다. 실제 시트로 바꿀 때는 직원 화면의 ‘관리’에서 주소를 넣습니다.";
   console.log(text);
   return text;
 }
@@ -70,7 +108,7 @@ function halt() {
   store.deleteProperty("access"); // first: this alone closes the door, also for those waiting for the lock
   const held = lock.tryLock(15000);
   try { Object.keys(store.getProperties()).filter(k => k.startsWith("s.")).forEach(k => store.deleteProperty(k)); } finally { if (held) lock.releaseLock(); }
-  const text = `멈췄습니다. 모든 기기에서 로그아웃했습니다. 자료와 계정은 그대로입니다. 다시 열려면 스크립트 속성 access에 ‘${ANYONE}’를 넣어 주세요.`;
+  const text = `멈췄습니다. 모든 기기에서 로그아웃했습니다. 자료와 계정은 그대로입니다. 다시 열려면 함수 openGate를 실행해 주세요.`;
   console.log(text);
   return text;
 }
@@ -80,27 +118,28 @@ function halt() {
  * Plain text on purpose: a page made with HtmlService would let any visitor call this script's functions, in the owner's name, through google.script.run.
  */
 function doGet() {
-  if (!here(HOME) || props_().getProperty("access") !== ANYONE) return ContentService.createTextOutput(CLOSED).setMimeType(ContentService.MimeType.TEXT);
+  const home = home_();
+  if (!here(home, home) || props_().getProperty("access") !== ANYONE) return ContentService.createTextOutput(CLOSED).setMimeType(ContentService.MimeType.TEXT);
   const id = (/\/s\/([\w-]+)\/exec$/.exec(ScriptApp.getService().getUrl() || "") || [])[1];
-  return ContentService.createTextOutput(`AB WORKSPACE 직원 로그인\n\n모든 기기에서 쓰는 시작 주소:\n${HOME}/staff/${id ? `#${id}` : ""}\n`).setMimeType(ContentService.MimeType.TEXT);
+  return ContentService.createTextOutput(`AB WORKSPACE 직원 로그인\n\n모든 기기에서 쓰는 시작 주소:\n${home}/staff/${id ? `#${id}` : ""}\n`).setMimeType(ContentService.MimeType.TEXT);
 }
 
 /** What can be asked, by whom and for which permission. A name that is not here does nothing. */
 const ACTS = {
   hello: { open: true, run: hello_ }, login: { open: true, run: login_ },
   me: { run: who => view_(who) }, out: { run: out_ },
-  status: { can: "status", run: status_ }, asked: { can: "request", run: who => ({ mine: asks_().filter(a => a.by === acct_(who)).map(show_) }) }, ask: { can: "request", run: ask_ },
+  status: { can: "status", run: status_ }, board: { can: "status", run: board_ }, asked: { can: "request", run: who => ({ mine: asks_().filter(a => a.by === acct_(who)).map(show_) }) }, ask: { can: "request", run: ask_ },
   planRead: { can: "plan", run: planRead_ }, planSave: { can: "plan", run: planSave_ }, planTie: { admin: true, run: planTie_ },
   members: { admin: true, run: () => ({ list: members_().map(card_), cans: CANS }) }, member: { admin: true, run: member_ },
   settings: { owner: true, run: settings_ }, connect: { owner: true, run: connect_ },
-  table: { run: table_ }, mods: { owner: true, run: () => ({ list: mods_() }) }, mod: { owner: true, run: mod_ },
+  table: { run: table_ }, page: { run: page_ }, mods: { owner: true, run: () => ({ list: mods_() }) }, mod: { owner: true, run: mod_ },
 };
 function doPost(e) {
   let out;
   try {
     const sent = JSON.parse(e.postData.contents);
     // `from` is what the page says, so it proves nothing: it turns away a page on a wrong address. Google itself holds the sign-in to the addresses of the client.
-    if (!sent || !here(sent.from)) stop_("closed", CLOSED);
+    if (!sent || !here(sent.from, home_())) stop_("closed", CLOSED);
     open_();
     const act = typeof sent.do === "string" && mine_(ACTS, sent.do) ? ACTS[sent.do] : null;
     if (!act) stop_("bad", "알 수 없는 요청입니다.");
@@ -161,7 +200,7 @@ function login_(sent) {
 function out_(who) { props_().deleteProperty(who.session); return {}; }
 function view_(m) {
   const set = get_("set", {});
-  return { me: { id: m.id, name: m.name, email: m.seen || m.email, role: m.role, owner: Boolean(m.owner), can: Object.keys(CANS).filter(c => can_(m, c)) }, mods: mods_().filter(g => sees_(m, g)).map(({ id, rev, name, text, kind, url }) => ({ id, rev, name, text, kind, ...(kind === "link" ? { url } : {}) })), ...(m.owner ? { links: set.links || {} } : {}) };
+  return { me: { id: m.id, name: m.name, email: m.seen || m.email, role: m.role, owner: Boolean(m.owner), can: Object.keys(CANS).filter(c => can_(m, c)), board: boards_(m, set) }, mods: mods_().filter(g => sees_(m, g)).map(({ id, rev, name, text, kind, url, who, sheet }) => ({ id, rev, name, text, kind, ...(kind === "link" ? { url } : {}), ...(kind === "page" ? { live: Boolean(sheet) } : {}), ...(who === "own" ? { own: true } : {}) })), ...(m.owner ? { links: set.links || {} } : {}) };
 }
 
 // ---- Accounts ----
@@ -238,11 +277,12 @@ function connect_(first, sent) {
 }
 
 // ---- The shared menu (#398). The owner sets it once; every approved account has it from its next request on, on every device. One property each. ----
+// page (#402): a screen made by Claude, kept in the gate's private sheet and shown without claude.ai. It gets the named columns of one sheet, or nothing, and cannot ask for more.
 // link: opens where it is, and that service still decides who may see or change it. table: named columns of one sheet, read here and only read, so the sheet itself is shared with nobody.
 const SHOWS = /^https:\/\/(?:(?:docs|drive|script|sites)\.google\.com|forms\.gle|hansom81-art\.github\.io\/AB-Management-Test)\/[^\s"'<>\\]+$/;
 // rev grows with every change, so that an open table notices one that its name and text do not show.
 const mods_ = () => Object.entries(props_().getProperties()).filter(([k]) => k.startsWith("g.")).map(([, v]) => JSON.parse(v)).sort((a, b) => a.made - b.made);
-const sees_ = (m, g) => g.on && (m.role === "admin" || g.who === "all" || g.who.some(d => squash(d) === squash(m.dept)));
+const sees_ = (m, g) => g.on && (g.who === "own" ? Boolean(m.owner) : m.role === "admin" || g.who === "all" || g.who.some(d => squash(d) === squash(m.dept)));
 /** What an address leads to, however it is written: the number of the file or of the web app. */
 const where_ = text => (/\/(?:d|s|folders)\/(?:e\/)?([\w-]{8,})/.exec(String(text)) || [, String(text)])[1];
 /** What is the owner's alone, or has rules of its own here. It never goes into the shared menu, not even by mistake. */
@@ -257,8 +297,27 @@ function grid_(g, max) {
   const at = g.cols.map(c => values[head].findIndex(v => squash(v) === squash(c))), rows = values.slice(head + 1).map(r => at.map(i => line_(r[i], 300))).filter(r => r.some(Boolean));
   return { cols: g.cols, rows: rows.slice(0, max), total: rows.length, now: Date.now() };
 }
+/** A page is kept in pieces, in a tab of its own: one cell holds 50,000 letters at most. */
+function keepPage_(id, html, before) {
+  const book = props_().getProperty("book"), title = SCREEN + id, parts = [];
+  for (let at = 0; at < html.length;) { let to = Math.min(at + 40000, html.length); if (to < html.length && /[\ud800-\udbff]/.test(html[to - 1])) to--; parts.push(`|${html.slice(at, to)}|`); at = to; }
+  if (!Sheets.Spreadsheets.get(book, { fields: "sheets.properties(title)" }).sheets.some(s => s.properties.title === title)) Sheets.Spreadsheets.batchUpdate({ requests: [{ addSheet: { properties: { title } } }] }, book);
+  const values = parts.map(p => [p]);
+  while (values.length < (before || 0)) values.push([""]);
+  if (values.length) Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: "RAW", data: [{ range: `'${title}'!A1`, values }] }, book);
+  return parts.length;
+}
+const readPage_ = id => (Sheets.Spreadsheets.Values.batchGet(props_().getProperty("book"), { ranges: [`'${SCREEN}${id}'!A:A`] }).valueRanges[0].values || []).map(r => String(r[0] || "").slice(1, -1)).join("");
+const print_ = html => web_(sha_(html));
+function page_(who, sent) {
+  const g = mods_().find(x => x.id === sent.id && x.kind === "page");
+  if (!g || !sees_(who, g)) stop_("denied", "이 메뉴의 권한이 없습니다.");
+  const html = readPage_(g.id);
+  if (print_(html) !== g.print) stop_("setup", `${g.name}의 화면이 등록한 것과 다릅니다. 관리자가 다시 등록해야 합니다.`); // changed by hand, or being replaced
+  return { html };
+}
 function table_(who, sent) {
-  const g = mods_().find(x => x.id === sent.id && x.kind === "table");
+  const g = mods_().find(x => x.id === sent.id && x.sheet);
   if (!g || !sees_(who, g)) stop_("denied", "이 메뉴의 권한이 없습니다.");
   try { return grid_(g, 1000); } catch (error) { stop_("setup", `${g.name}을(를) 지금 읽지 못했습니다. 관리자에게 알려 주세요.`); }
 }
@@ -268,30 +327,42 @@ function mod_(first, sent) {
     if (sent.id && !old) stop_("bad", "메뉴를 찾지 못했습니다. 목록을 새로 열어 주세요.");
     if (sent.drop === true && old) {
       props_().deleteProperty(`g.${old.id}`);
+      if (old.parts) keepPage_(old.id, "", old.parts);
       note_(who, old.name, "공용 메뉴에서 뺌");
       return { list: mods_() };
     }
     const list = (v, max) => (Array.isArray(v) ? v : []).map(x => line_(x, 40)).filter(Boolean).slice(0, max), url = line_(given.url, 400);
-    const next = { id: old ? old.id : secret_().slice(0, 12), rev: old ? (old.rev || 0) + 1 : 1, made: old ? old.made : Date.now(), name: line_(given.name, 40), text: line_(given.text, 100), kind: given.kind === "table" ? "table" : "link", on: given.on === true, who: given.who === "all" ? "all" : list(given.who, 20) };
+    const next = { id: old ? old.id : secret_().slice(0, 12), rev: old ? (old.rev || 0) + 1 : 1, made: old ? old.made : Date.now(), name: line_(given.name, 40), text: line_(given.text, 100), kind: ["table", "page"].includes(given.kind) ? given.kind : "link", on: given.on === true, who: ["all", "own"].includes(given.who) ? given.who : list(given.who, 20) };
     if (!next.name) stop_("bad", "메뉴 이름을 넣어 주세요.", "name");
     if (all.some(g => g.id !== next.id && squeeze(g.name) === squeeze(next.name))) stop_("bad", "같은 이름의 메뉴가 있습니다.", "name");
     if (!old && all.length >= 30) stop_("bad", "공용 메뉴는 30개까지 넣을 수 있습니다.");
-    if (next.who !== "all" && !next.who.length) stop_("bad", "볼 수 있는 부서를 적거나 ‘모든 직원’을 골라 주세요.", "who");
-    if (next.kind === "table") {
+    if (Array.isArray(next.who) && !next.who.length) stop_("bad", "볼 수 있는 부서를 적거나 ‘모든 직원’을 골라 주세요.", "who");
+    const html = next.kind === "page" && typeof given.html === "string" ? given.html : "", keeps = old && old.kind === "page";
+    if (next.kind === "page") {
+      if (!html && !keeps) stop_("bad", "아티팩트의 HTML 파일을 골라 주세요.", "html");
+      if (html && (html.length > 1000000 || !/<\w/.test(html))) stop_("bad", "HTML 파일이 아니거나 너무 큽니다(100만 자까지).", "html");
+      if (html && /claude\.ai\/|docs\.google\.com\/spreadsheets\/d\/|script\.google\.com\/macros\//.test(html)) stop_("bad", "화면 안에 비공개 주소가 적혀 있어 등록하지 않았습니다. 주소를 뺀 파일이 필요합니다.", "html");
+    }
+    if (next.kind === "table" || (next.kind === "page" && url !== "-" && (url || (keeps && old.sheet)))) {
       Object.assign(next, { sheet: sheetId_(url) || (!url && old && old.sheet), tab: line_(given.tab, 100), cols: list(given.cols, 12) });
       if (!next.sheet) stop_("bad", "Google 시트의 주소를 확인해 주세요.", "url");
       if (!next.cols.length) stop_("bad", "직원에게 보여 줄 열의 이름을 적어 주세요.", "cols");
-    } else {
+    } else if (next.kind === "link") {
       if (/^https:\/\/claude\.ai\//.test(url)) stop_("bad", "claude.ai의 주소는 직원마다 Claude 로그인이 필요하고 대화창이 함께 나와 넣지 않습니다.", "url");
       if (!SHOWS.test(url)) stop_("bad", "Google 문서, 시트, 드라이브, 웹 앱이나 이 앱과 같은 주소의 화면만 넣을 수 있습니다.", "url");
       next.url = url;
     }
-    if (owned_(get_("set", {})).has(where_(next.url || next.sheet))) stop_("bad", "소유자 전용이거나 따로 권한을 정하는 자료입니다. 공용 메뉴에 넣지 않았습니다.", "url");
-    if (next.kind === "table") {
+    if ((next.url || next.sheet) && owned_(get_("set", {})).has(where_(next.url || next.sheet))) stop_("bad", "소유자 전용이거나 따로 권한을 정하는 자료입니다. 공용 메뉴에 넣지 않았습니다.", "url");
+    if (next.sheet) {
       try { grid_(next, 1); } catch (error) { if (error && error.told) throw error; stop_("bad", "시트를 읽지 못했습니다. 본인 계정으로 열리는 시트인지 확인해 주세요.", "url"); }
     }
+    if (html) {
+      Object.assign(next, { print: print_(html), parts: keepPage_(next.id, html, keeps ? old.parts : 0) });
+      if (print_(readPage_(next.id)) !== next.print) stop_("error", "화면을 그대로 저장하지 못했습니다. 다시 등록해 주세요."); // the earlier one is not shown either: its print no longer fits
+    } else if (next.kind === "page") Object.assign(next, { print: old.print, parts: old.parts });
+    else if (keeps) keepPage_(old.id, "", old.parts);
     put_(`g.${next.id}`, next);
-    note_(who, next.name, [`공용 메뉴 ${old ? "수정" : "추가"}`, next.kind === "table" ? `표: ${next.cols.join("·")}` : "바로가기", next.on ? "보임" : "숨김", next.who === "all" ? "모든 직원" : next.who.join("·")].join(", "));
+    note_(who, next.name, [`공용 메뉴 ${old ? "수정" : "추가"}`, next.kind === "page" ? `아티팩트${html ? " 새 화면" : ""}${next.cols ? `: ${next.cols.join("·")}` : ""}` : next.kind === "table" ? `표: ${next.cols.join("·")}` : "바로가기", next.on ? "보임" : "숨김", next.who === "all" ? "모든 직원" : next.who === "own" ? "소유자만" : next.who.join("·")].join(", "));
     return { list: mods_() };
   });
 }
@@ -366,6 +437,40 @@ function status_(who) {
   }
   if (admin) out.asks = all.map(a => ({ ...show_(a), person: a.person, dept: a.dept }));
   return out;
+}
+
+/** Who has the shared ledger: an administrator, or whoever may see at least one department. */
+const boards_ = (m, set) => Boolean(set.requests) && can_(m, "status") && (m.role === "admin" || m.scope === "all" || m.scope.length > 0);
+/**
+ * The shared ledger for the ledger's own page (#402): every month, five columns, this account's departments. Nobody, administrators included, gets a name, an extension
+ * or a note here. The columns are picked by name and written out anew, so one that is added to the sheet later does not come along.
+ * The page counts a request that was carried over to another month once. Without names it could take two people's for one, and one's "done" for the other's. So the server, which
+ * knows the names, numbers the requests: the same number in two months is the same request. A row without a date, a department or a person is never the same as another.
+ */
+const BOARD = [["date", "신청날짜"], ["dept", "신청부서"], ["category", "카테고리"], ["title", "신청내용"], ["status", "처리여부"]], MARKS = ["신청자", "비고"]; // the number of the request, and nothing but the word 이월 where the remark starts with it
+function board_(who) {
+  const id = get_("set", {}).requests, all = who.role === "admin" || who.scope === "all", depts = all ? [] : who.scope.map(squash);
+  if (!boards_(who, { requests: id })) stop_("denied", "이 기능의 권한이 없습니다.");
+  try {
+    const tabs = Sheets.Spreadsheets.get(id, { fields: "sheets.properties(sheetId,title,gridProperties)" }).sheets.map(s => s.properties).filter(t => t.gridProperties && monthOf(t.title));
+    const got = tabs.length ? Sheets.Spreadsheets.Values.batchGet(id, { ranges: tabs.map(t => `'${t.title.replace(/'/g, "''")}'`), valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" }).valueRanges : [];
+    const numbers = new Map(); let alone = 0;
+    return { now: Date.now(), tabs: tabs.map((t, i) => {
+      const values = got[i].values || [], { row, cols } = guess(values), out = { name: t.title.trim(), month: monthOf(t.title), rows: [] };
+      if (!cols.title || !cols.dept || Object.keys(cols).length < 4) return out; // not surely the header: nothing of it is shown, and the page names the tab
+      const rows = readRows(values, { gid: t.sheetId, row, cols }, POLICY).filter(r => all || depts.includes(squash(cell_(r, "dept"))));
+      const count = new Map(), number = r => {
+        const parts = ["date", "dept", "person", "title"].map(f => squash(cell_(r, f)));
+        if (!parts.every(Boolean)) return `#${++alone}`;
+        const name = JSON.stringify(parts), nth = (count.get(name) || 0) + 1;
+        count.set(name, nth);
+        if (!numbers.has(name + nth)) numbers.set(name + nth, numbers.size + 1);
+        return String(numbers.get(name + nth));
+      };
+      out.rows = [[...BOARD.map(b => b[1]), ...MARKS], ...rows.map(r => [...BOARD.map(([f]) => { const v = cell_(r, f); return f === "date" && /^\d{5}(\.\d+)?$/.test(v) ? Number(v) : v; }), number(r), /^이월/.test(cell_(r, "detail")) ? "이월" : ""])];
+      return out;
+    }) };
+  } catch (error) { stop_("setup", "업무협조 요청 대장을 지금 읽지 못했습니다. 관리자에게 알려 주세요."); }
 }
 
 // ---- The shared schedule: the same sheet and rules as its own web app (docs/shared-schedule.md). ----

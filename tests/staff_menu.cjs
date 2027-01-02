@@ -79,6 +79,61 @@ check("only the owner sets it, nothing but the gate's own book is written, and w
   assert.deepEqual([...new Set(w.writes)], ["BOOK"]);
   assert.match(w.books.BOOK["관리 이력"].map(r => r.join()).join("\n"), /내선표,공용 메뉴 추가, 표: 부서·내선, 보임, 모든 직원/);
 });
+check("the shared ledger: five columns of every month, by department, and no name, number or note for anybody", () => {
+  const w = team(), board = s => w.post("board", { session: s }), titles = got => got.tabs.flatMap(t => t.rows.slice(1).map(r => r[3]));
+  const HEAD = ["신청날짜", "신청부서", "카테고리", "신청내용", "처리여부", "신청자", "비고"];
+  w.books[REQUESTS]["26년 3월"] = [["No.", "신청날짜", "신청부서", "신청자", "내선", "카테고리", "신청내용", "처리여부", "비고"], [1, 46083, "가상 1부서", "가명 셋", "0003", "시설", "가상 옛 요청", "완료", "비밀 비고"]];
+  w.books[REQUESTS]["26년 2월"] = [["제목 없는 표"], ["가명 넷"]]; w.books[REQUESTS]["연락처"] = [["요청내용", "부서"], ["비밀 탭", "가상 1부서"]];
+  assert.deepEqual(titles(board(w.owner)), ["가상 전구 교체", "가상 의자 수리", "가상 옛 요청"]);
+  assert.deepEqual(titles(board(w.a)), ["가상 전구 교체", "가상 옛 요청"]);
+  const old = board(w.a).tabs.find(t => t.name === "26년 3월"); assert.deepEqual([old.month, old.rows], [26 * 12 + 3, [HEAD, [46083, "가상 1부서", "시설", "가상 옛 요청", "완료", "2", ""]]]);
+  assert.deepEqual(board(w.a).tabs.find(t => t.name === "26년 2월").rows, [], "named as not read");
+  for (const s of [w.a, w.owner]) assert.ok(!/가명|비밀|000\d|연락처/.test(JSON.stringify(board(s))) && !JSON.stringify(board(s)).includes(REQUESTS));
+  // Nobody without a department, without the permission or without a sign-in, and the home screen knows it.
+  const shown = s => w.post("me", { session: s }).me.board;
+  assert.deepEqual([shown(w.a), shown(w.b), board(w.b).code, board("nobody").code], [true, false, "denied", "login"]);
+  w.edit("직원 가", { can: ["request"] }); assert.deepEqual([shown(w.a), board(w.a).code], [false, "denied"]);
+  w.edit("직원 나", { scope: "all" }); assert.equal(titles(board(w.b)).length, 3);
+  w.books[REQUESTS]["26년 3월"][0][2] = "이름 없는 열"; w.edit("직원 나", { scope: ["가상 1부서"] }); assert.deepEqual(titles(board(w.b)), ["가상 전구 교체"], "no department column: nothing of that month for a part");
+  delete w.books[REQUESTS]; assert.equal(board(w.owner).code, "setup"); assert.ok(!w.writes.includes(REQUESTS));
+});
+check("two people's requests in the same words stay two, and one that was carried over stays one", () => {
+  const core = require("../prototypes/live-ledger/core.js"), first = require("../prototypes/live-ledger/board.js"), w = team();
+  const HEAD = ["신청날짜", "신청부서", "신청자", "내선", "신청내용", "처리여부", "비고"], row = (who, state, note = "", date = "2026-12-31") => [date, "가상 1부서", who, "0001", "가상 같은 요청", state, note];
+  const count = (december, january) => {
+    w.books[REQUESTS] = { "26년 12월": [HEAD, ...december], "27년 1월": [HEAD, ...january] };
+    const { tabs } = w.post("board", { session: w.a }); assert.ok(!/가명|0001|비밀/.test(JSON.stringify(tabs)));
+    const all = core.collect(tabs).rows, now = first.board(tabs, "2027-01-02");
+    return [[all.length, all.filter(core.isOpen).length], [now.all.length, now.open.length]];
+  };
+  assert.deepEqual(count([row("가명 하나", "완료")], [row("가명 둘", "신청중")]), [[2, 1], [2, 1]], "another person");
+  assert.deepEqual(count([row("가명 하나", "신청중")], [row("가명  하나", "신청중")]), [[1, 1], [1, 1]], "carried over");
+  assert.deepEqual(count([row("가명 하나", "신청중")], [row("가명 하나", "완료")]), [[1, 0], [1, 0]], "carried over and done");
+  assert.deepEqual(count([row("가명 하나", "완료"), row("가명 하나", "신청중")], []), [[2, 1], [2, 1]], "twice in one month");
+  assert.deepEqual(count([row("", "완료")], [row("", "신청중")]), [[2, 1], [2, 1]], "nobody's name: not taken for done");
+  assert.deepEqual(count([row("가명 하나", "완료", "", "")], [row("가명 하나", "신청중", "", "")]), [[2, 1], [2, 1]], "no date");
+  assert.deepEqual(count([row("가명 하나", "신청중", "이월 비밀 메모")], [["2026-12-31", "가상 1부서", "가명 하나", "0001", "가상 고쳐 적은 요청", "신청중", ""]])[1], [1, 1], "marked as carried over");
+});
+check("a screen made by Claude: registered once, whole again for those who may see it, and its columns as the sheet is now", () => {
+  const w = team(), html = `<!doctype html><title>가상</title>${"가😀나 ".repeat(20000)}<script>=1+1</script>\n `;
+  const made = (mod, more) => w.mod({ name: "가상 현황판", kind: "page", html, who: ["가상 2부서"], ...mod }, more), page = (s, id) => w.post("page", { session: s, id });
+  assert.ok(made({}).ok);
+  const id = w.menu(w.b)[0].id;
+  assert.deepEqual(w.menu(w.b).map(g => [g.kind, g.live]), [["page", true]]); assert.ok(!("html" in w.post("mods", { session: w.owner }).list[0]));
+  assert.equal(page(w.b, id).html, html); assert.ok(w.books.BOOK[`화면 ${id}`].every(r => r[0].length <= 40002 && r[0][0] === "|"));
+  assert.deepEqual([page(w.a, id).code, w.post("table", { session: w.a, id }).code, page("nobody", id).code], ["denied", "denied", "login"]);
+  w.books[LIST]["내선"].push(["가상 3부서", "1003", "", "비밀 셋"]); assert.equal(w.post("table", { session: w.b, id }).rows.length, 3);
+  const rev = w.menu(w.b)[0].rev; assert.ok(made({ html: undefined, url: "", text: "설명만" }, { id }).ok); assert.equal(page(w.b, id).html, html, "kept"); assert.ok(w.menu(w.b)[0].rev > rev);
+  assert.ok(made({ html: "<p>새 화면</p>", url: "-" }, { id }).ok); assert.equal(page(w.b, id).html, "<p>새 화면</p>"); assert.deepEqual([w.menu(w.b)[0].live, w.post("table", { session: w.b, id }).code], [false, "denied"]);
+  // Only for the owner; then for nobody else, administrators included.
+  w.edit("직원 가", { role: "admin" }); assert.equal(page(w.a, id).code ?? "ok", "ok");
+  assert.ok(made({ html: undefined, url: "", who: "own" }, { id }).ok); assert.deepEqual([page(w.a, id).code, w.menu(w.a), page(w.owner, id).code ?? "ok", w.menu(w.owner)[0].own], ["denied", [], "ok", true]);
+  // Changed by hand in the sheet: not shown.
+  w.books.BOOK[`화면 ${id}`][0][0] = "|<p>다른 것</p>|"; assert.equal(page(w.owner, id).code, "setup");
+  for (const [change, field] of [[{ html: "" }, "html"], [{ html: "글만" }, "html"], [{ html: `<p>${"a".repeat(1000001)}` }, "html"], [{ html: `<a href="${sheet(LIST)}">` }, "html"], [{ cols: [] }, "cols"], [{ url: sheet(REQUESTS), cols: ["요청내용"] }, "url"]])
+    assert.deepEqual([made({ name: "가상 둘", ...change }).code, made({ name: "가상 둘", ...change }).field], ["bad", field], field);
+  assert.ok(w.post("mod", { session: w.owner, id, drop: true }).ok); assert.ok(w.books.BOOK[`화면 ${id}`].every(r => !r[0])); assert.equal(page(w.owner, id).code, "denied");
+});
 check("owner stops it while a change waits: nothing is written", () => {
   const w = team(); w.waiting = () => { delete w.props.access; };
   assert.equal(w.mod({}).code, "closed"); assert.ok(!Object.keys(w.props).some(k => k.startsWith("g.")));

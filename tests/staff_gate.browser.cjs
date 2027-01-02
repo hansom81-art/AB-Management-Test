@@ -78,7 +78,21 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   assert.equal(await a.locator("input:not([type=checkbox]), textarea").count(), 0);
   await phone.login(a, p.a, true);
   await a.waitForSelector(".menu"); await shot(a, "home"); await fits(a, "home");
-  assert.deepEqual(await a.$$eval(".menu strong", l => l.map(x => x.textContent)), ["업무 요청", "업무현황", "공동 일정", "내 일지"]);
+  assert.deepEqual(await a.$$eval(".menu strong", l => l.map(x => x.textContent)), ["경영지원 업무현황", "업무현황", "업무 요청", "공동 일정", "내 일지"]);
+  // The shared ledger: one press, the ledger's own page over the whole window, this person's department only, and the sheet as it is when it is asked again.
+  const requests = Object.values(w.books["SYNTHETIC-REQUESTS-000001"])[0];
+  const desk = "경영지원 업무현황"; await item(a, desk);
+  const board = a.frameLocator(".whole iframe"), ledger = board.frameLocator("#full iframe"); await board.locator("#open").getByText("가상 전구 교체").waitFor(); await shot(a, "board");
+  const said = async f => { const text = await f.locator("body").innerText(); assert.ok(!/가상 의자|가명|비밀|0001|070|서버 자동|자동 확인은 꺼져|시트 열기/.test(text), text); return text; };
+  assert.ok(!/내선번호|전화할/.test(await said(board)));
+  // The whole ledger is behind the board's own button, and the way back leads to the board.
+  await board.locator("#all").click(); await ledger.getByText("가상 전구 교체").first().waitFor(); await shot(a, "board-ledger"); await said(ledger);
+  await ledger.locator("#list summary").first().click(); assert.ok(!/담당|비고|원본 위치|신청자/.test(await ledger.locator("#list dl").first().innerText()));
+  for (const width of [344, 690, 1280, 390]) { await a.setViewportSize({ width, height: 860 }); for (const f of [board, ledger]) assert.ok(await f.locator("html").evaluate(h => h.scrollWidth <= innerWidth), `board ${width}`); }
+  await board.locator("#back").click(); await board.locator("#full").waitFor({ state: "hidden" });
+  requests.push(["3", "2026-12-30", "가상 1부서", "가명 셋", "가상 새 요청", "1층", "비밀 상세 셋", "신청중", "0003"]); await board.locator("#again").click(); await board.locator("#open").getByText("가상 새 요청").waitFor(); requests.pop();
+  assert.ok(!/가상|가명/.test(await phone.kept(a)), "the ledger keeps nothing either");
+  await a.goBack(); await a.waitForSelector(".menu"); await item(a, desk); await board.locator("#open").getByText("가상 전구 교체").waitFor(); await a.click(".whole > .up"); await a.waitForSelector(".menu");
   await item(a, "업무현황");
   await has(a, "가상 전구 교체");
   assert.deepEqual(await a.$$eval("#tabs a", l => l.map(x => x.textContent)), ["홈", "업무현황", "업무 요청", "공동 일정", "내 일지"]);
@@ -98,11 +112,12 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   // A new device, the same start address, the approved account: the home screen, and one press to the ledger and to 이과장. Nothing to paste or register, and Claude is not asked.
   await o.waitForSelector(".menu"); await shot(o, "home-owner"); await fits(o, "owner home");
   assert.equal(await o.locator('.item:has-text("이과장")').getAttribute("href"), "https://script.google.com/macros/s/SYNTHETIC-DAYS/exec");
-  await item(o, "업무 대장"); await o.waitForSelector(".whole.shown"); await shot(o, "ledger");
+  await item(o, desk); await o.waitForSelector(".whole.shown"); await shot(o, "ledger");
   assert.deepEqual(await o.locator(".whole iframe").evaluate(f => [f.src, f.getBoundingClientRect().width]), ["https://script.google.com/macros/s/SYNTHETIC-LEDGER/exec?v=ledger", 1280]);
   assert.equal(await o.locator("header, nav, input, textarea").filter({ visible: true }).count(), 0);
   await o.click(".whole > .up"); await o.waitForSelector(".menu");
-  await item(o, "업무 대장"); await o.waitForSelector(".whole.shown"); await o.goBack(); await o.waitForSelector(".menu"); // the device's own way back
+  await item(o, desk); await o.waitForSelector(".whole.shown"); await o.goBack(); await o.waitForSelector(".menu"); // the device's own way back
+  await item(o, "직원이 보는 현황판"); await o.frameLocator(".whole iframe").locator("#open").getByText("가상 전구 교체").waitFor(); await o.goBack(); await o.waitForSelector(".menu");
   await o.reload(); await passed(o);
   await has(o, "가상 콘센트 점검"); await has(o, "가상 전구 교체"); await shot(o, "owner");
   assert.equal(await o.locator("a[href*='claude.ai']").count(), 0);
@@ -112,9 +127,28 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   assert.ok(!/session|gate/.test(await laptop.kept(front)));
   await front.evaluate(() => { for (const box of [localStorage, sessionStorage]) { box.setItem("ab-workspace.session", "SYNTHETIC-OLD"); } localStorage.setItem("ab-workspace.gate", "SYNTHETIC-GATE-0123456789"); localStorage.setItem("ab-workspace.links", "{}"); });
   const asked = w.calls.length;
-  await front.goto(`${home}staff/#${GATE}`); await has(front, "직원 로그인은 아직 열리지 않았습니다"); await shot(front, "closed"); await fits(front, "closed"); await front.waitForTimeout(200);
+  await front.goto(`${home}staff/#${GATE}`); await has(front, "이 주소에서는 로그인하지 않습니다"); await shot(front, "closed"); await fits(front, "closed"); await front.waitForTimeout(200);
   assert.deepEqual([await front.locator(".gsi, input, #view a").count(), w.calls.length, await laptop.kept(front)], [0, asked, '[{"ab-workspace.links":"{}"},{}]']);
-  await front.goto(`${home}staff/setup.html`); await has(front, "아직 할 일이 없습니다"); assert.equal(await front.locator("[data-copy]:enabled").count(), 0); assert.equal(await front.locator("[data-copy]").count(), 3);
+  await front.goto(`${home}staff/setup.html`); await front.waitForFunction(() => document.getElementById("version").textContent);
+  // The installation page: nothing to copy before the names are there, every link for that organization, and the code carries what was typed.
+  const copies = () => front.$$eval("[data-copy]:enabled", l => [...new Set(l.map(b => b.dataset.copy))].sort());
+  assert.deepEqual(await copies(), ["manifest"]); assert.equal(await front.locator("[data-link][href]").count(), 0);
+  for (const wrong of ["hansom81-art", "한글", "a b", "-x"]) { await front.fill("#org", wrong); assert.deepEqual(await copies(), ["manifest"], wrong); }
+  await front.fill("#org", "https://github.com/Synthetic-Org/"); await front.fill("#client", CLIENT); assert.ok(!(await copies()).includes("code")); await front.fill("#owner", "Owner@Gmail.com"); assert.ok((await copies()).includes("code"));
+  const hrefs = Object.fromEntries(await front.$$eval("[data-link]", l => l.map(a => [a.dataset.link, a.href]))), file = new URL(hrefs.file);
+  assert.deepEqual([hrefs.check, file.pathname, file.searchParams.get("filename")], ["https://synthetic-org.github.io/staff/", "/synthetic-org/synthetic-org.github.io/new/main", ".github/workflows/site.yml"]);
+  assert.equal(file.searchParams.get("value"), fs.readFileSync(path.join(__dirname, "../prototypes/staff-gate/site.yml"), "utf8"));
+  await front.evaluate(() => { navigator.clipboard.writeText = async t => { self.copied = t; }; }); await front.click("[data-copy=code]"); await has(front, "복사했습니다.");
+  assert.ok((await front.evaluate(() => self.copied)).includes(`const GIVEN = {"home":"https://synthetic-org.github.io","owner":"owner@gmail.com","clientId":"${CLIENT}"};`));
+  // The owner's ledger with the address put in: still a program, changed nowhere else, and both the board and the ledger in it know the address.
+  await front.click("[data-copy=ledger]"); const given = await front.evaluate(() => self.copied), plain = await front.evaluate(async () => (await import("../alert/code.js")).code);
+  new (require("node:vm").Script)(given);
+  assert.ok(given.includes("INSIDE = [HOME, 'https://synthetic-org.github.io'].includes(TOP);") && !given.includes("INSIDE = TOP === HOME;"));
+  assert.equal(given.replaceAll("INSIDE = [HOME, 'https://synthetic-org.github.io'].includes(TOP);", "INSIDE = TOP === HOME;").replace(/(ledger: \\+"shown\\+" \}, )TOP\)/g, "$1HOME)"), plain);
+  // And it serves the same page as build.board(site=…), which tests/hosted_ledger.browser.cjs opens inside that address, the board first and the ledger behind it.
+  const served = require("node:vm").runInNewContext(`${/^const LEDGER = .*$/m.exec(given)[0]}\nLEDGER`), built = execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'prototypes/live-ledger'); import build; sys.stdout.buffer.write(build.board(site='https://synthetic-org.github.io').encode())"], { cwd: path.join(__dirname, ".."), maxBuffer: 1e8 }).toString();
+  const bare = text => text.replace(/\\*["']https:\/\/synthetic-org\.github\.io\\*["']/g, "SITE"); assert.ok(served.includes("‹ 현황판") && served.includes("synthetic-org")); assert.equal(bare(served), bare(built));
+  await front.reload(); assert.equal(await front.inputValue("#org"), "synthetic-org"); assert.equal(await front.inputValue("#owner"), ""); assert.ok(!/gmail|googleusercontent/.test(await laptop.kept(front)) && !front.url().includes("gmail"));
   assert.deepEqual(front.problems, []); await front.close();
 
   // The shared menu: the owner adds it on the laptop, and it is on the staff's phone without anybody doing anything there. What somebody is typing stays.
@@ -135,6 +169,17 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
   await change("탭 이름", "새 탭"); await a2.waitForFunction(() => /^가상 9부서$/.test(document.querySelector("#view ul")?.textContent));
   await a2.goBack(); await a2.waitForSelector(".menu");
   await o.click("[aria-label='내선표 메뉴 고치기']"); await o.click("text=메뉴에서 빼기"); await o.click("text=정말 빼기"); await has(o, "뺐습니다"); await look1(a2); await a2.waitForSelector('.item:has-text("내선표")', { state: "detached" });
+
+  // A screen made by Claude: the owner registers the file and the columns once. On the staff's phone it fills the window, follows the sheet, and can neither read the sign-in nor send anything.
+  w.books["SYNTHETIC-EXTENSIONS-00001"]["새 탭"] = [["부서", "건수", "비고"], ["가상 1부서", "3", "비밀 메모"]];
+  const art = `<!DOCTYPE html><title>가상</title><style>h1{color:green}</style><h1>가상 현황판</h1><p id="v"></p><p id="t"></p><script>const draw=()=>{document.getElementById("v").textContent=workspace.data.rows.map(r=>r.join(" ")).join(", ")};draw();addEventListener("workspace",draw);
+    (async()=>{const out=[];try{out.push(String(parent.document))}catch{out.push("문서 거부")}try{out.push(localStorage.length)}catch{out.push("저장소 거부")}try{await fetch("https://example.com/");out.push("보냄")}catch{out.push("전송 거부")}document.getElementById("t").textContent=out.join()})()</script>`;
+  await o.click("text=공용 메뉴 추가"); await menu.getByLabel("메뉴 이름").fill("가상 현황판"); await menu.getByLabel("종류").selectOption("page"); await menu.locator("[type=file]").setInputFiles({ name: "a.html", mimeType: "text/html", buffer: Buffer.from(art) });
+  await menu.getByLabel("주소").fill("https://docs.google.com/spreadsheets/d/SYNTHETIC-EXTENSIONS-00001/edit"); await menu.getByLabel("탭 이름").fill("새 탭"); await menu.getByLabel(/보여 줄 열/).fill("부서, 건수"); await fits(o, "page form"); await shot(o, "page-form"); await menu.locator("[type=submit]").click(); await has(o, "직원이 따로 할 일 없이");
+  await look1(a2); await a2.clock.install(); await item(a2, "가상 현황판"); const made1 = a2.frameLocator(".whole iframe"); await made1.getByText("가상 1부서 3").waitFor(); await made1.getByText("문서 거부,저장소 거부,전송 거부").waitFor(); await shot(a2, "artifact");
+  w.books["SYNTHETIC-EXTENSIONS-00001"]["새 탭"][1][1] = "4"; await a2.clock.runFor(61000); await made1.getByText("가상 1부서 4").waitFor(); assert.ok(!/비밀/.test(await made1.locator("body").innerText()));
+  a2.problems.splice(0, a2.problems.length, ...a2.problems.filter(p => !/example\.com/.test(p))); // the refusal that was asked for
+  await o.click("[aria-label='가상 현황판 메뉴 고치기']"); await menu.getByLabel("볼 수 있는 사람").selectOption("own"); await menu.locator("[type=submit]").click(); await menu.waitFor({ state: "detached" }); await look1(a2); await a2.waitForSelector(".menu"); assert.equal(await a2.locator('.item:has-text("가상 현황판")').count(), 0);
 
   // Installed as an app: the manifest is there on the approved address, with its icons, and opens this screen. On an iPhone the shortcut itself keeps the address.
   const manifest = await a2.evaluate(async () => { const l = document.querySelector("link[rel=manifest]"), r = await new Promise(done => { const x = document.createElement("a"); x.href = l.href; done(x.href); }); return r; });
@@ -242,7 +287,7 @@ const GSI = `self.google = { accounts: { id: { initialize: o => { self.gsi = o; 
     const d = await device(width, extra), page = await d.open(); pages.push(page);
     if (name === "large") await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     d.refuse = name === "344"; await d.login(page, p.owner);
-    if (d.refuse) { await item(page, "업무 대장"); await page.waitForSelector(".whole .waiting"); await fits(page, "ledger waiting"); await page.click(".whole > .up"); }
+    if (d.refuse) { await item(page, desk); await page.waitForSelector(".whole .waiting"); await fits(page, "ledger waiting"); await page.click(".whole > .up"); }
     await has(page, "나만 보는 자료");
     for (const t of ["홈", "업무현황", "업무 요청", "공동 일정", "내 일지", "관리"]) { await tab(page, t); await page.waitForSelector(".head"); await page.waitForTimeout(60); await fits(page, `${name} ${t}`); }
     await shot(page, `admin-${name}`);
